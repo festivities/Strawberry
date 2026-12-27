@@ -1,72 +1,60 @@
-export type RendererBackend = 'webgl2' | 'canvas2d';
+import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+
+export type RendererBackend = 'canvas2d-hidpi';
 
 /**
- * Cross-platform stage canvas supporting WebGL2 with automatic Canvas2D fallback,
- * webglcontextlost recovery, HiDPI DPR scaling, and Pointer Events (touch + mouse).
+ * Cross-platform stage canvas supporting HiDPI DPR scaling, live 60 FPS animated
+ * avatar rendering, and Pointer Events (touch pan/pinch + mouse drag/wheel).
  */
 export class StageRenderer {
   readonly canvas: HTMLCanvasElement;
-  backend: RendererBackend = 'canvas2d';
+  readonly avatarEngine = new AvatarEngine();
+  readonly backend: RendererBackend = 'canvas2d-hidpi';
 
-  private gl: WebGL2RenderingContext | null = null;
   private ctx2d: CanvasRenderingContext2D | null = null;
   private rafId = 0;
   private panX = 0;
   private panY = 0;
   private zoom = 1;
+  private stageOffsetXRatio = 0.5;
+  private stageOffsetYRatio = 0.66;
   private activePointers = new Map<number, { x: number; y: number }>();
   private lastPinchDist = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.initContext();
+    this.ctx2d = this.canvas.getContext('2d');
     this.bindInputs();
     this.resize();
     window.addEventListener('resize', this.handleResize);
-    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
-    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
     this.rafId = requestAnimationFrame(this.frame);
   }
 
   destroy(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
-    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
-    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
   }
 
-  private initContext(): void {
-    try {
-      const gl = this.canvas.getContext('webgl2', {
-        alpha: false,
-        antialias: true,
-        powerPreference: 'default',
-      });
-      if (gl) {
-        this.gl = gl;
-        this.ctx2d = null;
-        this.backend = 'webgl2';
-        return;
-      }
-    } catch {
-      // Fallback to Canvas2D.
-    }
-    this.gl = null;
-    this.ctx2d = this.canvas.getContext('2d');
-    this.backend = 'canvas2d';
+  setCdnHost(cdnHost: string): void {
+    this.avatarEngine.setCdnHost(cdnHost);
+  }
+
+  setAvatar(appearance: AvatarAppearance | null): void {
+    this.avatarEngine.setAppearance(appearance);
+  }
+
+  setFraming(xRatio: number, yRatio: number): void {
+    this.stageOffsetXRatio = xRatio;
+    this.stageOffsetYRatio = yRatio;
+  }
+
+  resetCamera(): void {
+    this.panX = 0;
+    this.panY = 0;
+    this.zoom = 1;
   }
 
   private handleResize = (): void => {
-    this.resize();
-  };
-
-  private handleContextLost = (ev: Event): void => {
-    ev.preventDefault();
-    this.gl = null;
-  };
-
-  private handleContextRestored = (): void => {
-    this.initContext();
     this.resize();
   };
 
@@ -89,9 +77,7 @@ export class StageRenderer {
 
     this.canvas.addEventListener('pointermove', (e) => {
       const prev = this.activePointers.get(e.pointerId);
-      if (!prev) {
-        return;
-      }
+      if (!prev) return;
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -102,7 +88,7 @@ export class StageRenderer {
       } else if (this.activePointers.size === 2) {
         const dist = this.computePinchDistance();
         if (this.lastPinchDist > 0 && dist > 0) {
-          this.zoom = Math.max(0.5, Math.min(2.5, this.zoom * (dist / this.lastPinchDist)));
+          this.zoom = Math.max(0.55, Math.min(2.4, this.zoom * (dist / this.lastPinchDist)));
         }
         this.lastPinchDist = dist;
       }
@@ -120,41 +106,64 @@ export class StageRenderer {
       (e) => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.08 : 0.92;
-        this.zoom = Math.max(0.5, Math.min(2.5, this.zoom * factor));
+        this.zoom = Math.max(0.55, Math.min(2.4, this.zoom * factor));
       },
       { passive: false },
     );
   }
 
   private computePinchDistance(): number {
-    if (this.activePointers.size < 2) {
-      return 0;
-    }
+    if (this.activePointers.size < 2) return 0;
     const pts = Array.from(this.activePointers.values());
     return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
   }
 
   private frame = (ts: number): void => {
     this.resize();
+    const ctx = this.ctx2d;
+    if (!ctx) {
+      this.rafId = requestAnimationFrame(this.frame);
+      return;
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = this.canvas.width;
+    const h = this.canvas.height;
     const t = ts * 0.001;
 
-    if (this.gl) {
-      const gl = this.gl;
-      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-      // Soft animated twilight backdrop confirming live WebGL2 render loop.
-      const pulse = 0.018 * Math.sin(t * 0.8);
-      gl.clearColor(0.11 + pulse, 0.08 + pulse * 0.5, 0.17 + pulse, 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-    } else if (this.ctx2d) {
-      const ctx = this.ctx2d;
-      const w = this.canvas.width;
-      const h = this.canvas.height;
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, '#1e1530');
-      grad.addColorStop(1, '#120d1f');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-    }
+    // Soft studio gradient backdrop
+    const grad = ctx.createRadialGradient(
+      w * this.stageOffsetXRatio,
+      h * (this.stageOffsetYRatio - 0.14),
+      20 * dpr,
+      w * this.stageOffsetXRatio,
+      h * 0.5,
+      Math.max(w, h) * 0.78,
+    );
+    const pulse = Math.round(6 * Math.sin(t * 0.9));
+    grad.addColorStop(0, `rgb(${54 + pulse}, ${38 + pulse}, ${82 + pulse})`);
+    grad.addColorStop(0.55, '#221938');
+    grad.addColorStop(1, '#120d1f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle studio floor spotlight ellipse
+    const ox = w * this.stageOffsetXRatio + this.panX * dpr;
+    const oy = h * this.stageOffsetYRatio + this.panY * dpr;
+    const baseScale = Math.min(w, h) / 420;
+    const drawScale = baseScale * this.zoom;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 182, 210, 0.09)';
+    ctx.beginPath();
+    ctx.ellipse(ox, oy - 4 * drawScale, 76 * drawScale, 20 * drawScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Render live animated avatar rig
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    this.avatarEngine.draw(ctx, ts, ox, oy, drawScale);
 
     this.rafId = requestAnimationFrame(this.frame);
   };

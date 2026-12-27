@@ -1,0 +1,236 @@
+/**
+ * 1:1 clean-room avatar body colors, node z-orders, base clothes, and two-tone dye shader.
+ * Static-confirmed against libgame.so (`g_akHBC` 0x3c11950, `g_mapABC` 0x3c11920,
+ * `byte_30062F8`, `AvAvatar::_SetDressItemRes` 0x29b05cc, `cc2ToneShader_Dye_frag` 0x30ea460)
+ * and Cherry `internal/thumbs/{avatar,avatar_colors}.go`.
+ */
+
+export type RGB = readonly [number, number, number];
+
+export interface DyeTone {
+  colorCode: string; // "#RRGGBB" or ""
+  transparency: number; // 0..100 (0 = fully opaque dye, 100 = fully transparent)
+}
+
+export const NODE_NAMES = [
+  'none_body',
+  'pelvis',
+  'chest',
+  'none_chest',
+  'head',
+  'none_head',
+  'r_arm_0',
+  'r_arm_1',
+  'l_arm_0',
+  'l_arm_1',
+  'r_leg_0',
+  'r_leg_1',
+  'l_leg_0',
+  'l_leg_1',
+  'ear',
+] as const;
+
+export const TAG_NONE_BODY = 0;
+export const TAG_CHEST = 2;
+export const TAG_NONE_CHEST = 3;
+export const TAG_HEAD = 4;
+export const TAG_NONE_HEAD = 5;
+export const TAG_EAR = 14;
+export const TAG_SPECIAL = 17;
+
+// byte_30062F8: body nodes' own z by tag 1..14, human and animal front views.
+export const NODE_Z: Record<'h' | 'a', readonly number[]> = {
+  h: [145, 163, 2, 183, 1, 109, 115, 229, 238, 125, 131, 149, 155, 180],
+  a: [160, 178, 2, 194, 1, 123, 129, 231, 239, 140, 146, 164, 170, 193],
+};
+
+// g_akHBC (0x3c11950): 17 human skin tones by index 0..16.
+export const HUMAN_SKIN_COLORS: readonly RGB[] = [
+  [255, 232, 203],
+  [255, 255, 255],
+  [255, 243, 227],
+  [249, 211, 174],
+  [232, 179, 132],
+  [206, 154, 110],
+  [191, 143, 102],
+  [163, 128, 104],
+  [109, 85, 84],
+  [136, 253, 255],
+  [193, 243, 216],
+  [181, 219, 255],
+  [255, 252, 170],
+  [255, 214, 252],
+  [227, 207, 254],
+  [255, 142, 142],
+  [127, 143, 160],
+];
+
+// g_mapABC (0x3c11920): animal body tint by numeric FA item ID.
+export const ANIMAL_BODY_COLORS: Readonly<Record<number, RGB>> = {
+  233900018: [177, 220, 224],
+  233900019: [244, 189, 49],
+  233900020: [14, 168, 164],
+  233900026: [115, 180, 21],
+  233900027: [176, 178, 186],
+  233900028: [255, 255, 255],
+  233900029: [255, 220, 225],
+  233900030: [255, 236, 141],
+  233900031: [209, 132, 54],
+  233900032: [70, 63, 57],
+  233900033: [255, 255, 255],
+  233900034: [149, 151, 150],
+  233900035: [255, 218, 138],
+  233900036: [45, 45, 45],
+  233900037: [255, 219, 138],
+  233900038: [45, 45, 45],
+  233900039: [160, 160, 158],
+  233900040: [176, 178, 186],
+  233900041: [255, 255, 255],
+  233900042: [255, 255, 233],
+  233900043: [252, 205, 99],
+  233900044: [224, 140, 63],
+  233900047: [226, 177, 125],
+  233900049: [191, 188, 220],
+  233900050: [253, 236, 219],
+  233900051: [119, 77, 37],
+  233900052: [240, 216, 176],
+  233900053: [255, 212, 217],
+  233900054: [246, 158, 125],
+  233900055: [166, 168, 171],
+  233900056: [255, 212, 0],
+  233900058: [188, 105, 49],
+  233900060: [218, 75, 139],
+  233900068: [208, 208, 244],
+  233900069: [221, 142, 55],
+  233900070: [153, 95, 48],
+  233900071: [255, 255, 255],
+  233900162: [207, 58, 62],
+  233900163: [94, 104, 104],
+  233900165: [146, 109, 198],
+  233900170: [167, 167, 211],
+  233900171: [153, 153, 153],
+  233900172: [219, 219, 219],
+  233900173: [242, 135, 47],
+  233900174: [219, 219, 219],
+  233900175: [221, 101, 18],
+  233900176: [122, 206, 182],
+  233900177: [239, 239, 239],
+  233900178: [255, 235, 235],
+  233900179: [242, 191, 190],
+  233900180: [135, 112, 96],
+  233900181: [209, 132, 55],
+  233900184: [227, 211, 204],
+  233900185: [248, 236, 219],
+  233900186: [252, 217, 211],
+  233900187: [217, 174, 131],
+  233900190: [252, 198, 195],
+  233900191: [254, 213, 36],
+  233900194: [76, 76, 76],
+  233900195: [255, 255, 255],
+  233900197: [255, 255, 255],
+  233900198: [115, 180, 21],
+  233900199: [250, 247, 242],
+  233900201: [255, 230, 232],
+  233900202: [252, 206, 167],
+  233900203: [255, 255, 255],
+  233900204: [206, 139, 93],
+  233900206: [241, 176, 121],
+  233900207: [253, 198, 144],
+  233900209: [252, 221, 177],
+  233900214: [31, 34, 40],
+  233900215: [95, 75, 78],
+  233900216: [190, 230, 248],
+};
+
+export function getHumanSkinColor(index: number): RGB {
+  if (index >= 0 && index < HUMAN_SKIN_COLORS.length) {
+    return HUMAN_SKIN_COLORS[index];
+  }
+  return HUMAN_SKIN_COLORS[0];
+}
+
+export function getAnimalBodyColor(faItemId: number): RGB {
+  return ANIMAL_BODY_COLORS[faItemId] ?? [224, 140, 63];
+}
+
+export const BASE_CLOTHES: Record<'h' | 'a', readonly [string, string, string]> = {
+  h: ['CUTO0011X', 'CUPA000LO', 'CUSH0009Q'],
+  a: ['CATO000L8', 'CAPA000BP', 'CASH00001'],
+};
+
+// AvAvatar::_SetDressItemRes (0x29b05cc): [top, bottom, shoes] filled by dress slot type.
+export function dressSlotsTaken(slot: number): [boolean, boolean, boolean] {
+  switch (slot) {
+    case 0:
+    case 53:
+    case 58:
+      return [true, false, false];
+    case 1:
+    case 59:
+      return [false, true, false];
+    case 2:
+      return [false, false, true];
+    case 50:
+    case 55:
+    case 56:
+      return [true, true, false];
+    case 60:
+    case 61:
+    case 62:
+      return [true, true, true];
+    default:
+      return [false, false, false];
+  }
+}
+
+export function parseHexRgb(hex: string): RGB | null {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!m) return null;
+  const v = parseInt(m[1], 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+/**
+ * 1:1 port of cc2ToneShader_Dye_frag (0x30ea460):
+ * Mask red takes tone 0, green takes tone 1, blue preserves original sprite art.
+ */
+export function applyTwoToneDyePixels(
+  src: Uint8ClampedArray,
+  mask: Uint8ClampedArray,
+  width: number,
+  height: number,
+  maskWidth: number,
+  maskHeight: number,
+  dyes: readonly DyeTone[],
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(src.length);
+  const tones: Array<[number, number, number, number]> = [
+    [1, 1, 1, 1],
+    [1, 1, 1, 1],
+  ];
+  for (let i = 0; i < 2; i++) {
+    const d = dyes[i];
+    if (!d || !d.colorCode) continue;
+    const rgb = parseHexRgb(d.colorCode);
+    if (!rgb) continue;
+    const alpha = Math.max(0, Math.min(1, 1 - (d.transparency || 0) / 100));
+    tones[i] = [(rgb[0] / 255) * alpha, (rgb[1] / 255) * alpha, (rgb[2] / 255) * alpha, alpha];
+  }
+
+  for (let y = 0; y < height; y++) {
+    const my = Math.min(y, maskHeight - 1);
+    for (let x = 0; x < width; x++) {
+      const mx = Math.min(x, maskWidth - 1);
+      const mo = (my * maskWidth + mx) * 4;
+      const r = mask[mo] / 255;
+      const g = mask[mo + 1] / 255;
+      const b = mask[mo + 2] / 255;
+      const o = (y * width + x) * 4;
+      for (let c = 0; c < 4; c++) {
+        const f = r * (1 + b) * tones[0][c] + g * (1 + b) * tones[1][c] + b * (1 - r - g);
+        out[o + c] = Math.max(0, Math.min(255, Math.round(src[o + c] * f)));
+      }
+    }
+  }
+  return out;
+}

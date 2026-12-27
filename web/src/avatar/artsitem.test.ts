@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { parseArtsItem } from './artsitem';
+import { anInterp } from './aniproj';
+import { applyTwoToneDyePixels } from './colors';
+
+describe('artsitem & two-tone dye math', () => {
+  it('parses a dress v3 dyed item with parts and sAniParts', () => {
+    // id;hasAnim;slot;hairMask;ver=3;dyed=1;def1;def2;partCount=1;
+    // anchor=2;z=170;c=0;d=0;x=12.5;y=30.5;name=0_0.png;flip=2;partSlot=0;aniCnt=1;
+    // symIdx=3;unused=0;aniZ=5;angle=15;scale=1;alpha=255;dx=4;dy=-2
+    const raw = '225001650;1;50;5;3;1;0;0;1;2;170;0;0;12.5;30.5;0_0.png;2;0;1;3;0;5;15;1;255;4;-2';
+    const item = parseArtsItem(225001650, raw);
+    expect(item).not.toBeNull();
+    expect(item?.kind).toBe('dress');
+    expect(item?.slot).toBe(50);
+    expect(item?.hairMask).toBe(5);
+    expect(item?.dyed).toBe(true);
+    expect(item?.parts.length).toBe(1);
+    expect(item?.parts[0].anchor).toBe(2);
+    expect(item?.parts[0].flip).toBe(2);
+    expect(item?.parts[0].anis[0]).toEqual({
+      symbol: 'IA_3',
+      aniZ: 5,
+      angle: 15,
+      dx: 4,
+      dy: -2,
+    });
+  });
+
+  it('evaluates cc2ToneShader_Dye_frag pixel shader cleanly', () => {
+    // 2x1 white sprite: pixel 0 has pure red mask (tone 0), pixel 1 has pure blue mask (original art)
+    const src = new Uint8ClampedArray([255, 255, 255, 255, 200, 100, 50, 255]);
+    const mask = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]);
+    const out = applyTwoToneDyePixels(src, mask, 2, 1, 2, 1, [
+      { colorCode: '#FF8000', transparency: 0 },
+      { colorCode: '#00FF00', transparency: 0 },
+    ]);
+    expect(Array.from(out.slice(0, 4))).toEqual([255, 128, 0, 255]);
+    expect(Array.from(out.slice(4, 8))).toEqual([200, 100, 50, 255]);
+  });
+
+  it('interpolates ArtsSb easing curves accurately', () => {
+    expect(anInterp(0, 10, 30, 0.5)).toBeCloseTo(20);
+    expect(anInterp(3, 0, 100, 0.5)).toBeCloseTo(25);
+    expect(anInterp(4, 0, 100, 0.5)).toBeCloseTo(75);
+  });
+});

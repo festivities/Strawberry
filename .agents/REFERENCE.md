@@ -18,7 +18,14 @@ Verified read-only `[S]` on `LINE+PLAY+-+Our+Avatar+World_10.1.0.0_APKPure.apk` 
 | Third-party & stdlib | 6,367 | 2.24 MB | `libcurl/7.60.0`, `OpenSSL 1.0.2h`, `sqlite3`, `libpng`, `libjpeg`, `FreeType`, `std::` |
 
 ### Key Starting Symbols for 1:1 Reconstruction `[S]`
-- **Avatar rendering & animation:** `AvObject::CreateObject` (`0x29b4478`), `AvSprite::AddChild` (`0x29b2e7c`), `.avb`/`.avc` loaders under `Av*`.
+- **Avatar rendering & animation:**
+  - `AvObject::CreateObject` (`0x29b4478`), `AvSprite::AddChild` (`0x29b2e7c` — if `parent.z >= child.z`, child z becomes `z - 255`).
+  - `AvActorManager::_OpenAVBFile` (`0x299efdc`): 12-byte header (`u16 nodeCount`, `u8 isBase`, `u8 hasScale`, `u8 hasTranslate`, `u8 hasFlip`, `u8 hasExtra`, 5B pad); per-node `16B name + 16B parent + 1B pad + 5×f32 (px,py,z,ax,ay)`, followed by rotation (`u16 + count×8B`), translate (`none_body` or `hasTranslate`: `u16 + count×12B`), extra (`hasExtra`: two `u16 + count×8B`), flip (`hasFlip`: `u16 + count×8B`), scale (`hasScale`: `u16 + count×12B`).
+  - `AvActorManager::MakeRotateIntervalSequence` (`0x29cfd9c`): key 0 is `CCRotateTo(dur, deg)` (absolute), keys 1+ are `CCRotateBy(dur, deltaDeg)` (relative); angles negated when horizontally flipped.
+  - `AvActorManager::MakeTranslateIntervalSequence` (`0x29cfee8`): key 0 is `CCMoveTo(dur, (x,y))` (absolute — replaces base pos, do NOT add to base pos!), keys 1+ are `CCMoveBy(dur, (dx,dy))` (relative); `x` negated when horizontally flipped.
+  - `AvActorManager::MakeScaleIntervalSequence` (`0x29d0054`): all keys are `CCScaleTo(dur, sx, sy)`.
+  - `AvActorManager::MakeFlipingIntervalSequence` (`0x29d0178`): `CCDelayTime(delay)` then `val < -0.001 ? FlipNode : ReturnFilpNode`.
+  - `g_akHBC` (`0x3c11950`, 17 human skin tones), `g_mapABC` (`0x3c11920`, 74 animal body tones), `byte_30062F8` (front node z-table), `cc2ToneShader_Dye_frag` (`0x30ea460`), `ArtsSb::GetInterpolationData` (`0x2ae1a68`).
 - **Dress Up / Closet:** `NaCloset*`, `CNaClosetDelLayer`, `NaCreateLayer`, `NaDye*` (`NaDyeInvenBaseItemSelectPopup`), `NaFaceShop*`.
 - **Garden & World maps:** `NaLogicWorldMap::*`, `NaGarden*`, `NaGardenSkinEditLayer`.
 - **My Room & Room Editing:** `NaMyRoomBaseScene`, `NaMyRoomEditLayer`, `NaObjectInterior::*`.

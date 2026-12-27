@@ -88,6 +88,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/ws/session", s.handleWSSession)
 	s.mux.HandleFunc("/ws/gateway", s.handleWSGateway)
 
+	// Optional operator-supplied avatar_data directory (never committed to repo)
+	s.mux.HandleFunc("/avatar_data/", s.handleAvatarData)
+
 	// Cherry REST & static proxy paths
 	for _, prefix := range []string{
 		"/v4/",
@@ -110,6 +113,31 @@ func (s *Server) registerRoutes() {
 		}
 		s.serveSPA(w, r)
 	})
+}
+
+func (s *Server) handleAvatarData(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	rel := strings.TrimPrefix(r.URL.Path, "/avatar_data/")
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == "" || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		http.NotFound(w, r)
+		return
+	}
+	if s.cfg.AvatarDataDir != "" {
+		full := filepath.Join(s.cfg.AvatarDataDir, clean)
+		if info, err := os.Stat(full); err == nil && !info.IsDir() {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			http.ServeFile(w, r, full)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+	// When no local avatar_data folder is configured, proxy upstream.
+	s.handleCherryProxy(w, r)
 }
 
 func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {

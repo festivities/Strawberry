@@ -1,0 +1,728 @@
+/**
+ * Live 60 FPS 1:1 clean-room Avatar Renderer (Cocos2d-x node tree + .avb skeletal playback).
+ * Static-confirmed against libgame.so (`AvObject::CreateObject` 0x29b4478,
+ * `AvSprite::AddChild` 0x29b2e7c, `AvActorManager::_OpenAVBFile` 0x299efdc)
+ * and Cherry `internal/thumbs/avatar.go`.
+ */
+
+import { AssetCache } from '../net/cache';
+import { resolveAssetUrl } from '../net/urls';
+import { parseAniprojXml, evaluateAniprojSymbol, type AnSymbol } from './aniproj';
+import { parseArtsItem, type ArtsItemPart, type ParsedArtsItem } from './artsitem';
+import { parseAvb, sampleAvbNode, type AvbFile } from './avb';
+import {
+  applyTwoToneDyePixels,
+  BASE_CLOTHES,
+  dressSlotsTaken,
+  getAnimalBodyColor,
+  getHumanSkinColor,
+  NODE_NAMES,
+  NODE_Z,
+  TAG_EAR,
+  TAG_HEAD,
+  TAG_NONE_CHEST,
+  TAG_NONE_HEAD,
+  TAG_SPECIAL,
+  type DyeTone,
+  type RGB,
+} from './colors';
+import {
+  CAT_ANIMAL_HEAD,
+  CAT_BROW,
+  CAT_EYE,
+  CAT_HAIR,
+  CAT_HEAD,
+  CAT_MOUTH,
+  CAT_NOSE,
+  codeToId,
+  itemAssetBasePath,
+} from './itemcode';
+
+export interface AvatarRenderItem {
+  code: string;
+  dyes?: DyeTone[];
+}
+
+export interface AvatarAppearance {
+  animal: boolean;
+  skin: number;
+  items: AvatarRenderItem[];
+  facingRight?: boolean;
+  animation?: 'idle' | 'walk';
+}
+
+interface BodyRigAssets {
+  set: 'h' | 'a';
+  base: AvbFile;
+  idle: AvbFile;
+  walk: AvbFile | null;
+  sprites: Map<number, HTMLImageElement>;
+  shadow: HTMLImageElement | null;
+}
+
+interface LoadedItemBundle {
+  code: string;
+  id: number;
+  parsed: ParsedArtsItem;
+  partImages: Map<string, HTMLImageElement>;
+  maskImages: Map<string, HTMLImageElement>;
+  aniproj: Map<string, AnSymbol> | null;
+  aniImages: Map<string, HTMLImageElement>;
+}
+
+interface AvMat {
+  a: number;
+  b: number;
+  tx: number;
+  c: number;
+  d: number;
+  ty: number;
+}
+
+interface AvTreeNode {
+  img: CanvasImageSource | null;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  ax: number;
+  ay: number;
+  rot: number;
+  sx: number;
+  sy: number;
+  flip: boolean;
+  z: number;
+  kids: Array<{ z: number; node: AvTreeNode }>;
+}
+
+function mulAvMat(m: AvMat, n: AvMat): AvMat {
+  return {
+    a: m.a * n.a + m.b * n.c,
+    b: m.a * n.b + m.b * n.d,
+    tx: m.a * n.tx + m.b * n.ty + m.tx,
+    c: m.c * n.a + m.d * n.c,
+    d: m.c * n.b + m.d * n.d,
+    ty: m.c * n.tx + m.d * n.ty + m.ty,
+  };
+}
+
+function nodeLocalMat(n: AvTreeNode): AvMat {
+  const rad = (n.rot * Math.PI) / 180;
+  const s = Math.sin(rad);
+  const c = Math.cos(rad);
+  const fx = (n.flip ? -1 : 1) * n.sx;
+  const fy = n.sy;
+  return mulAvMat(
+    mulAvMat(
+      mulAvMat({ a: 1, b: 0, tx: n.x, c: 0, d: 1, ty: n.y }, { a: c, b: s, tx: 0, c: -s, d: c, ty: 0 }),
+      { a: fx, b: 0, tx: 0, c: 0, d: fy, ty: 0 },
+    ),
+    { a: 1, b: 0, tx: -n.ax * n.w, c: 0, d: 1, ty: -n.ay * n.h },
+  );
+}
+
+function addChildAt(parent: AvTreeNode, child: AvTreeNode, z: number): void {
+  parent.kids.push({ z, node: child });
+}
+
+// AvSprite::AddChild (0x29b2e7c)
+function addChildAv(parent: AvTreeNode, child: AvTreeNode, z: number): void {
+  const adj = parent.z >= z ? z - 255 : z;
+  parent.kids.push({ z: adj, node: child });
+}
+
+export class AvatarEngine {
+  private readonly cache = new AssetCache(256);
+  private cdnHost = '';
+  private readonly bodyPromises = new Map<string, Promise<BodyRigAssets | null>>();
+  private readonly bodyLoaded = new Map<string, BodyRigAssets>();
+  private readonly itemPromises = new Map<string, Promise<LoadedItemBundle | null>>();
+  private readonly itemLoaded = new Map<string, LoadedItemBundle | null>();
+  private readonly tintCache = new Map<string, HTMLCanvasElement>();
+  private readonly dyeCache = new Map<string, HTMLCanvasElement>();
+
+  private appearance: AvatarAppearance | null = null;
+  private statusText = 'Idle';
+
+  setCdnHost(cdnHost: string): void {
+    this.cdnHost = cdnHost;
+  }
+
+  getStatus(): string {
+    return this.statusText;
+  }
+
+  setAppearance(next: AvatarAppearance | null): void {
+    this.appearance = next;
+    if (!next) {
+      return;
+    }
+    const set = next.animal ? 'a' : 'h';
+    void this.ensureBody(set);
+    for (const code of BASE_CLOTHES[set]) {
+      void this.ensureItem(code);
+    }
+    for (const it of next.items) {
+      void this.ensureItem(it.code);
+    }
+  }
+
+  private async loadImage(url: string): Promise<HTMLImageElement | null> {
+    try {
+      const buf = await this.cache.fetchBuffer(url);
+      const blob = new Blob([buf], { type: 'image/png' });
+      const objUrl = URL.createObjectURL(blob);
+      try {
+        const img = new Image();
+        img.decoding = 'async';
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error(`img decode failed: ${url}`));
+          img.src = objUrl;
+        });
+        return img;
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  private async ensureBody(set: 'h' | 'a'): Promise<BodyRigAssets | null> {
+    const existing = this.bodyLoaded.get(set);
+    if (existing) return existing;
+    const inflight = this.bodyPromises.get(set);
+    if (inflight) return inflight;
+
+    const task = (async (): Promise<BodyRigAssets | null> => {
+      try {
+        const [baseBuf, idleBuf] = await Promise.all([
+          this.cache.fetchBuffer(`/avatar_data/ani/${set}_f_base.avb`),
+          this.cache.fetchBuffer(`/avatar_data/ani/${set}_f_idle.avb`),
+        ]);
+        const base = parseAvb(baseBuf);
+        const idle = parseAvb(idleBuf);
+        let walk: AvbFile | null = null;
+        try {
+          const walkBuf = await this.cache.fetchBuffer(`/avatar_data/ani/${set}_f_walk.avb`);
+          walk = parseAvb(walkBuf);
+        } catch {
+          // Optional walk clip.
+        }
+
+        const sprites = new Map<number, HTMLImageElement>();
+        await Promise.all(
+          NODE_NAMES.map(async (name, tag) => {
+            if (name.startsWith('none_')) return;
+            if (set === 'a' && tag === TAG_EAR) return;
+            const img = await this.loadImage(`/avatar_data/body/${set}/${name}.png`);
+            if (img) sprites.set(tag, img);
+          }),
+        );
+        const shadow = await this.loadImage('/avatar_data/body/shadow.png');
+        const rig: BodyRigAssets = { set, base, idle, walk, sprites, shadow };
+        this.bodyLoaded.set(set, rig);
+        this.statusText = `Rig ${set.toUpperCase()} ready (${sprites.size} body parts)`;
+        return rig;
+      } catch {
+        this.statusText = 'Waiting for avatar_data';
+        return null;
+      }
+    })();
+
+    this.bodyPromises.set(set, task);
+    return task;
+  }
+
+  private async ensureItem(code: string): Promise<LoadedItemBundle | null> {
+    if (this.itemLoaded.has(code)) {
+      return this.itemLoaded.get(code) ?? null;
+    }
+    const inflight = this.itemPromises.get(code);
+    if (inflight) return inflight;
+
+    const id = codeToId(code);
+    const basePath = itemAssetBasePath(code);
+    if (id === null || !basePath) {
+      this.itemLoaded.set(code, null);
+      return null;
+    }
+
+    const task = (async (): Promise<LoadedItemBundle | null> => {
+      try {
+        const infoUrl = resolveAssetUrl(`${basePath}/1409_iteminfo.artsitem`, this.cdnHost);
+        const rawBuf = await this.cache.fetchBuffer(infoUrl);
+        const text = new TextDecoder('utf-8').decode(rawBuf);
+        const parsed = parseArtsItem(id, text);
+        if (!parsed) {
+          this.itemLoaded.set(code, null);
+          return null;
+        }
+
+        const partImages = new Map<string, HTMLImageElement>();
+        const maskImages = new Map<string, HTMLImageElement>();
+        const aniImages = new Map<string, HTMLImageElement>();
+        let aniproj: Map<string, AnSymbol> | null = null;
+
+        const hasAni = parsed.parts.some((p) => p.anis.length > 0);
+        if (hasAni) {
+          try {
+            const xmlUrl = resolveAssetUrl(`${basePath}/${id}.aniproj`, this.cdnHost);
+            const xmlBuf = await this.cache.fetchBuffer(xmlUrl);
+            aniproj = parseAniprojXml(new TextDecoder('utf-8').decode(xmlBuf));
+          } catch {
+            // Item has no matching .aniproj
+          }
+        }
+
+        await Promise.all(
+          parsed.parts.map(async (pt) => {
+            if (!pt.filename || pt.flip === 4 || pt.filename.includes('/') || pt.filename.includes('\\')) {
+              return;
+            }
+            const imgUrl = resolveAssetUrl(`${basePath}/${pt.filename}`, this.cdnHost);
+            const img = await this.loadImage(imgUrl);
+            if (img) {
+              partImages.set(pt.filename, img);
+            }
+            if (parsed.dyed && pt.filename.toLowerCase().endsWith('.png')) {
+              const maskName = pt.filename.slice(0, -4) + '_mask.png';
+              const maskUrl = resolveAssetUrl(`${basePath}/${maskName}`, this.cdnHost);
+              const maskImg = await this.loadImage(maskUrl);
+              if (maskImg) {
+                maskImages.set(pt.filename, maskImg);
+              }
+            }
+          }),
+        );
+
+        if (aniproj) {
+          const neededPngs = new Set<string>();
+          for (const sym of aniproj.values()) {
+            for (const ly of sym.layers) {
+              for (const pr of ly.procs) {
+                if (pr.key !== 0) continue;
+                for (const prop of pr.props) {
+                  if (prop.sym.toLowerCase().endsWith('.png')) {
+                    const base = prop.sym.replace(/\\/g, '/').split('/').pop();
+                    if (base) neededPngs.add(base);
+                  }
+                }
+              }
+            }
+          }
+          await Promise.all(
+            Array.from(neededPngs).map(async (pngName) => {
+              const img = await this.loadImage(resolveAssetUrl(`${basePath}/${pngName}`, this.cdnHost));
+              if (img) aniImages.set(pngName, img);
+            }),
+          );
+        }
+
+        const bundle: LoadedItemBundle = {
+          code,
+          id,
+          parsed,
+          partImages,
+          maskImages,
+          aniproj,
+          aniImages,
+        };
+        this.itemLoaded.set(code, bundle);
+        return bundle;
+      } catch {
+        this.itemLoaded.set(code, null);
+        return null;
+      }
+    })();
+
+    this.itemPromises.set(code, task);
+    return task;
+  }
+
+  private getTinted(key: string, img: HTMLImageElement, rgb: RGB): HTMLCanvasElement {
+    const cacheKey = `${key}:${rgb[0]},${rgb[1]},${rgb[2]}`;
+    const hit = this.tintCache.get(cacheKey);
+    if (hit) return hit;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    if (ctx && canvas.width > 0 && canvas.height > 0) {
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const pix = data.data;
+      const [r, g, b] = rgb;
+      for (let i = 0; i < pix.length; i += 4) {
+        pix[i] = (pix[i] * r + 127) >> 8;
+        pix[i + 1] = (pix[i + 1] * g + 127) >> 8;
+        pix[i + 2] = (pix[i + 2] * b + 127) >> 8;
+      }
+      ctx.putImageData(data, 0, 0);
+    }
+    if (this.tintCache.size > 160) {
+      const oldest = this.tintCache.keys().next().value;
+      if (oldest !== undefined) this.tintCache.delete(oldest);
+    }
+    this.tintCache.set(cacheKey, canvas);
+    return canvas;
+  }
+
+  private getDyed(
+    key: string,
+    img: HTMLImageElement,
+    mask: HTMLImageElement,
+    dyes: readonly DyeTone[],
+  ): HTMLCanvasElement {
+    const dyeSig = dyes.map((d) => `${d.colorCode}@${d.transparency}`).join('|');
+    const cacheKey = `${key}:${dyeSig}`;
+    const hit = this.dyeCache.get(cacheKey);
+    if (hit) return hit;
+
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    const mw = mask.naturalWidth || mask.width;
+    const mh = mask.naturalHeight || mask.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    if (ctx && w > 0 && h > 0 && mw > 0 && mh > 0) {
+      ctx.drawImage(img, 0, 0);
+      const srcData = ctx.getImageData(0, 0, w, h);
+
+      const mCanvas = document.createElement('canvas');
+      mCanvas.width = mw;
+      mCanvas.height = mh;
+      const mCtx = mCanvas.getContext('2d');
+      if (mCtx) {
+        mCtx.drawImage(mask, 0, 0);
+        const maskData = mCtx.getImageData(0, 0, mw, mh);
+        const outPix = applyTwoToneDyePixels(srcData.data, maskData.data, w, h, mw, mh, dyes);
+        srcData.data.set(outPix);
+        ctx.putImageData(srcData, 0, 0);
+      }
+    }
+    if (this.dyeCache.size > 120) {
+      const oldest = this.dyeCache.keys().next().value;
+      if (oldest !== undefined) this.dyeCache.delete(oldest);
+    }
+    this.dyeCache.set(cacheKey, canvas);
+    return canvas;
+  }
+
+  /**
+   * Draws the currently configured avatar centered at `(originX, originY)` (feet position, y-down screen px).
+   * Returns true if the body rig rendered, false if assets are still loading.
+   */
+  draw(
+    ctx: CanvasRenderingContext2D,
+    timeMs: number,
+    originX: number,
+    originY: number,
+    scale: number,
+  ): boolean {
+    if (!this.appearance) {
+      return false;
+    }
+    const set = this.appearance.animal ? 'a' : 'h';
+    const rig = this.bodyLoaded.get(set);
+    if (!rig) {
+      void this.ensureBody(set);
+      return false;
+    }
+
+    const timeSec = timeMs * 0.001;
+    const animFile = this.appearance.animation === 'walk' && rig.walk ? rig.walk : rig.idle;
+
+    // Resolve worn items, base clothes fallback, hat hairMask, and body tint.
+    let tint: RGB = this.appearance.animal ? getAnimalBodyColor(0) : getHumanSkinColor(this.appearance.skin);
+    const taken: [boolean, boolean, boolean] = [false, false, false];
+    let hairMask = 0;
+
+    const resolvedItems: Array<{ bundle: LoadedItemBundle; dyes: DyeTone[] }> = [];
+    for (const entry of this.appearance.items) {
+      const bundle = this.itemLoaded.get(entry.code);
+      if (!bundle) continue;
+      resolvedItems.push({ bundle, dyes: entry.dyes ?? [] });
+      if (bundle.parsed.kind === 'dress') {
+        const s = dressSlotsTaken(bundle.parsed.slot);
+        taken[0] = taken[0] || s[0];
+        taken[1] = taken[1] || s[1];
+        taken[2] = taken[2] || s[2];
+        if (bundle.parsed.hairMask !== 0 && !this.appearance.animal) {
+          hairMask = bundle.parsed.hairMask;
+        }
+      }
+      if (bundle.parsed.cat === CAT_ANIMAL_HEAD) {
+        tint = getAnimalBodyColor(bundle.id);
+      }
+    }
+
+    for (let i = 0; i < 3; i++) {
+      if (!taken[i]) {
+        const baseBundle = this.itemLoaded.get(BASE_CLOTHES[set][i]);
+        if (baseBundle) {
+          resolvedItems.push({ bundle: baseBundle, dyes: [] });
+        }
+      }
+    }
+
+    // Build 15-node Cocos2d parent-relative tree from base.avb + live animation clip.
+    const nodes: Array<AvTreeNode | null> = new Array(NODE_NAMES.length).fill(null);
+    const byName = new Map<string, AvTreeNode>();
+
+    for (let tag = 0; tag < NODE_NAMES.length; tag++) {
+      const name = NODE_NAMES[tag];
+      const baseNd = rig.base.nodes.get(name);
+      if (!baseNd) continue;
+      const animNd = animFile.nodes.get(name);
+      const pose = sampleAvbNode(animNd, timeSec, false);
+
+      const rawImg = rig.sprites.get(tag) ?? null;
+      const img = rawImg ? this.getTinted(`body:${set}:${tag}`, rawImg, tint) : null;
+      const w = img ? img.width : 1;
+      const h = img ? img.height : 1;
+
+      const node: AvTreeNode = {
+        img,
+        w,
+        h,
+        // Key 0 of MakeTranslateIntervalSequence is CCMoveTo (absolute), replacing base position.
+        x: pose.hasTranslate ? pose.dx : baseNd.px,
+        y: pose.hasTranslate ? pose.dy : baseNd.py,
+        ax: baseNd.ax,
+        ay: baseNd.ay,
+        rot: pose.rot,
+        sx: pose.sx,
+        sy: pose.sy,
+        flip: pose.flipped,
+        z: tag === 0 ? 255 : NODE_Z[set][tag - 1],
+        kids: [],
+      };
+      nodes[tag] = node;
+      byName.set(name, node);
+    }
+
+    const root = nodes[0];
+    const headNode = nodes[TAG_HEAD];
+    if (!root || !headNode) {
+      return false;
+    }
+
+    for (let tag = 1; tag < NODE_NAMES.length; tag++) {
+      const nd = nodes[tag];
+      if (!nd) continue;
+      const baseNd = rig.base.nodes.get(NODE_NAMES[tag]);
+      if (!baseNd) continue;
+      const parent = byName.get(baseNd.parent);
+      if (parent) {
+        addChildAv(parent, nd, nd.z);
+      }
+    }
+
+    // Special anchor 17 (front clone of none_chest -> none_head).
+    const specialNode: AvTreeNode = {
+      img: null,
+      w: 1,
+      h: 1,
+      x: 0,
+      y: 0,
+      ax: 0,
+      ay: 0,
+      rot: 0,
+      sx: 1,
+      sy: 1,
+      flip: false,
+      z: 255,
+      kids: [],
+    };
+    const nc = nodes[TAG_NONE_CHEST];
+    const nh = nodes[TAG_NONE_HEAD];
+    if (nc && nh) {
+      const chestClone: AvTreeNode = {
+        img: null,
+        w: 1,
+        h: 1,
+        x: nc.x,
+        y: nc.y,
+        ax: 0,
+        ay: 0,
+        rot: 0,
+        sx: 1,
+        sy: 1,
+        flip: false,
+        z: 255,
+        kids: [],
+      };
+      specialNode.x = nh.x;
+      specialNode.y = nh.y;
+      addChildAt(chestClone, specialNode, 255);
+      addChildAt(root, chestClone, 255);
+    }
+
+    // Attach worn item parts to body nodes.
+    const makePartNode = (bundle: LoadedItemBundle, pt: ArtsItemPart, dyes: DyeTone[]): AvTreeNode | null => {
+      if (pt.flip === 4) return null;
+      const rawImg = bundle.partImages.get(pt.filename);
+      if (!rawImg) return null;
+
+      let img: CanvasImageSource = rawImg;
+      if (bundle.parsed.dyed && dyes.length > 0) {
+        const mask = bundle.maskImages.get(pt.filename);
+        if (mask) {
+          img = this.getDyed(`${bundle.code}:${pt.filename}`, rawImg, mask, dyes);
+        }
+      }
+      const w = rawImg.naturalWidth || rawImg.width;
+      const h = rawImg.naturalHeight || rawImg.height;
+      const partNode: AvTreeNode = {
+        img,
+        w,
+        h,
+        x: pt.x,
+        y: pt.y,
+        ax: 0.5,
+        ay: 0.5,
+        rot: 0,
+        sx: 1,
+        sy: 1,
+        flip: pt.flip === 2,
+        z: pt.z,
+        kids: [],
+      };
+
+      // Attach live .aniproj item animations if present.
+      if (bundle.aniproj && pt.anis.length > 0) {
+        for (const ap of pt.anis) {
+          const draws = evaluateAniprojSymbol(bundle.aniproj, ap.symbol, timeMs);
+          for (const d of draws) {
+            const frameImg = bundle.aniImages.get(d.imageName);
+            if (!frameImg) continue;
+            const fw = frameImg.naturalWidth || frameImg.width;
+            const fh = frameImg.naturalHeight || frameImg.height;
+            const aniNode: AvTreeNode = {
+              img: frameImg,
+              w: fw,
+              h: fh,
+              x: ap.dx + d.m[2],
+              y: ap.dy - d.m[5],
+              ax: 0.5,
+              ay: 0.5,
+              rot: ap.angle,
+              sx: Math.hypot(d.m[0], d.m[3]) || 1,
+              sy: Math.hypot(d.m[1], d.m[4]) || 1,
+              flip: false,
+              z: ap.aniZ,
+              kids: [],
+            };
+            addChildAt(partNode, aniNode, ap.aniZ);
+          }
+        }
+      }
+      return partNode;
+    };
+
+    for (const { bundle, dyes } of resolvedItems) {
+      const { cat, parts, fixedHairSlots } = bundle.parsed;
+      if (cat === CAT_HEAD) {
+        if (parts.length > 0) {
+          const rawImg = bundle.partImages.get(parts[0].filename);
+          if (rawImg) {
+            headNode.img = this.getTinted(`head:${bundle.code}`, rawImg, tint);
+            headNode.w = rawImg.naturalWidth || rawImg.width;
+            headNode.h = rawImg.naturalHeight || rawImg.height;
+          }
+        }
+      } else if (cat === CAT_BROW || cat === CAT_EYE || cat === CAT_MOUTH) {
+        if (parts.length > 0) {
+          const pn = makePartNode(bundle, parts[0], dyes);
+          if (pn) addChildAv(headNode, pn, parts[0].z);
+        }
+      } else if (cat === CAT_NOSE || cat === CAT_ANIMAL_HEAD) {
+        for (const pt of parts) {
+          const pn = makePartNode(bundle, pt, dyes);
+          if (pn) addChildAv(headNode, pn, pt.z);
+        }
+      } else if (cat === CAT_HAIR) {
+        for (let i = 0; i < parts.length; i++) {
+          const pt = parts[i];
+          const slot = Math.max(0, Math.min(2, fixedHairSlots ? pt.slot : i));
+          if (hairMask !== 0 && ((hairMask >> slot) & 1) === 0) {
+            continue;
+          }
+          const parent = slot > 0 && nodes[TAG_NONE_HEAD] ? nodes[TAG_NONE_HEAD]! : headNode;
+          const pn = makePartNode(bundle, pt, dyes);
+          if (pn) addChildAv(parent, pn, pt.z);
+        }
+      } else {
+        for (const pt of parts) {
+          const pn = makePartNode(bundle, pt, dyes);
+          if (!pn) continue;
+          if (pt.anchor === TAG_SPECIAL) {
+            addChildAt(specialNode, pn, pt.z);
+          } else if (pt.anchor >= 0 && pt.anchor < nodes.length && nodes[pt.anchor]) {
+            addChildAv(nodes[pt.anchor]!, pn, pt.z);
+          }
+        }
+      }
+    }
+
+    // Draw ground shadow first.
+    if (rig.shadow) {
+      const sw = (rig.shadow.naturalWidth || rig.shadow.width) * scale;
+      const sh = (rig.shadow.naturalHeight || rig.shadow.height) * scale;
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      ctx.drawImage(rig.shadow, originX - sw / 2, originY - 7.5 * scale - sh / 2, sw, sh);
+      ctx.restore();
+    }
+
+    // Draw node tree recursively in Cocos2d z-order.
+    const facingFlip = this.appearance.facingRight ? 1 : -1; // SetDir4(0) faces left (-1)
+    const rootMat: AvMat = { a: facingFlip, b: 0, tx: 0, c: 0, d: 1, ty: 0 };
+    this.drawNode(ctx, root, rootMat, originX, originY, scale);
+    return true;
+  }
+
+  private drawNode(
+    ctx: CanvasRenderingContext2D,
+    node: AvTreeNode,
+    parentMat: AvMat,
+    originX: number,
+    originY: number,
+    scale: number,
+  ): void {
+    const m = mulAvMat(parentMat, nodeLocalMat(node));
+    node.kids.sort((a, b) => a.z - b.z);
+
+    let i = 0;
+    for (; i < node.kids.length && node.kids[i].z < 0; i++) {
+      this.drawNode(ctx, node.kids[i].node, m, originX, originY, scale);
+    }
+
+    if (node.img && node.w > 0 && node.h > 0) {
+      // Exact Cocos2d y-up -> Canvas2D y-down affine conversion:
+      // SX(u, v) = (scale*m.a)*u + (-scale*m.b)*v + (originX + scale*(m.b*h + m.tx))
+      // SY(u, v) = (-scale*m.c)*u + (scale*m.d)*v + (originY - scale*(m.d*h + m.ty))
+      ctx.save();
+      ctx.transform(
+        scale * m.a,
+        -scale * m.c,
+        -scale * m.b,
+        scale * m.d,
+        originX + scale * (m.b * node.h + m.tx),
+        originY - scale * (m.d * node.h + m.ty),
+      );
+      ctx.drawImage(node.img, 0, 0, node.w, node.h);
+      ctx.restore();
+    }
+
+    for (; i < node.kids.length; i++) {
+      this.drawNode(ctx, node.kids[i].node, m, originX, originY, scale);
+    }
+  }
+}

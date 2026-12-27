@@ -6,6 +6,7 @@
   "upstream.gateway": "cherry.example.org:10000",
   "upstream.insecure-tls": false,
   "cdn.host": "cdn.example.org",
+  "assets.avatar-data-dir": "",
   "auth.loopback-port": 0,
   "server.trust-cloudflare": false,
   "limits.conns-per-ip": 32,

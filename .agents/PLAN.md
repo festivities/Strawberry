@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (Phase 0 complete & verified via gate + Charlotte desktop/mobile smoke test; ready for Phase 1).
+Last revision: 2026-12-28 (Phase 1 complete & verified via gate + Charlotte desktop/mobile live avatar creation/closet/slots/faceshop/colorant smoke tests; ready for Phase 2).
 
 ---
 
@@ -60,14 +60,17 @@ Goal: Seamless real-time interaction and 100% shared progression with `.apk` / `
 - Responsive SPA shell (`web/` — TypeScript + Vite + Vitest, ~6.6 KB gzipped total): WebGL2 with Canvas2D fallback & `webglcontextlost` recovery, Pointer Events (touch pan/pinch + mouse/wheel), `100dvh` + `safe-area-inset-*` + `visualViewport` keyboard insets, Cache API LRU loader (`web/src/net/cache.ts`), CDN host remapper (`web/src/net/urls.ts`).
 - Verified `[V]` end-to-end in `charlotte` against isolated Cherry `dev-fake` lab (`%TEMP%\opencode\strawberry\cherry-lab\`): sign-in → `createSession` → `checkSession` 200 → `/ws/session` `connected (noop=20s)`, zero network/console errors across Desktop (`1440×900`) and iPhone (`390×844`) viewports.
 
-### Phase 1 — 1:1 Avatar Engine & Dress Up (Closet, Creation, Face, Dye)
-- **IDA 1:1 reconstruction (`ida-mcp` on copied `libgame.so.i64` + cross-check with Cherry `internal/thumbs/`):**
-  - Exact `itemcode` 9-char symbolic ↔ numeric archive ID conversion (`internal/itemcode/` parity).
-  - Exact `.avb` / `.avc` binary skeleton & animation parser, `AvObject::CreateObject` node tree, `AvSprite::AddChild` z-ordering, skin-tone tinting, dye mask compositing (`dp_mask.png` / RGB alpha tones), human & animal bodies, and pets.
-- **Playable features:**
-  - Avatar creation (`GET /v4/create/all/items`, presets, `POST /v4/create/avatar`, `POST /v4/create/complete`).
-  - **Dress Up / Closet** (`POST /v4/inven/closet/items/all`, live animated avatar preview on WebGL2/Canvas2D, equip/unequip, `PUT /v4/avatar/save/v2`, styling slots, basic Face Shop & Colorant dye application).
-- **Verification:** Outfit saved in Strawberry renders identically on a Raspberry `.apk`/`.ipa` client and in Cherry's `AvatarPNG`, and vice versa.
+### Phase 1 — 1:1 Avatar Engine & Dress Up (Closet, Creation, Face, Dye) — COMPLETE `[V]` (2026-12-28)
+- **IDA 1:1 reconstruction (`ida-mcp` on temp copy of `libgame.so.i64`, deleted cleanly after) + cross-check with Cherry `internal/thumbs/` & `internal/itemcode/`:**
+  - Exact 9-char symbolic item code ↔ numeric archive ID mapping (`web/src/avatar/itemcode.ts`, verified with Vitest).
+  - Exact `.avb` binary header + 15-node skeletal keyframe parser and live 60 FPS Cocos2d-x playback (`AvActorManager::_OpenAVBFile` `0x299efdc`, `MakeRotateIntervalSequence` `0x29cfd9c` `CCRotateTo`→`CCRotateBy`, `MakeTranslateIntervalSequence` `0x29cfee8` `CCMoveTo`→`CCMoveBy`, `MakeScaleIntervalSequence` `0x29d0054`, `MakeFlipingIntervalSequence` `0x29d0178`, `web/src/avatar/avb.ts`).
+  - Exact `1409_iteminfo.artsitem` parser (`custom` v0–v2, `dress` v0–v3, hair visibility bitmasks, flip flags, `sAniParts`), `.aniproj` XML animation evaluator (all 10 `ArtsSb::GetInterpolationData` `0x2ae1a68` easings + quadratic bezier), `AvObject::CreateObject` / `AvSprite::AddChild` z-order tree (`web/src/avatar/avatarRenderer.ts`), 17 human `g_akHBC` + 74 animal `g_mapABC` body tints, and `cc2ToneShader_Dye_frag` (`0x30ea460`) pixel-level two-tone dye shader (`web/src/avatar/colors.ts`).
+  - Optional operator-supplied `-avatar-data-dir` (`assets.avatar-data-dir`) serving `/avatar_data/*` with `Cache-Control: immutable` (zero LINE assets in Git).
+- **Playable features (`web/src/ui/dressupView.ts`, `web/src/net/avatarApi.ts`):**
+  - **Avatar Creation:** Female / Male / Animal selection, 17 skin tone swatches, preset look sets (`GET /v4/create/all/items`), per-category parts, live `.avb` preview, `POST /v4/create/avatar` + `POST /v4/create/complete`.
+  - **Dress Up / Closet & Styling Slots:** `POST /v4/inven/closet/items/all`, category filters, live animated preview (`Idle`/`Walk`, `Flip`, pan/pinch/zoom), `PUT /v4/avatar/save/v2`, styling slot list/wear/save/delete (`/v4/style/slot/*`).
+  - **Face Shop & Colorant Dye:** `GET /v4/faceshop/v2/shop/1`, live skin/face preview & `POST /v4/faceshop/saveAndPurchase/v2`, Dye Shop/Inventory/Palette/Base Items, live two-tone dye preview & buy/apply (`/v4/purchase/dye/item`, `/v4/inven/dye/item/use/custom`), and Gem balance (`GET /v4/coin/balance?coinUnit=GEM`).
+- **Verification (`[V]`):** `scripts/gate.ps1` green (11/11 Vitest, Go `-race`, Linux `amd64` static build, ~23.4 KB gzipped total); live `charlotte` end-to-end test against isolated Cherry `dev-fake` lab verified real `.avb` body rig rendering grounded on `shadow.png`, avatar creation (`aid=10`), `PUT /v4/avatar/save/v2` 200, and all 10 `/v4/*` Closet/Slots/Face Shop/Colorant routes returning 200 OK across Desktop (`1440×900`) and iPhone (`390×844`) viewports.
 
 ### Phase 2 — 1:1 DMs & Social Presence (`:10123` LO Channel)
 - **IDA + Cherry `internal/lpn/avatarchat.go` 1:1 reconstruction:**
