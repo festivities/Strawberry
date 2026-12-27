@@ -43,17 +43,18 @@ body,
   overflow: hidden;
   background: var(--lp-bg-sky);
   color: var(--lp-ink);
-  /* Consistent Inter typography across all platforms, with clean CJK/Thai fallbacks */
+  /* Unified Noto Sans typography across Latin + CJK (JP/KR/TC/SC) + Thai */
   font-family:
-    'Inter Variable',
-    'Inter',
-    'Hiragino Sans',
-    'Apple SD Gothic Neo',
+    'Noto Sans Variable',
+    'Noto Sans',
+    'Noto Sans JP',
+    'Noto Sans KR',
+    'Noto Sans TC',
+    'Noto Sans SC',
     'Noto Sans Thai',
     sans-serif;
   font-weight: 400;
-  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

@@ -1,4 +1,4 @@
-import '@fontsource-variable/inter';
+import '@fontsource-variable/noto-sans';
 import './styles.css';
 import {
   checkSession,
