@@ -23,6 +23,7 @@ type Config struct {
 	UpstreamInsecureTLS bool    `json:"upstream.insecure-tls"`
 	CDNHost             string  `json:"cdn.host"`
 	AvatarDataDir       string  `json:"assets.avatar-data-dir"`
+	UIAssetsDir         string  `json:"assets.ui-assets-dir"`
 	AuthLoopbackPort    int     `json:"auth.loopback-port"`
 	TrustCloudflare     bool    `json:"server.trust-cloudflare"`
 	ConnsPerIP          int     `json:"limits.conns-per-ip"`
@@ -86,6 +87,7 @@ func Load(args []string) (Config, error) {
 	fs.BoolVar(&cfg.UpstreamInsecureTLS, "upstream-insecure-tls", cfg.UpstreamInsecureTLS, "skip TLS cert verification for local self-signed Cherry labs only (STRAWBERRY_UPSTREAM_INSECURE_TLS)")
 	fs.StringVar(&cfg.CDNHost, "cdn-host", cfg.CDNHost, "optional HTTPS CDN host for immutable game assets (STRAWBERRY_CDN_HOST)")
 	fs.StringVar(&cfg.AvatarDataDir, "avatar-data-dir", cfg.AvatarDataDir, "optional local folder holding operator-extracted avatar_data (STRAWBERRY_AVATAR_DATA_DIR)")
+	fs.StringVar(&cfg.UIAssetsDir, "ui-assets-dir", cfg.UIAssetsDir, "optional local folder holding operator-extracted UIResource assets (STRAWBERRY_UI_ASSETS_DIR)")
 	fs.IntVar(&cfg.AuthLoopbackPort, "auth-loopback-port", cfg.AuthLoopbackPort, "loopback port for Cherry OAuth callback (0 = auto ephemeral) (STRAWBERRY_AUTH_LOOPBACK_PORT)")
 	fs.BoolVar(&cfg.TrustCloudflare, "trust-cloudflare", cfg.TrustCloudflare, "trust CF-Connecting-IP header behind Cloudflare (STRAWBERRY_TRUST_CLOUDFLARE)")
 	fs.IntVar(&cfg.ConnsPerIP, "limits-conns-per-ip", cfg.ConnsPerIP, "max concurrent WebSockets per browser IP (STRAWBERRY_LIMITS_CONNS_PER_IP)")
@@ -127,6 +129,9 @@ func applyEnv(cfg *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_AVATAR_DATA_DIR")); v != "" {
 		cfg.AvatarDataDir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_UI_ASSETS_DIR")); v != "" {
+		cfg.UIAssetsDir = v
 	}
 	if v, ok := parseEnvInt("STRAWBERRY_AUTH_LOOPBACK_PORT"); ok {
 		cfg.AuthLoopbackPort = v

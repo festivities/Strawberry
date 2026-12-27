@@ -88,8 +88,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/ws/session", s.handleWSSession)
 	s.mux.HandleFunc("/ws/gateway", s.handleWSGateway)
 
-	// Optional operator-supplied avatar_data directory (never committed to repo)
+	// Optional operator-supplied avatar_data and UIResource directories (never committed to repo)
 	s.mux.HandleFunc("/avatar_data/", s.handleAvatarData)
+	s.mux.HandleFunc("/ui_assets/", s.handleUIAssets)
 
 	// Cherry REST & static proxy paths
 	for _, prefix := range []string{
@@ -138,6 +139,34 @@ func (s *Server) handleAvatarData(w http.ResponseWriter, r *http.Request) {
 	}
 	// When no local avatar_data folder is configured, proxy upstream.
 	s.handleCherryProxy(w, r)
+}
+
+func (s *Server) handleUIAssets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	rel := strings.TrimPrefix(r.URL.Path, "/ui_assets/")
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == "" || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		http.NotFound(w, r)
+		return
+	}
+	if s.cfg.UIAssetsDir != "" {
+		full := filepath.Join(s.cfg.UIAssetsDir, clean)
+		if info, err := os.Stat(full); err == nil && !info.IsDir() {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			http.ServeFile(w, r, full)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+	// Fallback to Cherry/CDN /ui/* path when no local ui-assets-dir is set.
+	r2 := r.Clone(r.Context())
+	r2.URL.Path = "/ui/" + rel
+	r2.URL.RawPath = ""
+	s.handleCherryProxy(w, r2)
 }
 
 func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {

@@ -7,8 +7,9 @@ import {
   type AccountSummary,
   type BootstrapResponse,
 } from './net/api';
+import { fetchCoinBalance } from './net/avatarApi';
 import { SessionSocket, type SessionSocketState } from './net/sessionWs';
-import { StageRenderer } from './render/stage';
+import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
 
 type NavTab = 'home' | 'dressup' | 'dm' | 'garden' | 'room' | 'square';
@@ -19,10 +20,11 @@ interface AppState {
   wsState: SessionSocketState;
   wsDetail: string;
   activeTab: NavTab;
+  gems: number;
+  cash: number;
   busy: boolean;
   error: string | null;
   devName: string;
-  rendererBackend: string;
 }
 
 const state: AppState = {
@@ -31,10 +33,11 @@ const state: AppState = {
   wsState: 'disconnected',
   wsDetail: '',
   activeTab: 'dressup',
+  gems: 0,
+  cash: 0,
   busy: false,
   error: null,
   devName: 'strawberry',
-  rendererBackend: 'initializing',
 };
 
 let stage: StageRenderer | null = null;
@@ -53,18 +56,26 @@ function installVisualViewportTracking(): void {
   sync();
 }
 
-function updateStageFraming(): void {
+function updateStageBackdropAndFraming(): void {
   if (!stage) return;
-  const isStudio = Boolean(state.account) && (state.activeTab === 'dressup' || !state.account?.hasAvatar);
+  if (!state.account) {
+    stage.setBackdrop('login');
+    stage.setFraming(0.5, 0.7);
+    return;
+  }
+  const isCreation = !state.account.hasAvatar;
+  const isStudio = isCreation || state.activeTab === 'dressup';
   const mobile = window.innerWidth <= 860;
+
+  let bg: StageBackdrop = 'home';
+  if (isCreation) bg = 'create';
+  else if (state.activeTab === 'dressup') bg = 'closet';
+  stage.setBackdrop(bg);
+
   if (isStudio) {
-    if (mobile) {
-      stage.setFraming(0.5, 0.34);
-    } else {
-      stage.setFraming(0.32, 0.68);
-    }
+    stage.setFraming(mobile ? 0.5 : 0.34, mobile ? 0.36 : 0.67);
   } else {
-    stage.setFraming(0.5, 0.66);
+    stage.setFraming(0.5, 0.62);
   }
 }
 
@@ -84,23 +95,7 @@ function initShell(): void {
       <div class="sb-stage-layer">
         <canvas id="sb-canvas" class="sb-stage-canvas"></canvas>
       </div>
-      <header class="sb-topbar">
-        <div class="sb-brand">
-          <span class="sb-logo-dot" aria-hidden="true"></span>
-          <span class="sb-title">Strawberry</span>
-          <span id="sb-server-tag" class="sb-server-tag">Connecting…</span>
-        </div>
-        <div class="sb-status-group">
-          <span id="sb-render-pill" class="sb-pill" data-state="ok">
-            <span class="sb-pill-dot"></span>
-            <span id="sb-render-label">Stage</span>
-          </span>
-          <span id="sb-ws-pill" class="sb-pill" data-state="warn">
-            <span class="sb-pill-dot"></span>
-            <span id="sb-ws-label">Offline</span>
-          </span>
-        </div>
-      </header>
+      <header id="sb-hud-top" class="sb-hud-top"></header>
       <main id="sb-main" class="sb-main"></main>
       <nav id="sb-dock" class="sb-dock" aria-label="Game Navigation"></nav>
     </div>
@@ -108,30 +103,33 @@ function initShell(): void {
 
   const canvas = document.getElementById('sb-canvas') as HTMLCanvasElement;
   stage = new StageRenderer(canvas);
-  state.rendererBackend = '2D HiDPI';
 
   dressup = new DressupController({
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onAppearanceChange: (appearance) => {
       stage?.setAvatar(appearance);
     },
+    onBalanceChange: (gems) => {
+      state.gems = gems;
+      renderTopHud();
+    },
     onAvatarCreated: (aid, name) => {
       if (state.account) {
         state.account = { ...state.account, aid, name, hasAvatar: true };
       }
-      // Re-bind :10123 LO session with the newly created avatar ID.
       sessionWs?.connect();
+      void refreshBalances();
       render();
     },
   });
 
-  window.addEventListener('resize', updateStageFraming);
+  window.addEventListener('resize', updateStageBackdropAndFraming);
 
   sessionWs = new SessionSocket({
     onState: (wsState, detail) => {
       state.wsState = wsState;
       state.wsDetail = detail ?? '';
-      renderStatusPills();
+      renderTopHud();
     },
     onFrame: () => {
       // Phase 2 hooks 1:1 DMs and presence pushes here.
@@ -159,37 +157,78 @@ function initShell(): void {
   });
 }
 
-function renderStatusPills(): void {
-  const serverTag = document.getElementById('sb-server-tag');
-  const renderLabel = document.getElementById('sb-render-label');
-  const wsPill = document.getElementById('sb-ws-pill');
-  const wsLabel = document.getElementById('sb-ws-label');
-  if (!serverTag || !renderLabel || !wsPill || !wsLabel) return;
-
-  const boot = state.bootstrap;
-  serverTag.textContent = boot
-    ? `${boot.serverName} (${boot.authModes.join(', ')})`
-    : 'Connecting to Cherry…';
-  renderLabel.textContent = state.rendererBackend;
-
-  if (state.wsState === 'connected') {
-    wsPill.setAttribute('data-state', 'ok');
-    wsLabel.textContent = 'Session Live';
-  } else if (state.wsState === 'connecting') {
-    wsPill.setAttribute('data-state', 'warn');
-    wsLabel.textContent = 'Linking…';
-  } else if (state.wsState === 'kicked') {
-    wsPill.setAttribute('data-state', 'err');
-    wsLabel.textContent = 'Signed Out';
-  } else {
-    wsPill.setAttribute('data-state', 'warn');
-    wsLabel.textContent = state.account ? 'Reconnecting' : 'Offline';
+async function refreshBalances(): Promise<void> {
+  if (!state.account?.hasAvatar) return;
+  try {
+    const [gems, cash] = await Promise.all([
+      fetchCoinBalance('GEM').catch(() => state.gems),
+      fetchCoinBalance('CASH').catch(() => state.cash),
+    ]);
+    state.gems = gems;
+    state.cash = cash;
+    renderTopHud();
+  } catch {
+    // Keep existing counts
   }
 }
 
+function renderTopHud(): void {
+  const hud = document.getElementById('sb-hud-top');
+  if (!hud) return;
+  const boot = state.bootstrap;
+  const acc = state.account;
+
+  const dotState =
+    state.wsState === 'connected' ? 'ok' : state.wsState === 'kicked' ? 'err' : 'warn';
+
+  if (!acc) {
+    hud.innerHTML = `
+      <div class="sb-hud-cluster">
+        <div class="sb-hud-capsule">
+          <span>LINE PLAY</span>
+          ${boot ? `<span class="sb-server-sub">· ${escapeHtml(boot.serverName)}</span>` : ''}
+        </div>
+      </div>
+      <div class="sb-hud-cluster"></div>
+    `;
+    return;
+  }
+
+  const label = acc.hasAvatar ? acc.name || `Avatar #${acc.aid}` : 'New Avatar';
+  hud.innerHTML = `
+    <div class="sb-hud-cluster">
+      <div class="sb-hud-capsule" title="Session: ${escapeHtml(state.wsState)}">
+        <span class="sb-live-dot" data-state="${dotState}"></span>
+        <span>${escapeHtml(label)}</span>
+      </div>
+    </div>
+    <div class="sb-hud-cluster">
+      ${
+        acc.hasAvatar
+          ? `<div class="sb-hud-capsule" title="Gems">
+               <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/common_deco_home_gem.png" alt="Gems" onerror="this.style.display='none'" />
+               <span>${state.gems.toLocaleString()}</span>
+             </div>
+             <div class="sb-hud-capsule" title="Cash">
+               <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/common_deco_home_cash.png" alt="Cash" onerror="this.style.display='none'" />
+               <span>${state.cash.toLocaleString()}</span>
+             </div>`
+          : ''
+      }
+      <button id="hud-btn-logout" class="sb-hud-capsule sb-hud-capsule-btn" type="button" title="Sign Out">
+        <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/home_deco_icon_setting.png" alt="Sign Out" onerror="this.style.display='none'" />
+        <span>Out</span>
+      </button>
+    </div>
+  `;
+  hud.querySelector('#hud-btn-logout')?.addEventListener('click', () => {
+    void handleLogout();
+  });
+}
+
 function render(): void {
-  renderStatusPills();
-  updateStageFraming();
+  renderTopHud();
+  updateStageBackdropAndFraming();
 
   const mainEl = document.getElementById('sb-main');
   const dockEl = document.getElementById('sb-dock');
@@ -204,12 +243,17 @@ function render(): void {
     dressup?.unmount();
     mainEl.className = 'sb-main';
     mainEl.innerHTML = `
-      <section class="sb-card">
-        <h1>Connecting to Cherry</h1>
-        ${errHtml}
-        <p>Checking server discovery at <code>/api/bootstrap</code>…</p>
-        <div class="sb-btn-row">
-          <button id="btn-retry-boot" class="sb-btn">Retry</button>
+      <section class="lp-popup">
+        <div class="lp-popup-head">
+          <h1>LINE PLAY</h1>
+          <div class="lp-popup-sub">Connecting…</div>
+        </div>
+        <div class="lp-popup-body">
+          ${errHtml}
+          <p>Checking server status…</p>
+          <div class="sb-btn-row">
+            <button id="btn-retry-boot" class="lp-btn lp-btn-green">Retry</button>
+          </div>
         </div>
       </section>
     `;
@@ -230,36 +274,31 @@ function render(): void {
       mode === 'discord'
         ? 'Sign in with Discord'
         : isDevFake
-          ? 'Sign in (Dev Sandbox)'
+          ? 'Start (Dev Sandbox)'
           : 'Start as Guest';
 
     mainEl.innerHTML = `
-      <section class="sb-card">
-        <h1>Welcome to ${escapeHtml(boot.serverName)}</h1>
-        ${errHtml}
-        <p>Clean-room LINE PLAY browser client connected via Strawberry Bridge. Accounts and progress sync 1:1 with Android &amp; iOS.</p>
-        <div class="sb-meta-grid">
-          <div class="sb-meta-item">
-            <span class="sb-meta-label">Auth Mode</span>
-            <span class="sb-meta-val">${escapeHtml(mode)}</span>
-          </div>
-          <div class="sb-meta-item">
-            <span class="sb-meta-label">Avatar Engine</span>
-            <span class="sb-meta-val">1:1 .avb Live</span>
-          </div>
+      <section class="lp-popup">
+        <div class="lp-popup-head">
+          <h1>LINE PLAY</h1>
+          <div class="lp-popup-sub">${escapeHtml(boot.serverName)}</div>
         </div>
-        ${
-          isDevFake
-            ? `<div class="sb-field">
-                 <label for="dev-name-input">Dev Account Name</label>
-                 <input id="dev-name-input" class="sb-input" type="text" maxlength="24" value="${escapeHtml(state.devName)}" placeholder="strawberry" />
-               </div>`
-            : ''
-        }
-        <div class="sb-btn-row">
-          <button id="btn-signin" class="sb-btn" ${state.busy ? 'disabled' : ''}>
-            ${state.busy ? 'Signing in…' : buttonLabel}
-          </button>
+        <div class="lp-popup-body">
+          ${errHtml}
+          <p>Play with your shared Cherry account across browser, Android, and iOS.</p>
+          ${
+            isDevFake
+              ? `<div class="sb-field">
+                   <label for="dev-name-input">Dev Account Name</label>
+                   <input id="dev-name-input" class="sb-input" type="text" maxlength="24" value="${escapeHtml(state.devName)}" placeholder="strawberry" />
+                 </div>`
+              : ''
+          }
+          <div class="sb-btn-row">
+            <button id="btn-signin" class="lp-btn lp-btn-green" ${state.busy ? 'disabled' : ''}>
+              ${state.busy ? 'Signing in…' : buttonLabel}
+            </button>
+          </div>
         </div>
       </section>
     `;
@@ -283,74 +322,85 @@ function render(): void {
     dressup?.mount(mainEl, acc.aid || '0');
   } else {
     dressup?.unmount();
-    mainEl.className = 'sb-main';
-    const tabTitles: Record<NavTab, { title: string; body: string }> = {
-      home: {
-        title: `Hello, ${acc.name || `Avatar #${acc.aid}`}`,
-        body: 'Your Cherry session, live .avb avatar engine, and :10123 LO channel are active. Open Dress Up to customize your avatar.',
-      },
-      dressup: { title: 'Dress Up', body: '' },
-      dm: {
-        title: '1:1 Friend DMs (Phase 2 — Next)',
-        body: 'Live friend chat over the active :10123 LO channel with history sync, unread badges, and push alerts.',
-      },
-      garden: {
-        title: 'Garden World (Phase 3)',
-        body: '1:1 isometric .mworldpack/.mworld map engine over :10000 Agent 10 with live walking, visits, and footprints.',
-      },
-      room: {
-        title: 'My Room & Parties (Phase 4)',
-        body: 'Isometric furniture placement, multi-floor editing, pets, and live Room Parties over :10000 Agent 4.',
-      },
-      square: {
-        title: 'Squares (Phase 5)',
-        body: 'Live 20-player multiplayer Squares with movement, chat bubbles, whispers, high-fives, and pets.',
-      },
-    };
-    const current = tabTitles[state.activeTab];
-
-    mainEl.innerHTML = `
-      <section class="sb-card">
-        <h2>${escapeHtml(current.title)}</h2>
-        ${errHtml}
-        <p>${escapeHtml(current.body)}</p>
-        <div class="sb-meta-grid">
-          <div class="sb-meta-item">
-            <span class="sb-meta-label">Avatar ID</span>
-            <span class="sb-meta-val">${escapeHtml(acc.aid || '0')}</span>
+    if (state.activeTab === 'home') {
+      mainEl.className = 'sb-main sb-main-home';
+      mainEl.innerHTML = `
+        <section class="lp-home-banner">
+          <div>
+            <h2>${escapeHtml(acc.name || `Avatar #${acc.aid}`)}</h2>
+            <p>Avatar #${escapeHtml(acc.aid)} · Session ${escapeHtml(state.wsState)}</p>
           </div>
-          <div class="sb-meta-item">
-            <span class="sb-meta-label">Session Channel</span>
-            <span class="sb-meta-val">${escapeHtml(state.wsState)}${state.wsDetail ? ` (${escapeHtml(state.wsDetail)})` : ''}</span>
+          <div class="sb-btn-row" style="flex:0 0 auto">
+            <button id="btn-open-closet" class="lp-btn lp-btn-coral lp-btn-sm">Closet</button>
+            <button id="btn-verify-session" class="lp-btn lp-btn-white lp-btn-sm">Sync</button>
           </div>
-        </div>
-        <div class="sb-btn-row">
-          <button id="btn-verify-session" class="sb-btn sb-btn-ghost" ${state.busy ? 'disabled' : ''}>Check Session</button>
-          <button id="btn-logout" class="sb-btn sb-btn-ghost" ${state.busy ? 'disabled' : ''}>Sign Out</button>
-        </div>
-      </section>
-    `;
-
-    document.getElementById('btn-verify-session')?.addEventListener('click', () => {
-      void handleVerifySession();
-    });
-    document.getElementById('btn-logout')?.addEventListener('click', () => {
-      void handleLogout();
-    });
+        </section>
+      `;
+      document.getElementById('btn-open-closet')?.addEventListener('click', () => {
+        state.activeTab = 'dressup';
+        render();
+      });
+      document.getElementById('btn-verify-session')?.addEventListener('click', () => {
+        void handleVerifySession();
+      });
+    } else {
+      mainEl.className = 'sb-main';
+      const upcoming: Record<string, { title: string; body: string }> = {
+        dm: {
+          title: '1:1 Chat (Phase 2 — Next)',
+          body: 'Live friend DMs over Cherry :10123 LO channel with room sync, unread badges, and pushes.',
+        },
+        garden: {
+          title: 'Garden (Phase 3)',
+          body: '1:1 isometric .mworldpack/.mworld Garden with live walking, visits, gathering, and footprints.',
+        },
+        room: {
+          title: 'My Room & Parties (Phase 4)',
+          body: 'Isometric furniture placement, multi-floor room editing, pets, and live Room Parties.',
+        },
+        square: {
+          title: 'Squares (Phase 5)',
+          body: '20-player multiplayer Squares with walking, chat bubbles, whispers, high-fives, and pets.',
+        },
+      };
+      const cur = upcoming[state.activeTab] ?? upcoming.dm;
+      mainEl.innerHTML = `
+        <section class="lp-popup">
+          <div class="lp-popup-head">
+            <h2>${escapeHtml(cur.title)}</h2>
+          </div>
+          <div class="lp-popup-body">
+            ${errHtml}
+            <p>${escapeHtml(cur.body)}</p>
+            <div class="sb-btn-row">
+              <button id="btn-back-closet" class="lp-btn lp-btn-blue">Back to Closet</button>
+            </div>
+          </div>
+        </section>
+      `;
+      document.getElementById('btn-back-closet')?.addEventListener('click', () => {
+        state.activeTab = 'dressup';
+        render();
+      });
+    }
   }
 
-  const tabs: Array<{ id: NavTab; label: string }> = [
-    { id: 'home', label: 'Home' },
-    { id: 'dressup', label: 'Dress Up' },
-    { id: 'dm', label: 'DMs' },
-    { id: 'garden', label: 'Garden' },
-    { id: 'room', label: 'My Room' },
-    { id: 'square', label: 'Squares' },
+  // Authentic Cherry /cherry/menu/*.png icons on the bottom game dock
+  const tabs: Array<{ id: NavTab; label: string; icon: string }> = [
+    { id: 'home', label: 'Home', icon: '/cherry/menu/home.png' },
+    { id: 'dressup', label: 'Closet', icon: '/cherry/menu/hanger.png' },
+    { id: 'dm', label: 'Chat', icon: '/cherry/menu/messages.png' },
+    { id: 'garden', label: 'Garden', icon: '/cherry/menu/trees.png' },
+    { id: 'room', label: 'My Room', icon: '/cherry/menu/armchair-2.png' },
+    { id: 'square', label: 'Square', icon: '/cherry/menu/world.png' },
   ];
   dockEl.innerHTML = tabs
     .map(
       (t) =>
-        `<button class="sb-tab" data-tab="${t.id}" data-active="${state.activeTab === t.id}">${t.label}</button>`,
+        `<button class="sb-tab" data-tab="${t.id}" data-active="${state.activeTab === t.id}">
+           <img src="${t.icon}" alt="" onerror="this.style.display='none'" />
+           <span>${t.label}</span>
+         </button>`,
     )
     .join('');
 
@@ -384,6 +434,7 @@ async function loadBootstrap(): Promise<void> {
     render();
     if (boot.loggedIn && boot.account) {
       sessionWs?.connect();
+      void refreshBalances();
     }
   } catch (err) {
     state.error = err instanceof Error ? err.message : 'Unable to reach Strawberry bridge.';
@@ -405,6 +456,7 @@ async function handleSignIn(): Promise<void> {
       state.account = res.account;
       state.activeTab = 'dressup';
       sessionWs?.connect();
+      void refreshBalances();
     }
   } catch (err) {
     state.error = err instanceof Error ? err.message : 'Sign-in failed.';
@@ -427,6 +479,7 @@ async function handleVerifySession(): Promise<void> {
       state.error = 'Session expired. Please sign in again.';
     } else if (res.account) {
       state.account = res.account;
+      void refreshBalances();
     }
   } catch (err) {
     state.error = err instanceof Error ? err.message : 'Session check failed.';

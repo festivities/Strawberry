@@ -1,7 +1,7 @@
 /**
- * Phase 1 Playable Studio UI:
+ * Phase 1 Authentic LINE PLAY Studio UI (Closet_Experience.plist visual structure):
  *   - Avatar Creation (Female / Male / Animal, 17 skin tones, preset sets, parts, nickname)
- *   - Closet & Dress Up (category filters, equip/unequip, PUT /v4/avatar/save/v2)
+ *   - Closet & Dress Up (real fashion_deco_01..08 icons, coral-red checkmark tiles, PUT /v4/avatar/save/v2)
  *   - Styling Slots (list, apply, save named outfit, delete)
  *   - Face Shop (skin tones + face parts preview & purchase)
  *   - Colorant / Dye (Dye Shop, Dye Inventory, live two-tone dye preview & apply)
@@ -45,6 +45,7 @@ export type StudioMode = 'create' | 'closet' | 'slots' | 'faceshop' | 'dye';
 export interface DressupCallbacks {
   cdnHost: () => string;
   onAppearanceChange: (appearance: AvatarAppearance) => void;
+  onBalanceChange: (gems: number) => void;
   onAvatarCreated: (aid: string, name: string) => void;
 }
 
@@ -60,12 +61,27 @@ const SLOT_LABELS: Record<string, string> = {
   EA: 'Ears',
   TL: 'Tail',
   TO: 'Tops',
-  ON: 'One-Piece',
+  ON: 'Dress',
   PA: 'Bottoms',
   SH: 'Shoes',
-  AH: 'Head Acc',
+  AH: 'Hat',
   AE: 'Acc',
-  FE: 'Face Deco',
+  FE: 'Face',
+};
+
+// Authentic LINE PLAY Closet category icons (assets/en/UIResource/UIImage_hd/fashion_deco_*.png)
+const SLOT_ICONS: Record<string, { off: string; on: string }> = {
+  ALL: { off: 'fashion_deco_01.png', on: 'fashion_deco_01_on.png' },
+  HA: { off: 'fashion_deco_02.png', on: 'fashion_deco_02_on.png' },
+  HE: { off: 'fashion_deco_02.png', on: 'fashion_deco_02_on.png' },
+  FA: { off: 'fashion_deco_02_deco_animal.png', on: 'fashion_deco_02_deco_anima_on.png' },
+  ON: { off: 'fashion_deco_03.png', on: 'fashion_deco_03_on.png' },
+  TO: { off: 'fashion_deco_04.png', on: 'fashion_deco_04_on.png' },
+  PA: { off: 'fashion_deco_05.png', on: 'fashion_deco_05_on.png' },
+  SH: { off: 'fashion_deco_06.png', on: 'fashion_deco_06_on.png' },
+  AH: { off: 'fashion_deco_07.png', on: 'fashion_deco_07_on.png' },
+  AE: { off: 'fashion_deco_08.png', on: 'fashion_deco_08_on.png' },
+  FE: { off: 'fashion_deco_08.png', on: 'fashion_deco_08_on.png' },
 };
 
 function esc(s: string): string {
@@ -95,7 +111,6 @@ export class DressupController {
   busy = false;
   notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
-  // Live account & avatar state
   aid = '0';
   avatar: AvatarInfo | null = null;
   gems = 0;
@@ -120,7 +135,7 @@ export class DressupController {
   faceShop: FaceShopData | null = null;
   faceShopTab = '';
   facePreviewSkin = 0;
-  facePreviewParts = new Map<string, string>(); // slot -> code
+  facePreviewParts = new Map<string, string>();
 
   // Dye state
   dyeShop: DyeShopItem[] = [];
@@ -130,7 +145,7 @@ export class DressupController {
   selectedDyeNo: number | null = null;
   selectedBaseSeq: string | null = null;
   dyeLayers: [boolean, boolean] = [true, false];
-  dyeCustomColor = '#FF6B93';
+  dyeCustomColor = '#FF4E6F';
   dyeTransparency = 0;
 
   constructor(cb: DressupCallbacks) {
@@ -196,7 +211,6 @@ export class DressupController {
 
     const items: AvatarRenderItem[] = codes.map((code) => {
       let dyes = this.itemDyes.get(code);
-      // Live two-tone dye preview on the selected base item in Colorant mode
       if (this.mode === 'dye' && this.selectedBaseSeq) {
         const base = this.dyeBaseItems.find((b) => b.invenSeq === this.selectedBaseSeq);
         if (base && base.itemCode === code) {
@@ -264,6 +278,7 @@ export class DressupController {
       this.avatar = av;
       this.closetItems = closet.inventoryList ?? [];
       this.gems = gemBalance;
+      this.cb.onBalanceChange(gemBalance);
 
       this.equippedCodes = (av.items ?? []).map((i) => i.cd);
       this.itemDyes.clear();
@@ -360,7 +375,6 @@ export class DressupController {
   private equipOrToggleCode(code: string, list: string[]): string[] {
     const slot = itemSlot(code);
     const idx = list.indexOf(code);
-    // Allow unequipping accessories/clothes; replace same slot otherwise.
     if (idx >= 0) {
       if (slot === 'AH' || slot === 'AE' || slot === 'FE' || slot === 'ON') {
         const next = [...list];
@@ -372,7 +386,6 @@ export class DressupController {
     const next = list.filter((c) => {
       const s = itemSlot(c);
       if (s === slot) return false;
-      // One-piece replaces top+bottom; top/bottom replaces one-piece.
       if (slot === 'ON' && (s === 'TO' || s === 'PA')) return false;
       if ((slot === 'TO' || slot === 'PA') && s === 'ON') return false;
       return true;
@@ -392,6 +405,7 @@ export class DressupController {
     const slot = itemSlot(code);
     return `
       <button class="sb-item-tile" data-code="${esc(code)}" data-active="${active}">
+        <span class="sb-item-check" aria-hidden="true">✓</span>
         <span class="sb-item-thumb">
           ${
             url
@@ -436,34 +450,52 @@ export class DressupController {
     ];
 
     let bodyHtml = '';
-    if (this.mode === 'closet') bodyHtml = this.renderClosetBody();
-    else if (this.mode === 'slots') bodyHtml = this.renderSlotsBody();
-    else if (this.mode === 'faceshop') bodyHtml = this.renderFaceShopBody();
-    else if (this.mode === 'dye') bodyHtml = this.renderDyeBody();
+    let footerHtml = '';
+    if (this.mode === 'closet') {
+      bodyHtml = this.renderClosetBody();
+      footerHtml = `
+        <div class="sb-panel-footer">
+          <button id="sb-btn-save-outfit" class="lp-btn lp-btn-green" ${this.busy ? 'disabled' : ''}>
+            ${this.busy ? 'Saving…' : `Save Outfit (${this.equippedCodes.length})`}
+          </button>
+        </div>`;
+    } else if (this.mode === 'slots') {
+      bodyHtml = this.renderSlotsBody();
+    } else if (this.mode === 'faceshop') {
+      bodyHtml = this.renderFaceShopBody();
+      footerHtml = `
+        <div class="sb-panel-footer">
+          <button id="sb-btn-fs-buy" class="lp-btn lp-btn-coral" ${this.busy ? 'disabled' : ''}>
+            Purchase Face Changes
+          </button>
+        </div>`;
+    } else if (this.mode === 'dye') {
+      bodyHtml = this.renderDyeBody();
+    }
 
     this.container.innerHTML = `
       <div class="sb-studio-layout">
         <div class="sb-stage-hud">
-          <div class="sb-stage-badge">
-            <strong>${esc(this.avatar?.name || `Avatar #${this.aid}`)}</strong>
-            <span>${esc(this.avatar?.gender || '')}</span>
-          </div>
+          <div></div>
           <div class="sb-stage-controls">
-            <button id="sb-ctrl-flip" class="sb-chip-btn" type="button">Flip</button>
-            <button id="sb-ctrl-anim" class="sb-chip-btn" type="button">${this.animation === 'idle' ? 'Walk' : 'Idle'}</button>
+            <button id="sb-ctrl-flip" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Turn</button>
+            <button id="sb-ctrl-anim" class="lp-btn lp-btn-white lp-btn-sm" type="button">${this.animation === 'idle' ? 'Walk' : 'Idle'}</button>
           </div>
         </div>
         <aside class="sb-studio-panel">
-          <div class="sb-subtabs">
-            ${modeTabs
-              .map(
-                (t) =>
-                  `<button class="sb-subtab" data-studio-tab="${t.id}" data-active="${this.mode === t.id}">${t.label}</button>`,
-              )
-              .join('')}
+          <div class="sb-panel-top">
+            <div class="sb-subtabs">
+              ${modeTabs
+                .map(
+                  (t) =>
+                    `<button class="sb-subtab" data-studio-tab="${t.id}" data-active="${this.mode === t.id}">${t.label}</button>`,
+                )
+                .join('')}
+            </div>
           </div>
           ${noticeHtml}
           <div class="sb-studio-scroll">${bodyHtml}</div>
+          ${footerHtml}
         </aside>
       </div>
     `;
@@ -515,40 +547,39 @@ export class DressupController {
     this.container.innerHTML = `
       <div class="sb-studio-layout">
         <div class="sb-stage-hud">
-          <div class="sb-stage-badge">
-            <strong>Create Your Avatar</strong>
-            <span>Live .avb Preview</span>
-          </div>
+          <div></div>
           <div class="sb-stage-controls">
-            <button id="sb-ctrl-flip" class="sb-chip-btn" type="button">Flip</button>
-            <button id="sb-ctrl-anim" class="sb-chip-btn" type="button">${this.animation === 'idle' ? 'Walk' : 'Idle'}</button>
+            <button id="sb-ctrl-flip" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Turn</button>
+            <button id="sb-ctrl-anim" class="lp-btn lp-btn-white lp-btn-sm" type="button">${this.animation === 'idle' ? 'Walk' : 'Idle'}</button>
           </div>
         </div>
         <aside class="sb-studio-panel">
-          <div class="sb-create-header">
-            <h2>Avatar Creation</h2>
-            <div class="sb-sex-row">
-              <button class="sb-chip-btn" data-sex="F" data-active="${this.createSex === 'F'}">Female</button>
-              <button class="sb-chip-btn" data-sex="M" data-active="${this.createSex === 'M'}">Male</button>
-              <button class="sb-chip-btn" data-sex="A" data-active="${this.createSex === 'A'}">Animal</button>
+          <div class="sb-panel-top">
+            <div class="sb-create-header">
+              <h2>Create Avatar</h2>
+              <div class="sb-sex-row">
+                <button class="lp-btn lp-btn-sm ${this.createSex === 'F' ? 'lp-btn-coral' : 'lp-btn-white'}" data-sex="F">Female</button>
+                <button class="lp-btn lp-btn-sm ${this.createSex === 'M' ? 'lp-btn-blue' : 'lp-btn-white'}" data-sex="M">Male</button>
+                <button class="lp-btn lp-btn-sm ${this.createSex === 'A' ? 'lp-btn-green' : 'lp-btn-white'}" data-sex="A">Animal</button>
+              </div>
             </div>
           </div>
           ${noticeHtml}
           <div class="sb-studio-scroll">
             <div class="sb-field">
-              <label for="sb-create-name">Avatar Nickname</label>
-              <input id="sb-create-name" class="sb-input" type="text" maxlength="20" value="${esc(this.createName)}" placeholder="Enter nickname…" />
+              <label for="sb-create-name">Avatar Name</label>
+              <input id="sb-create-name" class="sb-input" type="text" maxlength="20" value="${esc(this.createName)}" placeholder="Enter your avatar name…" />
             </div>
             ${
               this.createSex !== 'A'
                 ? `<div class="sb-field"><label>Skin Tone</label>${this.renderSkinSwatches(this.createSkin, 'data-create-skin')}</div>`
                 : ''
             }
-            <div class="sb-filter-row">
+            <div class="sb-cat-strip">
               ${catTabs
                 .map(
                   (t) =>
-                    `<button class="sb-filter-chip" data-create-tab="${esc(t)}" data-active="${this.createTab === t}">${esc(t.replace(/^[MFA]/, ''))}</button>`,
+                    `<button class="sb-cat-btn" data-create-tab="${esc(t)}" data-active="${this.createTab === t}">${esc(t.replace(/^[MFA]/, ''))}</button>`,
                 )
                 .join('')}
             </div>
@@ -557,8 +588,8 @@ export class DressupController {
             </div>
           </div>
           <div class="sb-panel-footer">
-            <button id="sb-btn-create-submit" class="sb-btn" ${this.busy ? 'disabled' : ''}>
-              ${this.busy ? 'Creating…' : 'Create Avatar'}
+            <button id="sb-btn-create-submit" class="lp-btn lp-btn-green" ${this.busy ? 'disabled' : ''}>
+              ${this.busy ? 'Creating…' : 'Start with this Avatar'}
             </button>
           </div>
         </aside>
@@ -638,7 +669,7 @@ export class DressupController {
       this.mode = 'closet';
       this.cb.onAvatarCreated(created.avatarId, created.name);
       await this.loadClosetAndAvatar();
-      this.notice = { kind: 'ok', text: `Created ${created.name} (aid #${created.avatarId})!` };
+      this.notice = { kind: 'ok', text: `Welcome, ${created.name}!` };
     } catch (err) {
       this.notice = { kind: 'err', text: err instanceof Error ? err.message : 'Avatar creation failed' };
     } finally {
@@ -659,12 +690,16 @@ export class DressupController {
         : this.closetItems.filter((it) => itemSlot(it.itemCode) === this.closetFilter);
 
     return `
-      <div class="sb-filter-row">
+      <div class="sb-cat-strip">
         ${Array.from(slotsPresent)
-          .map(
-            (s) =>
-              `<button class="sb-filter-chip" data-closet-filter="${esc(s)}" data-active="${this.closetFilter === s}">${esc(SLOT_LABELS[s] ?? s)}</button>`,
-          )
+          .map((s) => {
+            const active = this.closetFilter === s;
+            const iconDef = SLOT_ICONS[s];
+            const iconHtml = iconDef
+              ? `<img src="/ui_assets/UIImage_hd/${active ? iconDef.on : iconDef.off}" alt="" onerror="this.style.display='none'" />`
+              : '';
+            return `<button class="sb-cat-btn" data-closet-filter="${esc(s)}" data-active="${active}">${iconHtml}<span>${esc(SLOT_LABELS[s] ?? s)}</span></button>`;
+          })
           .join('')}
       </div>
       <div class="sb-item-grid">
@@ -681,11 +716,6 @@ export class DressupController {
                 .join('')
             : '<p class="sb-empty">No items in this category yet.</p>'
         }
-      </div>
-      <div class="sb-panel-footer">
-        <button id="sb-btn-save-outfit" class="sb-btn" ${this.busy ? 'disabled' : ''}>
-          ${this.busy ? 'Saving…' : `Save Outfit (${this.equippedCodes.length} worn)`}
-        </button>
       </div>
     `;
   }
@@ -725,7 +755,7 @@ export class DressupController {
       const updated = await saveAvatarOutfit(payload);
       this.avatar = updated;
       this.equippedCodes = (updated.items ?? []).map((i) => i.cd);
-      this.notice = { kind: 'ok', text: 'Outfit saved to Cherry! Visible on Android & iOS.' };
+      this.notice = { kind: 'ok', text: 'Outfit saved!' };
       this.emitAppearance();
     } catch (err) {
       this.notice = { kind: 'err', text: err instanceof Error ? err.message : 'Failed to save outfit' };
@@ -739,10 +769,10 @@ export class DressupController {
     const data = this.styleSlots;
     const rows = data?.styleSlotResponses ?? [];
     return `
-      <p class="sb-hint">Styling Slots: ${data?.usedSlotCount ?? 0} / ${data?.totalSlotCount ?? 0} used</p>
+      <p class="sb-hint">Saved Outfits: ${data?.usedSlotCount ?? 0} / ${data?.totalSlotCount ?? 0}</p>
       <div class="sb-inline-form">
-        <input id="sb-slot-name" class="sb-input" type="text" maxlength="40" value="${esc(this.newSlotName)}" placeholder="Outfit slot name…" />
-        <button id="sb-btn-save-slot" class="sb-btn" ${this.busy ? 'disabled' : ''}>Save Current</button>
+        <input id="sb-slot-name" class="sb-input" type="text" maxlength="40" value="${esc(this.newSlotName)}" placeholder="Style name…" />
+        <button id="sb-btn-save-slot" class="lp-btn lp-btn-green lp-btn-sm" ${this.busy ? 'disabled' : ''}>Save</button>
       </div>
       <div class="sb-slot-list">
         ${
@@ -756,8 +786,8 @@ export class DressupController {
                       <span class="sb-hint">${s.styleSlotItems.length} items</span>
                     </div>
                     <div class="sb-slot-actions">
-                      <button class="sb-chip-btn" data-apply-slot="${s.slotId}">Wear</button>
-                      <button class="sb-chip-btn" data-del-slot="${s.slotId}">Delete</button>
+                      <button class="lp-btn lp-btn-blue lp-btn-sm" data-apply-slot="${s.slotId}">Wear</button>
+                      <button class="lp-btn lp-btn-white lp-btn-sm" data-del-slot="${s.slotId}">Delete</button>
                     </div>
                   </div>`,
                 )
@@ -788,7 +818,7 @@ export class DressupController {
         await saveStyleSlot(styleName, items);
         this.newSlotName = '';
         this.styleSlots = await fetchStyleSlots();
-        this.notice = { kind: 'ok', text: `Saved styling slot "${styleName}".` };
+        this.notice = { kind: 'ok', text: `Saved "${styleName}".` };
       } catch (err) {
         this.notice = { kind: 'err', text: err instanceof Error ? err.message : 'Failed to save slot' };
       } finally {
@@ -803,7 +833,7 @@ export class DressupController {
         if (slot) {
           this.equippedCodes = slot.styleSlotItems.map((i) => i.itemCode);
           this.mode = 'closet';
-          this.notice = { kind: 'ok', text: `Loaded "${slot.styleName}". Click Save Outfit to persist.` };
+          this.notice = { kind: 'ok', text: `Loaded "${slot.styleName}". Tap Save Outfit to apply.` };
           this.emitAppearance();
           this.render();
         }
@@ -837,14 +867,14 @@ export class DressupController {
     return `
       ${
         !isAnimal
-          ? `<div class="sb-field"><label>Preview Skin Tone (${formatSkinCode(this.facePreviewSkin)})</label>${this.renderSkinSwatches(this.facePreviewSkin, 'data-fs-skin')}</div>`
+          ? `<div class="sb-field"><label>Skin Tone (${formatSkinCode(this.facePreviewSkin)})</label>${this.renderSkinSwatches(this.facePreviewSkin, 'data-fs-skin')}</div>`
           : ''
       }
-      <div class="sb-filter-row">
+      <div class="sb-cat-strip">
         ${keys
           .map(
             (k) =>
-              `<button class="sb-filter-chip" data-fs-tab="${esc(k)}" data-active="${this.faceShopTab === k}">${esc(k.replace(/^[MFA]/, ''))}</button>`,
+              `<button class="sb-cat-btn" data-fs-tab="${esc(k)}" data-active="${this.faceShopTab === k}">${esc(k.replace(/^[MFA]/, ''))}</button>`,
           )
           .join('')}
       </div>
@@ -856,11 +886,6 @@ export class DressupController {
             return this.renderItemTile(it.cd, selected);
           })
           .join('')}
-      </div>
-      <div class="sb-panel-footer">
-        <button id="sb-btn-fs-buy" class="sb-btn" ${this.busy ? 'disabled' : ''}>
-          Apply &amp; Purchase Face Changes
-        </button>
       </div>
     `;
   }
@@ -923,9 +948,9 @@ export class DressupController {
 
   private renderDyeBody(): string {
     return `
-      <p class="sb-hint">Owned Dyeable Items (${this.dyeBaseItems.length}) · Owned Dyes (${this.dyeInven.length}) · Gems: ${this.gems}</p>
+      <p class="sb-hint">Dyeable Items (${this.dyeBaseItems.length}) · Owned Dyes (${this.dyeInven.length})</p>
       <div class="sb-field">
-        <label>1. Pick Dyeable Garment</label>
+        <label>1. Dyeable Garment</label>
         <div class="sb-item-grid">
           ${
             this.dyeBaseItems.length > 0
@@ -939,15 +964,15 @@ export class DressupController {
         </div>
       </div>
       <div class="sb-field">
-        <label>2. Tone Layers &amp; Custom Preview</label>
+        <label>2. Tone Layers &amp; Color Preview</label>
         <div class="sb-btn-row">
-          <button class="sb-chip-btn" id="sb-dye-l1" data-active="${this.dyeLayers[0]}">Tone 1 (Red mask)</button>
-          <button class="sb-chip-btn" id="sb-dye-l2" data-active="${this.dyeLayers[1]}">Tone 2 (Green mask)</button>
+          <button class="lp-btn lp-btn-sm ${this.dyeLayers[0] ? 'lp-btn-coral' : 'lp-btn-white'}" id="sb-dye-l1">Tone 1</button>
+          <button class="lp-btn lp-btn-sm ${this.dyeLayers[1] ? 'lp-btn-blue' : 'lp-btn-white'}" id="sb-dye-l2">Tone 2</button>
         </div>
         <div class="sb-inline-form">
           <input id="sb-dye-color" type="color" value="${esc(this.dyeCustomColor)}" />
           <input id="sb-dye-alpha" type="range" min="0" max="100" value="${this.dyeTransparency}" />
-          <span class="sb-hint">${this.dyeTransparency}% trans.</span>
+          <span class="sb-hint">${this.dyeTransparency}%</span>
         </div>
         <div class="sb-skin-row">
           ${this.dyePalette
@@ -960,7 +985,7 @@ export class DressupController {
         </div>
       </div>
       <div class="sb-field">
-        <label>3. Dye Shop &amp; Inventory</label>
+        <label>3. Dye Shop</label>
         <div class="sb-slot-list">
           ${this.dyeShop
             .slice(0, 10)
@@ -972,10 +997,10 @@ export class DressupController {
                   <span class="sb-hint">${d.dyeItemType} · ${d.price} ${d.coinUnit} · owned: ${d.count}</span>
                 </div>
                 <div class="sb-slot-actions">
-                  <button class="sb-chip-btn" data-buy-dye="${d.itemNo}" data-dye-price="${d.price}">Buy</button>
+                  <button class="lp-btn lp-btn-green lp-btn-sm" data-buy-dye="${d.itemNo}" data-dye-price="${d.price}">Buy</button>
                   ${
                     d.count > 0
-                      ? `<button class="sb-chip-btn" data-use-dye="${d.itemNo}" data-dye-kind="${d.dyeItemType}">Apply</button>`
+                      ? `<button class="lp-btn lp-btn-blue lp-btn-sm" data-use-dye="${d.itemNo}" data-dye-kind="${d.dyeItemType}">Apply</button>`
                       : ''
                   }
                 </div>
@@ -1022,7 +1047,7 @@ export class DressupController {
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-pal-hex]').forEach((b) => {
       b.addEventListener('click', () => {
-        this.dyeCustomColor = (b.dataset.palHex ?? '#FF6B93').toUpperCase();
+        this.dyeCustomColor = (b.dataset.palHex ?? '#FF4E6F').toUpperCase();
         this.emitAppearance();
         this.render();
       });
@@ -1037,6 +1062,7 @@ export class DressupController {
         try {
           const res = await buyDyeItem(itemNo, price);
           this.gems = res.balance;
+          this.cb.onBalanceChange(res.balance);
           this.notice = { kind: 'ok', text: `Purchased dye #${itemNo}!` };
           await this.switchStudioTab('dye');
         } catch (err) {

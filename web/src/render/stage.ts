@@ -1,15 +1,15 @@
 import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
 
-export type RendererBackend = 'canvas2d-hidpi';
+export type StageBackdrop = 'login' | 'home' | 'create' | 'closet';
 
 /**
- * Cross-platform stage canvas supporting HiDPI DPR scaling, live 60 FPS animated
- * avatar rendering, and Pointer Events (touch pan/pinch + mouse drag/wheel).
+ * Cross-platform stage canvas supporting HiDPI DPR scaling, authentic LINE PLAY 10.1.0
+ * scene backdrops (closet_bg, avatar_create_bg2, main_bg_home, common_bg_sky + clouds + grass,
+ * fashionshop_deco_stage podium), live 60 FPS .avb avatar rendering, and Pointer Events.
  */
 export class StageRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly avatarEngine = new AvatarEngine();
-  readonly backend: RendererBackend = 'canvas2d-hidpi';
 
   private ctx2d: CanvasRenderingContext2D | null = null;
   private rafId = 0;
@@ -17,14 +17,17 @@ export class StageRenderer {
   private panY = 0;
   private zoom = 1;
   private stageOffsetXRatio = 0.5;
-  private stageOffsetYRatio = 0.66;
+  private stageOffsetYRatio = 0.68;
+  private backdrop: StageBackdrop = 'login';
   private activePointers = new Map<number, { x: number; y: number }>();
   private lastPinchDist = 0;
+  private readonly bgImages = new Map<string, HTMLImageElement | null>();
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx2d = this.canvas.getContext('2d');
     this.bindInputs();
+    this.preloadBackdrops();
     this.resize();
     window.addEventListener('resize', this.handleResize);
     this.rafId = requestAnimationFrame(this.frame);
@@ -37,6 +40,10 @@ export class StageRenderer {
 
   setCdnHost(cdnHost: string): void {
     this.avatarEngine.setCdnHost(cdnHost);
+  }
+
+  setBackdrop(kind: StageBackdrop): void {
+    this.backdrop = kind;
   }
 
   setAvatar(appearance: AvatarAppearance | null): void {
@@ -52,6 +59,29 @@ export class StageRenderer {
     this.panX = 0;
     this.panY = 0;
     this.zoom = 1;
+  }
+
+  private preloadBackdrops(): void {
+    const names = [
+      'common_bg_sky.png',
+      'common_bg_cloud.png',
+      'common_bg_grass_01.png',
+      'main_bg_home.png',
+      'avatar_create_bg2.png',
+      'closet_bg.png',
+      'fashionshop_deco_stage.png',
+    ];
+    for (const name of names) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        this.bgImages.set(name, img);
+      };
+      img.onerror = () => {
+        this.bgImages.set(name, null);
+      };
+      img.src = `/ui_assets/UIImage_hd/${name}`;
+    }
   }
 
   private handleResize = (): void => {
@@ -88,7 +118,7 @@ export class StageRenderer {
       } else if (this.activePointers.size === 2) {
         const dist = this.computePinchDistance();
         if (this.lastPinchDist > 0 && dist > 0) {
-          this.zoom = Math.max(0.55, Math.min(2.4, this.zoom * (dist / this.lastPinchDist)));
+          this.zoom = Math.max(0.6, Math.min(2.2, this.zoom * (dist / this.lastPinchDist)));
         }
         this.lastPinchDist = dist;
       }
@@ -106,7 +136,7 @@ export class StageRenderer {
       (e) => {
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.08 : 0.92;
-        this.zoom = Math.max(0.55, Math.min(2.4, this.zoom * factor));
+        this.zoom = Math.max(0.6, Math.min(2.2, this.zoom * factor));
       },
       { passive: false },
     );
@@ -116,6 +146,115 @@ export class StageRenderer {
     if (this.activePointers.size < 2) return 0;
     const pts = Array.from(this.activePointers.values());
     return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  }
+
+  private drawCover(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    areaX: number,
+    areaY: number,
+    areaW: number,
+    areaH: number,
+    alignY = 0.35,
+  ): void {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return;
+    const s = Math.max(areaW / iw, areaH / ih);
+    const dw = iw * s;
+    const dh = ih * s;
+    const dx = areaX + (areaW - dw) * 0.5;
+    const dy = areaY + (areaH - dh) * alignY;
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  private drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, dpr: number): void {
+    if (this.backdrop === 'login') {
+      const sky = this.bgImages.get('common_bg_sky.png');
+      if (sky) {
+        this.drawCover(ctx, sky, 0, 0, w, h, 0.5);
+      } else {
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, '#54CCF0');
+        g.addColorStop(1, '#31C4D5');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+      const grass = this.bgImages.get('common_bg_grass_01.png');
+      const gh =
+        grass && grass.naturalHeight > 0 ? Math.max(h * 0.14, grass.naturalHeight * dpr * 0.75) : 0;
+      const cloud = this.bgImages.get('common_bg_cloud.png');
+      if (cloud && cloud.naturalWidth > 0) {
+        const ch = Math.max(h * 0.24, cloud.naturalHeight * dpr * 0.85);
+        const cw = (cloud.naturalWidth / cloud.naturalHeight) * ch;
+        const offset = -((t * 10 * dpr) % cw);
+        const cy = h - gh * 0.72 - ch;
+        ctx.save();
+        ctx.globalAlpha = 0.92;
+        for (let x = offset; x < w + cw; x += cw - 2) {
+          ctx.drawImage(cloud, x, cy, cw, ch);
+        }
+        ctx.restore();
+      }
+      if (grass && grass.naturalWidth > 0 && gh > 0) {
+        const gw = (grass.naturalWidth / grass.naturalHeight) * gh;
+        for (let x = 0; x < w + gw; x += gw - 2) {
+          ctx.drawImage(grass, x, h - gh, gw, gh);
+        }
+      }
+      return;
+    }
+
+    if (this.backdrop === 'home') {
+      const meadow = this.bgImages.get('main_bg_home.png');
+      if (meadow) {
+        this.drawCover(ctx, meadow, 0, 0, w, h, 0.5);
+      } else {
+        const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
+        g.addColorStop(0, '#D4DF38');
+        g.addColorStop(1, '#94C334');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+      return;
+    }
+
+    if (this.backdrop === 'create') {
+      const bg = this.bgImages.get('avatar_create_bg2.png');
+      if (bg) {
+        this.drawCover(ctx, bg, 0, 0, w, h, 0.25);
+      } else {
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, '#FF6093');
+        g.addColorStop(1, '#FF7EA9');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+      return;
+    }
+
+    // Closet / Face Shop / Colorant studio backdrop
+    const closetBg = this.bgImages.get('closet_bg.png');
+    if (closetBg) {
+      // Frame the pastel baby-blue wall & peach tile floor nicely inside the avatar stage region
+      const isDesktop = w / dpr > 860;
+      const stageW = isDesktop ? w - 420 * dpr : w;
+      const stageH = isDesktop ? h : h * 0.48;
+      this.drawCover(ctx, closetBg, 0, 0, Math.max(stageW, w * 0.5), Math.max(stageH, h), 0.16);
+      if (isDesktop && stageW < w) {
+        // Clean continuation under the docked right panel
+        ctx.fillStyle = '#F9D3C3';
+        ctx.fillRect(stageW, 0, w - stageW, h);
+      }
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#9AD9EA');
+      g.addColorStop(0.38, '#B8E5F0');
+      g.addColorStop(0.381, '#FAD3C3');
+      g.addColorStop(1, '#F6C5B2');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
   }
 
   private frame = (ts: number): void => {
@@ -131,38 +270,26 @@ export class StageRenderer {
     const h = this.canvas.height;
     const t = ts * 0.001;
 
-    // Soft studio gradient backdrop
-    const grad = ctx.createRadialGradient(
-      w * this.stageOffsetXRatio,
-      h * (this.stageOffsetYRatio - 0.14),
-      20 * dpr,
-      w * this.stageOffsetXRatio,
-      h * 0.5,
-      Math.max(w, h) * 0.78,
-    );
-    const pulse = Math.round(6 * Math.sin(t * 0.9));
-    grad.addColorStop(0, `rgb(${54 + pulse}, ${38 + pulse}, ${82 + pulse})`);
-    grad.addColorStop(0.55, '#221938');
-    grad.addColorStop(1, '#120d1f');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle studio floor spotlight ellipse
-    const ox = w * this.stageOffsetXRatio + this.panX * dpr;
-    const oy = h * this.stageOffsetYRatio + this.panY * dpr;
-    const baseScale = Math.min(w, h) / 420;
-    const drawScale = baseScale * this.zoom;
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(255, 182, 210, 0.09)';
-    ctx.beginPath();
-    ctx.ellipse(ox, oy - 4 * drawScale, 76 * drawScale, 20 * drawScale, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Render live animated avatar rig
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
+
+    this.drawBackdrop(ctx, w, h, t, dpr);
+
+    const ox = w * this.stageOffsetXRatio + this.panX * dpr;
+    const oy = h * this.stageOffsetYRatio + this.panY * dpr;
+    const baseScale = Math.min(w, h) / 400;
+    const drawScale = baseScale * this.zoom;
+
+    // Draw the authentic LINE PLAY pink spotlight stage podium beneath the avatar in Creation & Closet
+    if (this.backdrop === 'create' || this.backdrop === 'closet') {
+      const podium = this.bgImages.get('fashionshop_deco_stage.png');
+      if (podium && podium.naturalWidth > 0) {
+        const pw = podium.naturalWidth * drawScale * 0.92;
+        const ph = podium.naturalHeight * drawScale * 0.92;
+        ctx.drawImage(podium, ox - pw * 0.5, oy - ph * 0.42, pw, ph);
+      }
+    }
+
     this.avatarEngine.draw(ctx, ts, ox, oy, drawScale);
 
     this.rafId = requestAnimationFrame(this.frame);
