@@ -43,12 +43,8 @@ body,
   overflow: hidden;
   background: var(--lp-bg-sky);
   color: var(--lp-ink);
-  /* iOS San Francisco first on Apple devices; Inter Variable (SF Pro open-source twin) on Windows/Linux/Android */
+  /* Consistent Inter typography across all platforms, with clean CJK/Thai fallbacks */
   font-family:
-    -apple-system,
-    BlinkMacSystemFont,
-    'SF Pro Text',
-    'SF Pro Display',
     'Inter Variable',
     'Inter',
     'Hiragino Sans',
