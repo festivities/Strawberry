@@ -1,0 +1,151 @@
+# Strawberry — Project Context (AGENTS.md)
+
+Durable rules, architecture, baseline facts, and tooling policy for agents working on **Strawberry**. Keep this file current: update it as the LAST step of every meaningful change.
+
+Companion files in `.agents/`:
+- [PLAN.md](PLAN.md) — handoff protocol (`HANDOFF INITIATED` / `HANDOFF ACCEPTED`), prioritized feature roadmap, and active slice state.
+- [CONTRACT.md](CONTRACT.md) — Strawberry's conformance contract to Cherry, Raspberry, and the original LINE PLAY 10.1.0 client protocols (plus hard-boundary rules).
+- [REFERENCE.md](REFERENCE.md) — binary subsystem map (`libgame.so` / DEX / iOS), Cherry read-only code pointers, cross-browser/iOS-Safari compatibility matrix, and VPS/caching budgets.
+- [HISTORY.md](HISTORY.md) — dated evidence, superseded snapshots, and archived handoffs (verbatim; never overrides current files).
+- [MASTERPROMPT.md](MASTERPROMPT.md) — canonical bootstrap prompt for starting a fresh Strawberry agent session.
+
+**What to read every session:** this file, [PLAN.md](PLAN.md)'s top handoff block, and [CONTRACT.md](CONTRACT.md). Read [REFERENCE.md](REFERENCE.md) on demand for the subsystem you are building. Read Cherry's `D:\Dev\projects\Cherry\.agents\CONTRACT.md` and `REFERENCE.md` (strictly read-only) whenever verifying wire formats or server rules.
+
+---
+
+## Mission
+
+Build **Strawberry** (GPLv3), a clean-room, cross-platform **browser client** for discontinued **LINE PLAY (10.1.0)** that connects to any operator-configured **Cherry** server so browser players and Raspberry-patched `.apk` / `.ipa` players interact **seamlessly** with **100% shared accounts and progression**.
+
+Core goals:
+1. **Cross-platform browser compatibility:** Must work smoothly across **PC (Windows/Linux), Mac, Android, iPhone, and iPad** browsers (Chrome/Edge, Firefox, Safari/WebKit) with adaptive portrait/landscape UI, touch + mouse + keyboard controls, and zero desktop-only API assumptions.
+2. **Second-/third-class citizen posture:** Strawberry ALWAYS conforms and adjusts to **Cherry**, **Raspberry**, and the **original LINE PLAY 10.1.0 binaries**. Strawberry's agent must **try NOT to ask for anything from Cherry's agent or Raspberry's agent**. Solve transport, framing, compatibility, and UI adaptation inside Strawberry (client + Strawberry's own thin bridge) first.
+3. **1:1 behavior and reconstruction wherever possible:** Reconstruct 1:1 algorithms, parsers, rendering math, state machines, wire payloads, and interaction rules directly from the original binaries (`libgame.so`, iOS `LINEPlay_Store`, Android DEX) using IDA and JADX — written as clean-room source code (never shipping or committing LINE binaries, assets, or decompiler dumps).
+4. **Minimal or modest VPS strain:** All rendering, animation, and UI run client-side in the browser. Immutable game assets are lazy-loaded on demand, cached persistently on device (`Cache-Control: immutable`, Cache API / IndexedDB), and served off the operator's CDN/static host whenever available so steady-state gameplay uses only lightweight WebSocket + JSON/Protobuf traffic.
+5. **Seamless cross-play & shared progression:** Ultimately, Strawberry is just another client for the same game. Same Discord identity, same `aid`, same outfits/inventory/currencies/rooms/Gardens/friends/chats — APK, IPA, and browser players share the same live rooms and state.
+
+Initial prioritized playability features (in order of user-visible milestones):
+1. **Dress Up** (Closet equip/save, avatar creation, Face Shop, Colorant/dyes, live 1:1 avatar rendering)
+2. **1:1 DMs** (friend chat on `:10123` LO frames, friends list, online status, presence/push)
+3. **Garden** (1:1 isometric `.mworldpack`/`.mworld` map rendering, live movement, visits, gathering, footprints)
+4. **Room Editing** (My Room furniture placement/rotation/layers/floors, saving) & **Room Parties** (invite/join, walk, chat, pets, hearts)
+5. **Squares** (live 20-player multiplayer hubs, movement, chat bubbles, whispers, high-fives, pets; minigames follow)
+
+---
+
+## Sister Projects & Strict Read-Only Boundaries
+
+- **`D:\Dev\projects\Cherry` — STRICTLY READ-ONLY.** Never edit, create, delete, build inside, run `git` write commands in, or restart/modify services or databases belonging to Cherry. Reading Cherry's source (`internal/web`, `internal/lpn`, `internal/thumbs`, `internal/room`, `internal/economy`, `internal/itemcode`, `internal/auth`) and `.agents/` docs is encouraged and authoritative for server behavior.
+- **`D:\Dev\projects\Raspberry` — STRICTLY READ-ONLY.** Never edit, create, delete, or run `git` write commands in Raspberry. Reading `.agents/{AGENTS,CONTRACT,PLAN}.md` and `docs/` is free for checking client-side quirks and shared Cherry contracts.
+- **Line PLAY archives — STRICTLY READ-ONLY. PRESERVE NO MATTER WHAT:**
+  - `D:\Dev\projects\Strawberry\.opencode\line-play-artifacts\`
+  - `D:\Dev\projects\Cherry\.opencode\line-play-artifacts\`
+  - `D:\Dev\projects\Raspberry\.opencode\line-play-artifacts\`
+  Never delete, move, rename, extract into, or write temp files/databases inside any archive directory. Never run `git clean -x`/`-X`. Copy files to `%TEMP%\opencode\strawberry\` before dissecting.
+- **Pristine IDA database — NEVER OPEN DIRECTLY:**
+  - Cherry's pristine arm64 database `%TEMP%\opencode\cherry\libgame.so.i64` (896,663,562 B) was corrupted twice in the past by shared opens; even opening and closing modifies it.
+  - **ALWAYS copy it first** to a uniquely named file under `%TEMP%\opencode\strawberry\ida\libgame-<job>.i64`, open ONLY the copy via `ida-mcp`, close it cleanly, and delete the copy when done. Same rule for any iOS `LINEPlay_Store` `.i64` copy.
+- **Production VPS & live servers — HANDS OFF:**
+  - Cherry production has live public players (11,371+ avatars as of 2026-12-27). Never touch production via `festivity-vps-japan-unihost` or point dev/test browsers at production without explicit user approval.
+  - Develop and test against an **isolated local Cherry instance** (running in `dev-fake` or `lab-guest` mode on Strawberry's own loopback ports with throwaway data/cache directories under `%TEMP%\opencode\strawberry\cherry-lab\`, built from a read-only `go build -o ...` output outside Cherry's repo) or a Strawberry unit-test mock server. Never touch Cherry's lab ports (`443/80/10000/10123/53`) or `%LOCALAPPDATA%\Cherry`.
+
+---
+
+## Baseline (verified read-only 2026-12-27)
+
+- **Android APK (`D:\Dev\projects\Strawberry\.opencode\line-play-artifacts\LINE+PLAY+-+Our+Avatar+World_10.1.0.0_APKPure.apk`):**
+  - 63,962,807 B, SHA-256 `aa6495a0430beef0c9a719a1f09fe836ff1c82a0f4f96235d47fffda070b45d1`, package `jp.naver.lineplay.android`, version `10.1.0.0` (versionCode `254`), minSdk 23, targetSdk 33.
+  - `lib/arm64-v8a/libgame.so`: 62,736,024 B (`.text` 27,991,452 B, `.dynsym` 3,508,320 B), SHA-256 `d824c3ef72ac1948f3c5a31619879384f4659c9306e6f5a1b04793334e795b04`.
+  - `lib/armeabi-v7a/libgame.so`: 35,967,084 B, SHA-256 `8eadba34f30f971188f54010b9dcb5217f1000d2073911fed421edc646473ca7`.
+  - **Symbols:** `.symtab`/DWARF stripped, **`.dynsym` intact — 121,430 defined functions covering 93.3% of `.text`** with full Itanium C++ mangled signatures (`Na*`, `Av*`, `Sb*`, `Arts*`, `SQUARE::`, `CIRCLE::`, `LPNP::`, `TLUP::`, `GAMEBASE::`, `XInNetwork::`, `cocos2d::`, `google::protobuf::`).
+  - Engine: Cocos2d-x 2.2.5 (C++) + OpenGL ES + Spine + Protobuf + libcurl 7.60.0 + OpenSSL 1.0.2h + SQLite. No Lua/JS game engine.
+  - Java/DEX (`classes.dex`–`classes4.dex`, ~28 MB): `jp.naver.lineplay.android` (306 classes), `com.nhnarts.*` UI/edit/webview/queue glue, 104 JNI exports.
+  - Proprietary assets: `.avb`/`.avc` (avatar skeletons/animations), `.awd`/`.awc` (actor/sound data), `.aniproj` (NHNArts Animation XML), `.plist` (UI layouts), `.mworld`/`.mworldpack` (isometric maps), `.ast` (string tables).
+- **iOS IPA (`D:\Dev\projects\Strawberry\.opencode\line-play-artifacts\jp.naver.lineplay_10.1.0_decrypted.ipa`):**
+  - 27,000,608 B, SHA-256 `987fefccfc235cc73fdd6363c064887272575586f334b45fcb10d213a8772532`, bundle `jp.naver.lineplay`, version `10.1.0` / `10.1.0.0`, arm64.
+
+---
+
+## Architecture (Clean-Room SPA + Thin Go Bridge)
+
+Strawberry splits cleanly into two components so VPS resource usage stays minimal while keeping 100% protocol compatibility with an unmodified Cherry server:
+
+1. **Browser Frontend (`web/` — TypeScript + WebGL2/Canvas2D + Service Worker / IndexedDB):**
+   - Runs entirely on the player's device (PC, Mac, Android, iPhone, iPad).
+   - Implements 1:1 clean-room parsers and renderers reconstructed from `libgame.so` (cross-checked against Cherry's `internal/thumbs/`):
+     - Avatar node tree, `.avb`/`.avc` skeletal poses & animations, masks, dyes, skin tones, pets (`AvObject` / `AvSprite`).
+     - Isometric world/Garden/Square/My Room `.mworldpack`/`.mworld` loader, tile projection, depth sorting, furniture layers, walk interpolation.
+     - Game protocol encoders/decoders (REST `/v4/*`, LO `:10123` JSON frames, LPN `:10000` protobuf frames).
+   - Lazy-loads only the assets needed for the active screen/room (never forces the APK's ~293–348 MB upfront dump).
+   - Caches immutable assets persistently via HTTP cache (`Cache-Control: public, max-age=31536000, immutable`) + Service Worker Cache API / IndexedDB LRU (with graceful recovery from iOS Safari's 7-day unvisited eviction).
+   - Loads immutable static assets directly from the operator's CDN/R2 static origin whenever configured (0 asset bytes through the VPS).
+
+2. **Thin Go Bridge (`cmd/strawberry` + `internal/bridge` — single static Go binary, `CGO_ENABLED=0`):**
+   - Keeps VPS footprint tiny (tens of KB RAM per online player, zero server-side rendering, zero game-state duplication — Cherry remains the sole database and authority).
+   - Bridges browser WebSockets to Cherry's raw TCP listeners:
+     - `/ws/session` ↔ Cherry `:10123` (handles TCP framing, banner/hello handshake, `LO` frames).
+     - `/ws/gateway` ↔ Cherry `:10000` (handles `arts_session/sckey.enc` keyring + `HI` handshake + AES-128-CFB128 encryption + LPN framing cleanly in Go so the browser speaks clean binary LPN frames over WSS).
+   - Proxies game REST API (`/v4/*`, `/notice/*`, `/cherry/*`, media uploads) to Cherry's HTTPS endpoint with exact native headers/cookies (`AV_AUTH`, `X-LINEPLAY-ACNT`, `OBSOBS_` multipart format) and sequential per-session command ordering (matching native `ADICMDThread=1` FIFO semantics for dependent mutations).
+   - Enforces its own **outer per-real-browser-IP rate and connection limits** (including Cloudflare `CF-Connecting-IP` awareness when configured) so one browser user cannot saturate Cherry's peer bucket.
+   - Endpoint-agnostic: zero hard-coded domains, ports, CDN hosts, or secrets. All operator values come from flags/env/config file.
+
+---
+
+## MCP Tool Discipline
+
+Use the MCP tools available in the environment instead of ad-hoc CLI guesswork:
+
+| MCP Server | When to use | Mandatory guardrails |
+| :--- | :--- | :--- |
+| **`ida-mcp`** | Primary tool for 1:1 reconstruction of C++ logic in `libgame.so` (and iOS `LINEPlay_Store`): decompiling `AvObject::*`, `Na*` scenes, parsers, coordinate math, protobuf builders, UI behavior. | **NEVER open `%TEMP%\opencode\cherry\libgame.so.i64` directly.** Always copy to `%TEMP%\opencode\strawberry\ida\libgame-<job>.i64`, run `open_database` / `execute_python`, then `close_database` and delete the copy. Never commit `.i64` or raw decompiler dumps. |
+| **`jadx-mcp`** | Inspecting Android Java/DEX logic (`jp.naver.lineplay.android.*`, `com.nhnarts.*`, text input/IME rules, web/notice builders, intent/URI handling). | Copy the APK to `%TEMP%\opencode\strawberry\` before opening if invoking standalone JADX. Never write into `.opencode/line-play-artifacts/`. |
+| **`charlotte`** | Automated browser testing, DOM inspection, console/network error checks (`charlotte_tools` → `monitoring`, `evaluate`, `interaction`), visual screenshot verification (`charlotte_screenshot`), and responsive viewport testing (`session` → `viewport`: desktop 1440×900, iPad 820×1180, iPhone 390×844, Android portrait 360×800). | Verify real rendered canvas/UI screenshots yourself — do not assume "no console error" means pixels rendered correctly. |
+| **`wireshark-mcp`** | Analyzing local lab packet captures (`:10123` / `:10000` / HTTP) when verifying byte-exact framing against a lab client. | Keep captures in `%TEMP%\opencode\strawberry\` only; never commit pcaps or live tokens. |
+| **`android-mcp`** | Optional side-by-side visual/behavioral reference on an explicitly approved scratch emulator only. | Do NOT hijack Cherry's (`Cherry`/`Jerry`) or Raspberry's (`Raspberry`, port 5559) emulators without explicit user permission. |
+| **`festivity-vps-japan-unihost`** | **FORBIDDEN during normal development.** | Production VPS belongs to Cherry/owner. Never run commands or inspect live player data without explicit user approval. |
+
+---
+
+## Policies
+
+- **Public repo hygiene (GPLv3, endpoint-agnostic):**
+  - **Never commit** LINE binaries or assets (`.apk`, `.ipa`, `.so`, `.dex`, `.avb`, `.avc`, `.awd`, `.mworld`, `.mworldpack`, `.png`/`.ogg` extracted from LINE), IDA databases (`.i64`/`.idb`), raw Hex-Rays decompiler dumps, signing keys, secrets, operator hostnames/ports/CDNs, or live player logs/tokens.
+  - Short quoted symbol names, offsets, struct layouts, and clean-room reimplementations derived from studying the binary are fine.
+  - Run `git status` and `git diff --cached --stat` before every commit; build and enforce `scripts/check-repo` in the gate early (mirroring Raspberry).
+- **Endpoint-agnostic & zero secrets:** No server host, port, CDN hostname, Discord ID/secret, or private path is ever hard-coded in code, docs, or tests. Use placeholders (`cherry.example.org`, `cdn.example.org`, `<HTTPS_PORT>`).
+- **No real money / no paid paths:** Match Cherry's preservation policy — billing, IAP, VIP purchase, ads, and season-pass payment UIs stay disabled/absent.
+- **No client-side economy/authority invention:** Never bypass or diverge from Cherry's validation, limits, or rules. Treat Cherry as authoritative for every balance, inventory item, room permission, and chat message.
+- **Dependencies:**
+  - Go side (`cmd/strawberry`, `internal/`): prefer the Go standard library; keep third-party modules minimal (e.g., one small, audited WebSocket library such as `github.com/coder/websocket` or `nhooyr.io/websocket` — ask the user before adding Go modules or heavy JS frameworks).
+  - Web side (`web/`): prefer TypeScript + lean, well-maintained rendering/build tooling (e.g., Vite + PixiJS/WebGL2 or pure WebGL2/Canvas2D); avoid bloated runtime bundles that hurt mobile Safari load time and memory.
+- **Python isolation:** If helper scripts are needed, use a project-local `.venv` (git-ignored), never global host Python; IDAPython runs inside `ida-mcp`.
+- **Tool installation:** Ask before installing new global tools.
+- **Private scratch:** All temporary extractions, IDA copies, lab Cherry instances, screenshots, and logs live under `%TEMP%\opencode\strawberry\` (never inside any repository).
+
+---
+
+## Evidence Levels
+
+Mark every behavioral/protocol/rendering claim in docs and specs:
+- `reported` — inferred or reported without direct verification
+- `[S]` `static-confirmed` — verified directly in `libgame.so` / iOS binary / DEX via IDA/JADX (cite symbol + address) or Cherry Go source (cite file + symbol)
+- `[V]` `runtime-confirmed` — verified running in a browser (via `charlotte` / live test) against an isolated Cherry instance (and ideally cross-checked with an `.apk`/`.ipa` client in the same room)
+- `user-verified` — tested and confirmed by the user on real devices (PC/Mac/Android/iPhone/iPad)
+- `[I]` = inferred, `[?]` = unverified
+
+---
+
+## Workflow & Quality Gate
+
+- **1:1 Reconstruction loop per feature:**
+  1. Inspect Cherry's implementation (`D:\Dev\projects\Cherry\internal\...`, read-only) to confirm exact server expectations and accepted wire shapes.
+  2. Inspect `libgame.so` (via copied `.i64` in `ida-mcp`) and/or DEX (via `jadx-mcp`) to extract exact client logic, math, animation timing, z-order, UI state transitions, and edge cases.
+  3. Record verified `[S]` findings concisely in [REFERENCE.md](REFERENCE.md) (symbol names, addresses, formulas — never raw decompiler dumps).
+  4. Implement clean-room Go bridge + TypeScript frontend code with unit tests (including golden binary-parser/codec tests where possible without committing LINE assets).
+  5. Verify visually and functionally in `charlotte` across desktop + mobile/tablet viewports against an isolated local Cherry instance, checking console/network logs for zero errors.
+  6. Update `.agents/{AGENTS,PLAN,REFERENCE,CONTRACT}.md` as the final step.
+- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2026-12-28):**
+  - `scripts/check-repo.ps1` passes (zero forbidden binary/asset/secret files staged or tracked, `.opencode/line-play-artifacts` confirmed ignored)
+  - `gofmt -l cmd internal` empty, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...`
+  - Web typecheck (`tsc --noEmit`), Vitest unit tests (`vitest run`), production Vite bundle build
+  - Browser smoke verification in `charlotte` (desktop + mobile viewport) for UI/rendering slices.

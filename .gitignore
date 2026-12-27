@@ -1,0 +1,77 @@
+# Strawberry is a clean-room browser client for discontinued LINE PLAY (10.1.0) targeting Cherry servers.
+# Nothing derived from an APK/IPA, original game asset archive, IDA database, key/secret, or operator's
+# private deployment values may ever be committed. This file is a safety net, not the rule: inspect
+# `git status` and `git diff --cached --stat` before every commit (.agents/AGENTS.md "Policies").
+
+# Scratch folders and local tool state (APK/IPA-derived material lives in %TEMP%\opencode\strawberry\ only)
+/work/
+/build/
+/out/
+/dist/
+/local/
+.opencode/
+
+# LINE PLAY binaries, assets, and reverse-engineering databases
+*.apk
+*.xapk
+*.apks
+*.aab
+*.dex
+*.odex
+*.vdex
+*.oat
+*.art
+*.so
+*.ipa
+*.dylib
+*.app/
+Payload/
+*.avb
+*.avc
+*.awd
+*.awc
+*.ast
+*.mworld
+*.mworldpack
+*.aniproj
+*.i64
+*.idb
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+
+# Keys, certificates, and secrets
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.secret
+secrets/
+.env
+.env.*
+
+# Operator-local configuration (endpoint, ports, CDN host, secrets)
+strawberry.local.*
+*.local.json
+*.local.toml
+*.local.yaml
+
+# Build outputs, dependencies, and tooling noise
+node_modules/
+web/dist/
+web/.vite/
+*.exe
+*.test
+*.out
+coverage.*
+*.log
+__pycache__/
+.venv/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

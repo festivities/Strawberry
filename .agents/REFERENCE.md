@@ -1,0 +1,78 @@
+# Strawberry — Technical Reference (REFERENCE.md)
+
+Read on demand by subsystem. Every binary/protocol claim must carry an evidence tag (`[S]` static-confirmed, `[V]` runtime-confirmed, `[I]` inferred, `[?]` unverified). Never paste raw Hex-Rays decompiler dumps or LINE asset bytes here — record symbol names, addresses, formulas, and clean field tables only.
+
+---
+
+## 1 Binary Subsystem Map (`libgame.so` arm64-v8a)
+
+Verified read-only `[S]` on `LINE+PLAY+-+Our+Avatar+World_10.1.0.0_APKPure.apk` (`lib/arm64-v8a/libgame.so`, 62,736,024 B, `.text` 27,991,452 B):
+- **121,430 defined functions in `.dynsym`** covering **93.3% of `.text`** (`.symtab` and DWARF stripped, default symbol visibility preserved).
+
+| Subsystem | `.dynsym` functions | Code size | Key C++ prefixes / namespaces |
+| :--- | ---: | ---: | :--- |
+| Game & NHN engine | 51,523 | 12.88 MB | `Na*`, `Av*`, `Sb*`, `Pf*`, `arts::`, `XInNetwork::`, `XSystem::` |
+| Protobuf & wire messages | 34,418 | 4.75 MB | `SQUARE::`, `CIRCLE::`, `LPNP::`, `TLUP::`, `GAMEBASE::`, `GARDEN::`, `google::protobuf::` |
+| Other C++ | 18,291 | 4.16 MB | Helpers, adapters, game glue |
+| Cocos2d-x 2.2.5 + Spine | 10,831 | 2.09 MB | `cocos2d::`, `CocosDenshion::`, `spine::` |
+| Third-party & stdlib | 6,367 | 2.24 MB | `libcurl/7.60.0`, `OpenSSL 1.0.2h`, `sqlite3`, `libpng`, `libjpeg`, `FreeType`, `std::` |
+
+### Key Starting Symbols for 1:1 Reconstruction `[S]`
+- **Avatar rendering & animation:** `AvObject::CreateObject` (`0x29b4478`), `AvSprite::AddChild` (`0x29b2e7c`), `.avb`/`.avc` loaders under `Av*`.
+- **Dress Up / Closet:** `NaCloset*`, `CNaClosetDelLayer`, `NaCreateLayer`, `NaDye*` (`NaDyeInvenBaseItemSelectPopup`), `NaFaceShop*`.
+- **Garden & World maps:** `NaLogicWorldMap::*`, `NaGarden*`, `NaGardenSkinEditLayer`.
+- **My Room & Room Editing:** `NaMyRoomBaseScene`, `NaMyRoomEditLayer`, `NaObjectInterior::*`.
+- **Squares & Chat:** `NaSquare*`, `NaWorldChatListLayer`, `NaWorldManager::IsInSquare`, `NaCircle*`, `NaChat*`.
+- **Networking / Queues:** `ADIManager`, `ADIRequest`, `ADIGetRequest`, `ADIPostRequest`, `ADIPutRequest`, `ADICMDThread` (FIFO = 1), `XInNetwork::*`, `TransactionGenerator::Transaction`.
+- **Android Java/DEX (`classes.dex`–`classes4.dex`, inspect via `jadx-mcp`):** `jp.naver.lineplay.android.*` (306 classes), `com.nhnarts.*` (`ArtsEditTextLayout`, `ArtsTouchLayout`, `ArtsWebViewLayout`, `PfQueueEvent` — 104 JNI symbols).
+
+---
+
+## 2 Authoritative Read-Only Pointers in Cherry (`D:\Dev\projects\Cherry`)
+
+Read these BEFORE opening IDA for any feature — Cherry has already solved and verified large parts of the asset formats and wire protocols in pure Go:
+
+| Feature / Domain | Cherry source files (READ-ONLY) | What is already solved there |
+| :--- | :--- | :--- |
+| **Avatar rendering & `.avb`/`.avc`** | `internal/thumbs/{avatar,avatar_colors,dpskel,dpanim,dpframe,dpimage,dpmask,dppet,mirror}.go` | Parent-relative `<h|a>_f_base.avb` node tree, z-order, dyes, masks, human/animal skins, pets, mirrored furniture facings |
+| **Isometric maps & Garden packs** | `internal/thumbs/{landscape,landscape_pack,landscape_raster,garden_artsitem}.go` | `.mworldpack` / `.mworld` parsing, floor tiles, fences, walls, skies, props |
+| **Item codes & numeric archive IDs** | `internal/itemcode/`, `internal/assets/{items,manifest,r2,egress,store}.go` | 9-char symbolic code ↔ numeric archive ID conversion, CDN/static URL structure, manifests |
+| **Auth & Discovery** | `internal/auth/auth.go`, `.agents/CONTRACT.md` | `/cherry/v1/info`, `/auth/v1/discord/{start,callback}`, `/auth/v1/exchange`, `AV_AUTH`, `sessionKey`, `dev-fake` |
+| **REST `/v4/*` & Dress Up / Social** | `internal/web/{http,dressup,social,profileedit,profileimage,avatarpicture,guestbook,hearts,media}.go` | Bootstrap, creation, Closet save (`PUT /v4/avatar/save/v2`), friends, profiles, media uploads (`OBSOBS_`) |
+| **Session `:10123` & 1:1 DMs** | `internal/lpn/{transport,avatarchat,themechat,push_noti,online}.go` | Banner/hello bytes, `LO` `0x10`/`0x1B`/`0x1F` frames, `sendInit`/`configure`, 1:1 friend chat rooms & history |
+| **Gateway `:10000` & Keyring** | `internal/lpn/{sckey,observer,login,broadcast,framelimit}.go`, `.agents/JICAMA.md` | `[S]` Cherry `:10000` sends the same 15-byte `sessionBanner` and expects the 11-byte `sessionHello`, then speaks plaintext 4-byte BE length-prefixed `G`/`D`/`M` frames (`MS` keepalive, `MU` disconnect — no `HI`/AES on Cherry's TCP gateway; `sckey.enc` is served over HTTP for native startup). |
+| **Garden live protocol** | `internal/lpn/{garden,garden_gather,garden_footprint,garden_landscape,garden_quest,garden_butler,garden_craft}.go` | Agent type 10 (`0x0001000100710000`), login/enter/relay/move/gather/footprints |
+| **My Room Edit & Room Party** | `internal/room/{roomdecor,pets,starter}.go`, `internal/lpn/roomparty.go` | Room layout schema, furniture placement/rotation/floors, LPNP agent 4 (`0x0001000100650000`) |
+| **Squares** | `internal/lpn/{square,squares,square_whisper,square_highfive,square_pets,square_invite,square_fishing,square_boss*}.go` | Square themes/rooms, 20-player sync, movement, chat bubbles, whispers, high-fives, pets |
+| **Master protocol notes** | `.agents/REFERENCE.md`, `.agents/JICAMA.md`, `.agents/DATASET.md` | Per-feature protocol rules and client-inherent limits |
+
+---
+
+## 3 Cross-Platform Browser Compatibility Matrix (PC, Mac, Android, iPhone, iPad)
+
+Every UI and rendering slice MUST respect these platform constraints from day one:
+
+| Area | Constraint | Strawberry rule |
+| :--- | :--- | :--- |
+| **Rendering** | iOS Safari WebGL memory limits & context loss; older GPUs | Primary renderer **WebGL2** with automatic **Canvas2D** fallback (or PixiJS v8 WebGL/Canvas). Cap texture atlas memory (LRU evict unused room/avatar textures); handle `webglcontextlost` cleanly by rebuilding GPU textures from cached blobs. |
+| **Touch, Mouse & Keyboard** | Phones/tablets have touch only; iPad has touch + optional trackpad/keyboard; PC/Mac have mouse + wheel + keyboard | Use **Pointer Events** (`pointerdown`/`move`/`up`/`cancel`) with `touch-action: none` on the game canvas; support pinch-to-zoom + 1-finger pan/tap on touch AND wheel-zoom + drag-pan + click on desktop. Never rely on hover-only controls. |
+| **Viewport & Virtual Keyboard** | iOS Safari `100vh` bugs, notches/Dynamic Island, soft keyboard covering DM/chat inputs | Use `100dvh` + `env(safe-area-inset-*)` + `window.visualViewport` resize listeners so DM and room chat inputs stay visible above the mobile soft keyboard on iPhone/iPad/Android. Support portrait (phones) and landscape (tablets/desktop). |
+| **Caching & Storage** | iOS Safari evicts non-PWA script-writable storage after ~7 days of inactivity and caps quota | Never force a 293 MB upfront download. Lazy-load per screen/room; store immutable assets in Service Worker Cache API / IndexedDB with a bounded LRU budget (e.g., ~150–250 MB cap) and automatic transparent re-fetch from CDN on eviction. Support "Add to Home Screen" PWA manifest for durable iOS caching. |
+| **Audio** | iOS Safari & Chrome block audio until a user gesture; `.ogg` is NOT natively playable in Safari/iOS WebKit! | Unlock `AudioContext` on first pointer/key gesture. **Critical Safari gotcha:** LINE PLAY's `.ogg` sound assets will NOT decode via native `<audio>`/`decodeAudioData` on iOS/macOS Safari — use a tiny client-side WASM/JS Ogg Vorbis decoder (e.g., `ogg-vorbis-decoder` / `@wasm-audio-decoders/ogg-vorbis`) when adding audio so the VPS never transcodes! |
+| **Networking** | No raw TCP; mixed content (`http://` on `https://`) blocked; backgrounded mobile tabs suspend WebSockets | All browser traffic uses HTTPS + WSS only. Handle `visibilitychange` / `pageshow` gracefully: detect dropped sockets on mobile tab resume, re-verify session (`checkSession`), and cleanly reconnect live rooms without duplicating entities. |
+| **Text & Fonts** | LINE PLAY supports EN / JA / KO / TH / ZH-TW | Use system UI font stack + clean CJK/Thai fallback; never bundle huge multi-script font files into initial JS load. |
+
+---
+
+## 4 VPS Strain, Co-Location & Performance Budgets
+
+Target host profile: **co-located on the same Linux `x86_64` VPS as Cherry** (Ubuntu 24.04 LTS, 6 vCPU / 16 GiB RAM / 200 GB disk class; exact IPs/hostnames stay private outside Git).
+
+- **Target binary build:** `CGO_ENABLED=0 GOOS=linux GOARCH=amd64` static Go binary (`cmd/strawberry`) + prebuilt static `web/dist/` bundle (never run `npm`/Vite builds on the live VPS).
+- **Process isolation beside Cherry:** Run Strawberry as its own unprivileged systemd service on its own configurable listen address/port, bounded by systemd `MemoryMax` / `CPUQuota` / `TasksMax` so a Strawberry bug or traffic spike can **never** starve Cherry or affect live `.apk`/`.ipa` players.
+- **Zero duplicate asset storage on disk:** Never copy Cherry's ~1.1M-file asset tree for Strawberry. Browser clients fetch immutable game assets directly via the operator's CDN/static origin (with `Cache-Control: public, max-age=31536000, immutable`) and cache them locally in Cache API / IndexedDB.
+- **Loopback Cherry hop (`127.0.0.1`):** Sub-millisecond latency between `cmd/strawberry` and Cherry's local HTTPS/session/gateway listeners; use pooled HTTP connections and enforce strict per-real-browser-IP rate/connection caps at Strawberry's public ingress (supporting `CF-Connecting-IP` when behind Cloudflare) before forwarding to Cherry.
+- **Bridge RAM per online browser player:** target **< 100 KB** per active user (1 session WS + 1 gateway WS + small read/write buffers in Go — e.g. 1,000 concurrent browser players ≈ 50–100 MB RAM).
+- **Bridge CPU:** zero image rendering, zero audio transcoding, zero heavy JSON rewrites; Go bridge only relays frames, performs lightweight AES-128-CFB128 (`crypto/aes` AES-NI on `x86_64`), and proxies REST.
+- **Startup bundle size:** keep initial JS/CSS lean (target **< 300 KB gzipped** before lazy chunks) so mobile devices on cellular load quickly.
+- **Network cadence:** match native client movement/chat rates; never poll endpoints in tight loops.

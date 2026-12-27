@@ -1,0 +1,15 @@
+{
+  "listen": "127.0.0.1:8080",
+  "web.dir": "web/dist",
+  "upstream.https": "https://cherry.example.org:443",
+  "upstream.session": "cherry.example.org:10123",
+  "upstream.gateway": "cherry.example.org:10000",
+  "upstream.insecure-tls": false,
+  "cdn.host": "cdn.example.org",
+  "auth.loopback-port": 0,
+  "server.trust-cloudflare": false,
+  "limits.conns-per-ip": 32,
+  "limits.api-rate": 20,
+  "limits.static-rate": 80,
+  "limits.frame-rate": 60
+}

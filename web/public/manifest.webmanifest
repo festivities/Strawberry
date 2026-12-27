@@ -1,0 +1,9 @@
+{
+  "name": "Strawberry",
+  "short_name": "Strawberry",
+  "description": "Clean-room cross-platform browser client for LINE PLAY on Cherry servers",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1a1423",
+  "theme_color": "#ff6b93"
+}
