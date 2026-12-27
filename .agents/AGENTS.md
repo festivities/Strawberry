@@ -83,11 +83,13 @@ Strawberry splits cleanly into two components so VPS resource usage stays minima
 2. **Thin Go Bridge (`cmd/strawberry` + `internal/bridge` — single static Go binary, `CGO_ENABLED=0`):**
    - Keeps VPS footprint tiny (tens of KB RAM per online player, zero server-side rendering, zero game-state duplication — Cherry remains the sole database and authority).
    - Bridges browser WebSockets to Cherry's raw TCP listeners:
-     - `/ws/session` ↔ Cherry `:10123` (handles TCP framing, banner/hello handshake, `LO` frames).
-     - `/ws/gateway` ↔ Cherry `:10000` (handles `arts_session/sckey.enc` keyring + `HI` handshake + AES-128-CFB128 encryption + LPN framing cleanly in Go so the browser speaks clean binary LPN frames over WSS).
-   - Proxies game REST API (`/v4/*`, `/notice/*`, `/cherry/*`, media uploads) to Cherry's HTTPS endpoint with exact native headers/cookies (`AV_AUTH`, `X-LINEPLAY-ACNT`, `OBSOBS_` multipart format) and sequential per-session command ordering (matching native `ADICMDThread=1` FIFO semantics for dependent mutations).
+     - `/ws/session` ↔ Cherry `:10123` (handles TCP framing, banner/hello handshake, `LO` frames, AvatarChat `0x0A`/`0x1A`/`0x1B` with server-stamped `userId`).
+     - `/ws/gateway` ↔ Cherry `:10000` (handles banner/hello, `MS`/`MU` maintenance, binary length-prefixed `G`/`D`/`M` frames, and server-side `InjectGatewayLogin` stamping authenticated `sessionKey` + `aid` on outbound agent logins for Garden Agent 10, Room Party Agent 4, and Square Agent 7; `POST /api/social/heart` dispatches TLUP `D` frame Agent 5).
+   - Proxies game REST API (`/v4/*`, `/notice/*`, `/cherry/*`, `/garden/*`, `/world/*`, `/arts_*`, `/img/read/*`, media uploads) to Cherry's HTTPS endpoint with exact native headers/cookies (`AV_AUTH`, `X-LINEPLAY-ACNT`, `OBSOBS_` multipart format) and sequential per-session command ordering (matching native `ADICMDThread=1` FIFO semantics for dependent mutations).
+   - Optional operator runtime asset directories (never committed to Git): `-avatar-data-dir` (`/avatar_data/*`), `-ui-assets-dir` (`/ui_assets/*`), `-sound-dir` (`/sound_assets/*`), and configurable brand name (`brand.name` / `-brand-name` / `STRAWBERRY_BRAND_NAME`, default `"LINE PLAY"`, e.g. `"LINE REPLAY"`).
    - Enforces its own **outer per-real-browser-IP rate and connection limits** (including Cloudflare `CF-Connecting-IP` awareness when configured) so one browser user cannot saturate Cherry's peer bucket.
    - Endpoint-agnostic: zero hard-coded domains, ports, CDN hosts, or secrets. All operator values come from flags/env/config file.
+   - **UI & Audio Standards (locked in 2026-12-28):** Authentic bright LINE PLAY 10.1.0 visual chrome reusing original `UIImage_hd` textures, `/cherry/menu/*.png` icons, `.plist` layouts, and original game sprites wherever possible (never generic dark/vibecoded UI, never hardcode `"Cherry"` in user-facing copy); unified **Noto Sans** typography (`@fontsource-variable/noto-sans` + on-demand CJK/Thai subsets); authentic `ct_sound.awd` WebAudio BGM/SFX with lazy Safari WASM Ogg fallback.
 
 ---
 
