@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (Phase 3 complete & verified via gate + live two-player Garden presence, visits, gathering rewards, footprints, and Charlotte desktop/mobile tests; ready for Phase 4 My Room & Parties).
+Last revision: 2026-12-28 (Phase 4 complete & verified via gate + live Room Edit save/reload, two-player Room Party join/walk/chat bubbles, and Charlotte desktop/mobile tests; ready for Phase 5 Squares).
 
 ---
 
@@ -96,12 +96,16 @@ Goal: Seamless real-time interaction and 100% shared progression with `.apk` / `
   - Live Garden Agent 10 (`0x49` open → `ch 0` login → `ch 1` enter → `ch 3` relay → `hc 3/9/12/13/28/41/43` pushes), interactive Gathering (`ch 12/11/13` Essence 2 taps / Ore 6 taps / Fish 1 HIT → `hc 41` Reward Popup + live Gem sync), Footprints (`ch 36` → `hc 42` visitor list / stamp), and Friend & Random Garden visits (`GET /v4/room/random/hostaid`, Profile modal `"Visit Garden"` jump).
 - **Verification (`[V]`):** `scripts/gate.ps1` green (20/20 Vitest, Go `-race`, Linux `amd64` static build, `43.7 kB` JS + `6.4 kB` CSS gzipped); live two-player lab verification (`Berry` + `Peach`) verified simultaneous two-avatar rendering (`2 here · 1908231803`), live Essence gathering (`Dew Essence ×1`, Gems `5,030→5,032`), Peach leaving a Footprint + Berry viewing `● Peach` in Garden Footprints, Berry visiting Peach's Garden (`Gather 5/5`, Gems `5,032→5,072`) and leaving a Footprint, and clean Desktop (`1440×900`) & iPhone (`390×844`) visual screenshots in `charlotte`.
 
-### Phase 4 — My Room, Room Editing & Room Parties (`:10000` Agent 4)
-- **IDA (`NaMyRoomBaseScene`, `NaMyRoomEditLayer`, `NaObjectInterior`, `LPNP::*`) + Cherry `internal/room/roomdecor.go` & `internal/lpn/roomparty.go` 1:1 reconstruction:**
-  - **My Room rendering:** isometric floor/wall tiles, multi-layer furniture sprites (`fr`/`br`/`bl`/`fl` facings, animated `.aniproj` furniture), 2-floor support, pet placement.
-  - **Room Editing:** drag/tap placement on the exact isometric grid, collision/stacking rules, rotation, inventory pagination, preset slots, saving layout to Cherry.
-  - **Room Parties:** host/invite/join, live multi-avatar walking, in-room speech bubbles, pets, and room hearts.
-- **Verification:** Furniture arranged in Strawberry loads identically on `.apk`/`.ipa`; live Room Party walk + chat + hearts sync seamlessly across browser and mobile native clients.
+### Phase 4 — My Room, Room Editing & Room Parties (`:10000` Agent 4) — COMPLETE `[V]` (2026-12-28)
+- **My Room REST & Room Party Agent 4 Clients (`web/src/net/{roomApi,roomPartyWs}.ts`, `web/src/world/room.test.ts`):**
+  - Exact 1:1 `partyTilePx` isometric projection (`N×N` room grid, `px = 40*(tx-ty+N)`, `py = 20*(2N-1-tx-ty)`, spawn tile `(8, 4)` → `(640, 220)`).
+  - Full Cherry room REST client: `GET /v4/room/myroom/LEVEL_<1..3>`, `GET /v4/room/enter/<aid>/LEVEL_<1..3>`, `GET /v4/room/random`, `GET /v4/inven/interior/items/all`, `GET /v4/inven/use/list/interior/dividefloor`, `POST /v4/room/save/new` (exact delta builder for `deleteItems`, `modifiedItems`, `additionItems` including wall/floor surface swaps), and Room Presets (`1..9` list/save/load).
+  - Full `:10000` Agent 4 Room Party client (`0x19` open → `cr_login_req` `0` with bridge-injected `sessionKey`+`aid` → `cr_room_enter_req` `1` → `cr_room_relaystart_req` `5` → `rc_floor_relaystart_res` `29` + `rc_floor_adduser_all` `30` / `deluser` `31` + `cr_player_move` `8`/`11` + `cr_common_chat` `9`/`12` + `cr_player_action` `10`/`13` + `cr_friend_invite_req` `7`/`9` + `cr_floor_enter_req` `24`/`28`/`25` + `cr_quest_archive_req` `17`/`21` bow + `cr_room_banish_req` `4` End Party).
+- **Isometric Room Renderer, Editor & Party UI (`web/src/world/roomRenderer.ts`, `web/src/ui/roomView.ts`, `main.ts`, `styles.css`):**
+  - 60 FPS isometric room cube with wall/floor texture loading (`wall_l_1.png`, `wall_r_1.png`, `tile_1.png` + pastel LINE PLAY fallback), multi-layer rendering (`floorItem` rugs, `wallItem` doors/windows with `z` lift, painter's-sorted `item` furniture with `fr`/`fl`/`bl`/`br` + mirror fallback, pets, live `.avb` avatars, speech bubbles, and emotes).
+  - Interactive Room Editor (edit grid overlay, tap-to-select & tap-tile-to-move, wall snapping, Rotate, Store with 1F Door+Diary safety check, inventory filters, multi-floor `dividefloor` awareness, Presets 1–9, Save Room).
+  - Live Room Party HUD (Host/Join/End Party, multi-floor switcher, Invite Friends, Visit Friend / Random Room, live speech-bubble chat bar with mobile `--kb-inset` support, emotes, guest Bow & Heart popup).
+- **Verification (`[V]`):** `scripts/gate.ps1` green (26/26 Vitest, Go `-race`, Linux `amd64` static build, `59.7 kB` JS + `6.8 kB` CSS gzipped); live lab verification (`Berry` + `Peach`) verified Edit Mode move+rotate+`POST /v4/room/save/new` persistence across reload, live two-player Room Party (`2 here`, Peach join toast, Peach walk & chat, Berry `"Welcome Peach!"` speech bubble round-trip over Agent 4), and clean Desktop (`1440×900`) & iPhone (`390×844`) visual screenshots in `charlotte` (including compact mobile HUD fix).
 
 ### Phase 5 — Squares (`:10000` Square Agent)
 - **IDA (`NaSquareScene`, `NaWorldChatListLayer`, `SQUARE::*`) + Cherry `internal/lpn/square*.go` 1:1 reconstruction:**

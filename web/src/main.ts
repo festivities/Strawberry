@@ -15,6 +15,7 @@ import { classifyPushNotification, fetchBadgeInfos, type BadgeInfos } from './ne
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
 import { GardenController } from './ui/gardenView';
+import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
 
 type NavTab = 'home' | 'dressup' | 'dm' | 'garden' | 'room' | 'square';
@@ -67,6 +68,7 @@ let sessionWs: SessionSocket | null = null;
 let dressup: DressupController | null = null;
 let social: SocialController | null = null;
 let garden: GardenController | null = null;
+let roomCtrl: RoomController | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -181,6 +183,7 @@ function initShell(): void {
       stage?.setAvatar(null);
       social?.reset();
       garden?.reset();
+      roomCtrl?.reset();
       state.badges = emptyBadges();
       state.error = 'This account was signed in on another device. Please sign in again.';
       render();
@@ -210,6 +213,13 @@ function initShell(): void {
     onNavigateTab: (tab) => {
       state.activeTab = tab;
       render();
+    },
+  });
+
+  roomCtrl = new RoomController({
+    cdnHost: () => state.bootstrap?.cdnHost ?? '',
+    onBalanceChanged: () => {
+      void refreshBalances();
     },
   });
 
@@ -412,6 +422,7 @@ function render(): void {
     dressup?.unmount();
     social?.unmount();
     garden?.unmount();
+    roomCtrl?.unmount();
     mainEl.className = 'sb-main';
     mainEl.innerHTML = `
       <section class="lp-popup">
@@ -439,6 +450,7 @@ function render(): void {
     dressup?.unmount();
     social?.unmount();
     garden?.unmount();
+    roomCtrl?.unmount();
     stage?.setAvatar(null);
     mainEl.className = 'sb-main';
     const mode = boot.authModes[0] ?? 'unknown';
@@ -493,24 +505,34 @@ function render(): void {
   if (showStudio) {
     social?.unmount();
     garden?.unmount();
+    roomCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-studio';
     dressup?.mount(mainEl, acc.aid || '0');
   } else if (state.activeTab === 'dm') {
     dressup?.unmount();
     garden?.unmount();
+    roomCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-social';
     social?.mount(mainEl, acc.aid || '0');
   } else if (state.activeTab === 'garden') {
     dressup?.unmount();
     social?.unmount();
+    roomCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-garden';
     const target = pendingGardenTarget;
     pendingGardenTarget = null;
     garden?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`, target?.aid, target?.name);
+  } else if (state.activeTab === 'room') {
+    dressup?.unmount();
+    social?.unmount();
+    garden?.unmount();
+    mainEl.className = 'sb-main sb-main-garden';
+    roomCtrl?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`);
   } else {
     dressup?.unmount();
     social?.unmount();
     garden?.unmount();
+    roomCtrl?.unmount();
     if (state.activeTab === 'home') {
       mainEl.className = 'sb-main sb-main-home';
       mainEl.innerHTML = `
@@ -691,6 +713,7 @@ async function handleLogout(): Promise<void> {
     sessionWs?.disconnect();
     social?.reset();
     garden?.reset();
+    roomCtrl?.reset();
     state.badges = emptyBadges();
     await logout();
     state.account = null;
