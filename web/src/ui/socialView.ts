@@ -1,3 +1,4 @@
+import { soundEngine } from '../audio/soundEngine';
 import type { PushNotification, SessionSocket } from '../net/sessionWs';
 import {
   REL_FRIENDS,
@@ -351,6 +352,7 @@ export class SocialController {
     this.render();
     try {
       const sent = await dmSendMessage(this.deps.sessionWs, active.roomId, text);
+      soundEngine.playSfx('chat');
       this.draft = '';
       const msg: DirectMessage = {
         senderId: this.selfAid,
@@ -429,6 +431,7 @@ export class SocialController {
     this.render();
     try {
       await sendHeart(aid);
+      soundEngine.playSfx('heart');
       this.profileModal = await fetchProfile(aid);
       this.deps.onBalanceChanged();
       this.setNotice('ok', `Sent a Heart to ${this.profileModal.name}!`);

@@ -1,3 +1,4 @@
+import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { fetchAvatarInfo } from '../net/avatarApi';
 import {
@@ -177,6 +178,7 @@ export class GardenController {
           this.renderer?.playRemoteAction(aid, actionType);
         },
         onGatherReward: (reward) => {
+          soundEngine.playSfx(reward.kind === 1 ? 'fish_get' : 'reward');
           this.rewardPopup = reward;
           this.renderOverlay();
         },
@@ -221,6 +223,7 @@ export class GardenController {
   }
 
   visitGarden(ownerAid: string, ownerName?: string): void {
+    soundEngine.playSfx('visit');
     this.visitModalOpen = false;
     this.footprintModalRows = null;
     this.notice = null;
@@ -343,6 +346,7 @@ export class GardenController {
         this.setNotice('err', 'Gather cancelled.');
         return;
       }
+      soundEngine.playSfx(g.label.kind === 'fish' ? 'fish_hit' : 'gather');
       g.taps++;
       if (g.taps >= g.requiredTaps) {
         const end = await this.client.endGather();
@@ -672,6 +676,7 @@ export class GardenController {
         if (!aid) return;
         void sendHeart(aid)
           .then(() => {
+            soundEngine.playSfx('heart');
             this.deps.onBalanceChanged();
             this.setNotice('ok', 'Sent a Heart!');
           })

@@ -7,6 +7,7 @@
  *   - Colorant / Dye (Dye Shop, Dye Inventory, live two-tone dye preview & apply)
  */
 
+import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance, AvatarRenderItem } from '../avatar/avatarRenderer';
 import { HUMAN_SKIN_COLORS, type DyeTone } from '../avatar/colors';
 import { itemAssetBasePath, itemSlot } from '../avatar/itemcode';
@@ -753,6 +754,7 @@ export class DressupController {
         return Number.isFinite(seq) ? { itemCode, invenSeq: seq } : { itemCode };
       });
       const updated = await saveAvatarOutfit(payload);
+      soundEngine.playSfx('save');
       this.avatar = updated;
       this.equippedCodes = (updated.items ?? []).map((i) => i.cd);
       this.notice = { kind: 'ok', text: 'Outfit saved!' };
@@ -816,6 +818,7 @@ export class DressupController {
           inventorySeq: seqByCode.get(itemCode) ?? 0,
         }));
         await saveStyleSlot(styleName, items);
+        soundEngine.playSfx('save');
         this.newSlotName = '';
         this.styleSlots = await fetchStyleSlots();
         this.notice = { kind: 'ok', text: `Saved "${styleName}".` };

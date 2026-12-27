@@ -1,5 +1,6 @@
 import '@fontsource-variable/noto-sans';
 import './styles.css';
+import { soundEngine } from './audio/soundEngine';
 import {
   checkSession,
   fetchBootstrap,
@@ -86,6 +87,7 @@ function updateStageBackdropAndFraming(): void {
   if (!state.account) {
     stage.setBackdrop('login');
     stage.setFraming(0.5, 0.7);
+    soundEngine.setSceneBgm('login');
     return;
   }
   const isCreation = !state.account.hasAvatar;
@@ -96,6 +98,13 @@ function updateStageBackdropAndFraming(): void {
   if (isCreation) bg = 'create';
   else if (state.activeTab === 'dressup') bg = 'closet';
   stage.setBackdrop(bg);
+
+  if (isCreation) soundEngine.setSceneBgm('create');
+  else if (state.activeTab === 'garden') soundEngine.setSceneBgm('garden');
+  else if (state.activeTab === 'room') soundEngine.setSceneBgm('myroom');
+  else if (state.activeTab === 'square') soundEngine.setSceneBgm('square');
+  else if (state.activeTab === 'dressup') soundEngine.setSceneBgm('closet');
+  else soundEngine.setSceneBgm('home');
 
   if (isStudio) {
     stage.setFraming(mobile ? 0.5 : 0.34, mobile ? 0.36 : 0.67);
@@ -287,6 +296,7 @@ function renderToast(): void {
 
 function handleGlobalPush(push: PushNotification): void {
   const c = classifyPushNotification(push, brandName());
+  soundEngine.playSfx(c.kind === 'chat_dm' ? 'chat' : 'push');
   if (c.badgeInfo) {
     state.badges = { ...state.badges, ...c.badgeInfo };
     renderDockBadges();
@@ -322,6 +332,13 @@ function renderTopHud(): void {
   const dotState =
     state.wsState === 'connected' ? 'ok' : state.wsState === 'kicked' ? 'err' : 'warn';
 
+  const muted = soundEngine.isMuted();
+  const soundBtnHtml = `
+    <button id="hud-btn-sound" class="sb-hud-capsule sb-hud-capsule-btn" type="button" title="${muted ? 'Unmute Sound' : 'Mute Sound'}">
+      <span>${muted ? '🔇' : '🔊'}</span>
+    </button>
+  `;
+
   if (!acc) {
     hud.innerHTML = `
       <div class="sb-hud-cluster">
@@ -330,8 +347,14 @@ function renderTopHud(): void {
           ${boot ? `<span class="sb-server-sub">· ${escapeHtml(boot.serverName)}</span>` : ''}
         </div>
       </div>
-      <div class="sb-hud-cluster"></div>
+      <div class="sb-hud-cluster">
+        ${soundBtnHtml}
+      </div>
     `;
+    hud.querySelector('#hud-btn-sound')?.addEventListener('click', () => {
+      soundEngine.toggleMute();
+      renderTopHud();
+    });
     return;
   }
 
@@ -356,12 +379,17 @@ function renderTopHud(): void {
              </div>`
           : ''
       }
+      ${soundBtnHtml}
       <button id="hud-btn-logout" class="sb-hud-capsule sb-hud-capsule-btn" type="button" title="Sign Out">
         <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/home_deco_icon_setting.png" alt="Sign Out" onerror="this.style.display='none'" />
         <span>Out</span>
       </button>
     </div>
   `;
+  hud.querySelector('#hud-btn-sound')?.addEventListener('click', () => {
+    soundEngine.toggleMute();
+    renderTopHud();
+  });
   hud.querySelector('#hud-btn-logout')?.addEventListener('click', () => {
     void handleLogout();
   });
@@ -593,6 +621,7 @@ async function loadBootstrap(): Promise<void> {
     state.bootstrap = boot;
     document.title = `${brandName()} — ${boot.serverName}`;
     stage?.setCdnHost(boot.cdnHost);
+    soundEngine.setCdnHost(boot.cdnHost);
     state.account = boot.account;
     render();
     if (boot.loggedIn && boot.account) {
@@ -673,6 +702,7 @@ async function handleLogout(): Promise<void> {
 }
 
 installVisualViewportTracking();
+soundEngine.installGlobalHooks();
 initShell();
 render();
 void loadBootstrap();

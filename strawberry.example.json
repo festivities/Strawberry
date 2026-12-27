@@ -9,6 +9,7 @@
   "cdn.host": "cdn.example.org",
   "assets.avatar-data-dir": "",
   "assets.ui-assets-dir": "",
+  "assets.sound-dir": "",
   "auth.loopback-port": 0,
   "server.trust-cloudflare": false,
   "limits.conns-per-ip": 32,
