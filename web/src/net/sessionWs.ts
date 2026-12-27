@@ -43,6 +43,8 @@ export interface SessionSocketCallbacks {
   onFrame: (ev: SessionFrameEvent) => void;
   onKick: (reason: string) => void;
   onPush?: (push: PushNotification) => void;
+  /** Asked before each automatic reconnect; false once the login has ended (CONTRACT.md §1.2). */
+  canReconnect?: () => Promise<boolean>;
 }
 
 interface PendingChatCall {
@@ -60,7 +62,9 @@ export class SessionSocket {
   private ws: WebSocket | null = null;
   private state: SessionSocketState = 'disconnected';
   private kicked = false;
-  private closedByUser = false;
+  private retries = 0;
+  private attempt = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private nextTxn = 10;
   private readonly pending = new Map<number, PendingChatCall>();
   private readonly pushListeners = new Set<(push: PushNotification) => void>();
@@ -88,8 +92,18 @@ export class SessionSocket {
   connect(): void {
     this.disconnect();
     this.kicked = false;
-    this.closedByUser = false;
+    this.retries = 0;
+    this.open();
+  }
 
+  /** Reconnects at once when the socket is down, for a tab that just came back to the foreground. */
+  wake(): void {
+    if (!this.retryTimer) return;
+    this.retries = 0;
+    void this.reopen();
+  }
+
+  private open(): void {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${window.location.host}/ws/session`;
     this.setState('connecting');
@@ -97,8 +111,9 @@ export class SessionSocket {
     const ws = new WebSocket(url);
     this.ws = ws;
 
+    // A replaced socket still delivers its close event later; it must not touch the new one's state.
     ws.addEventListener('message', (evt) => {
-      if (typeof evt.data !== 'string') {
+      if (this.ws !== ws || typeof evt.data !== 'string') {
         return;
       }
       let msg: SessionFrameEvent;
@@ -111,25 +126,34 @@ export class SessionSocket {
     });
 
     ws.addEventListener('close', () => {
-      if (this.ws === ws) {
-        this.ws = null;
-      }
+      if (this.ws !== ws) return;
+      this.ws = null;
       this.rejectAllPending(new Error('Session socket closed'));
-      if (!this.kicked && !this.closedByUser) {
-        this.setState('disconnected');
-      }
+      if (this.kicked) return;
+      this.setState('disconnected');
+      this.scheduleReconnect();
     });
+  }
 
-    ws.addEventListener('error', () => {
-      if (!this.kicked) {
-        this.setState('disconnected');
-      }
-    });
+  /** Reopens a socket lost to the network (sleeping tab, lost signal), never one that was kicked or signed out. */
+  private scheduleReconnect(): void {
+    if (this.retryTimer) return;
+    const delay = Math.min(30_000, 1000 * 2 ** this.retries++);
+    this.retryTimer = setTimeout(() => void this.reopen(), delay);
+  }
+
+  private async reopen(): Promise<void> {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const attempt = ++this.attempt;
+    const allowed = (await this.cb.canReconnect?.()) ?? true;
+    if (allowed && attempt === this.attempt && !this.ws && !this.kicked) this.open();
   }
 
   /** Exposed for deterministic unit tests as well as WebSocket message dispatch. */
   handleIncoming(msg: SessionFrameEvent): void {
     if (msg.type === 'configure') {
+      this.retries = 0;
       this.setState('connected', `noop=${msg.noopSeconds ?? 20}s`);
     } else if (msg.type === 'kick') {
       this.kicked = true;
@@ -198,16 +222,13 @@ export class SessionSocket {
   }
 
   disconnect(): void {
-    this.closedByUser = true;
+    this.attempt++;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.rejectAllPending(new Error('Disconnected'));
-    if (this.ws) {
-      try {
-        this.ws.close(1000, 'client disconnect');
-      } catch {
-        // Ignore close errors.
-      }
-      this.ws = null;
-    }
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close(1000, 'client disconnect');
     this.setState('disconnected');
   }
 

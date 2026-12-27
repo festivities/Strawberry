@@ -1,7 +1,9 @@
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
+import { skinNumber } from '../avatar/colors';
 import { fetchAvatarInfo } from '../net/avatarApi';
 import {
+  BUTLER_AID,
   FOOTPRINT_ALREADY_LEFT,
   GardenGatewayClient,
   NPC_FOOTPRINTS,
@@ -14,12 +16,17 @@ import {
   type GatherStatusInfo,
 } from '../net/gardenWs';
 import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
+import { art, errorText, esc, icon, keepFocus } from './dom';
 import { GardenRenderer, classifyGardenNpc, type GardenNpcLabel } from '../world/gardenRenderer';
 
 export interface GardenControllerDeps {
   cdnHost: () => string;
   onBalanceChanged: () => void;
   onNavigateTab: (tab: 'room' | 'square' | 'dm') => void;
+  onProfile: (aid: string) => void;
+  onMailbox: () => void;
+  onButler: () => void;
+  onNews: () => void;
 }
 
 interface ActiveGatherGame {
@@ -30,19 +37,16 @@ interface ActiveGatherGame {
   busy: boolean;
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+function formatElapsed(sec: number): string {
+  const days = Math.floor(sec / 86400);
+  return days < 1 ? 'Today' : days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
-function formatElapsed(sec: number): string {
-  if (sec < 60) return 'just now';
-  if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
-  if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
-  return `${Math.floor(sec / 86400)}d ago`;
+function footprintWait(resetUnix: number): string {
+  const min = Math.ceil((resetUnix - Date.now() / 1000) / 60);
+  return min > 0
+    ? `You can leave Footprints after ${Math.floor(min / 60)} hour(s) and ${min % 60} minute(s).`
+    : 'You can leave Footprints very soon!';
 }
 
 function toAppearance(
@@ -52,7 +56,7 @@ function toAppearance(
 ): AvatarAppearance {
   return {
     animal: gender === 'ANIMAL' || gender === 'A',
-    skin: Number.parseInt(skin || '1', 10) || 1,
+    skin: skinNumber(skin),
     items: items.map((i) => ({ code: i.itemCode, dyes: i.colorAndTransparencies })),
   };
 }
@@ -66,7 +70,7 @@ export class GardenController {
 
   private selfAid = '';
   private selfName = '';
-  private selfAppearance: AvatarAppearance = { animal: false, skin: 1, items: [] };
+  private selfAppearance: AvatarAppearance = { animal: false, skin: 0, items: [] };
 
   private ownerAid = '';
   private ownerName = '';
@@ -74,6 +78,7 @@ export class GardenController {
   private wsStatus: 'disconnected' | 'connecting' | 'ready' | 'error' = 'disconnected';
   private npcs: GardenNpc[] = [];
   private remotePlayers: GardenRemotePlayer[] = [];
+  private butler: GardenRemotePlayer | null = null;
   private gatherInfos: GatherStatusInfo[] = [];
   private footprintPad: FootprintPadState = { viewIcon: false, newCount: 0, resetUnix: 0 };
 
@@ -92,9 +97,9 @@ export class GardenController {
   mount(container: HTMLElement, selfAid: string, selfName: string, targetOwnerAid?: string, targetOwnerName?: string): void {
     this.container = container;
     this.selfAid = selfAid;
-    this.selfName = selfName || `Avatar #${selfAid}`;
+    this.selfName = selfName || 'Avatar';
     const desiredOwner = targetOwnerAid || this.ownerAid || selfAid;
-    this.ownerName = targetOwnerName || (desiredOwner === selfAid ? this.selfName : `Avatar #${desiredOwner}`);
+    this.ownerName = targetOwnerName || (desiredOwner === selfAid ? this.selfName : 'Avatar');
 
     this.container.innerHTML = `
       <div class="sb-garden-root">
@@ -110,7 +115,8 @@ export class GardenController {
           void this.handleNpcInteract(npc, label);
         },
         onActorTap: (actor) => {
-          this.setNotice('ok', `${actor.name} (Avatar #${actor.aid}) is in this Garden!`);
+          if (actor.aid === BUTLER_AID) this.deps.onButler();
+          else this.deps.onProfile(actor.aid);
         },
       });
       this.renderer.setCdnHost(this.deps.cdnHost());
@@ -133,6 +139,7 @@ export class GardenController {
           this.mapStem = info.mapStem;
           this.npcs = info.npcs;
           this.remotePlayers = [];
+          this.butler = null;
           this.gatherGame = null;
           this.footprintModalRows = null;
 
@@ -151,12 +158,13 @@ export class GardenController {
             this.npcs = relay.npcs;
           }
           this.remotePlayers = relay.players;
+          this.butler = relay.butler ?? this.butler;
           this.gatherInfos = relay.gatherInfos;
           this.footprintPad = relay.footprint;
           const isOwner = this.ownerAid === this.selfAid;
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs, this.footprintPad);
           this.renderer?.syncRemoteActors(
-            relay.players.map((p) => ({
+            [...relay.players, ...(this.butler ? [this.butler] : [])].map((p) => ({
               aid: p.aid,
               name: p.name,
               appearance: toAppearance(p.gender, p.skin, p.items),
@@ -171,11 +179,11 @@ export class GardenController {
           this.renderer?.removeActor(aid);
           this.renderOverlay();
         },
-        onPlayerMove: (aid, curX, curY, tgtX, tgtY) => {
-          this.renderer?.moveRemoteActor(aid, curX, curY, tgtX, tgtY);
+        onPlayerMove: (aid, _curX, _curY, tgtX, tgtY) => {
+          this.renderer?.moveRemoteActor(aid, tgtX, tgtY);
         },
         onPlayerAction: (aid, actionType) => {
-          this.renderer?.playRemoteAction(aid, actionType);
+          this.renderer?.playAction(aid, actionType);
         },
         onGatherReward: (reward) => {
           soundEngine.playSfx(reward.kind === 1 ? 'fish_get' : 'reward');
@@ -222,12 +230,27 @@ export class GardenController {
     this.footprintModalRows = null;
   }
 
+  /** A request for the MENU's Garden screens, once the player's own Garden is open. */
+  async request(msgid: number, body: Uint8Array, replyId: number): Promise<Uint8Array> {
+    if (this.ownerAid !== this.selfAid) this.visitGarden(this.selfAid, this.selfName);
+    for (let i = 0; i < 50 && (this.wsStatus !== 'ready' || this.ownerAid !== this.selfAid); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!this.client || this.wsStatus !== 'ready') throw new Error('Garden not connected');
+    return this.client.request(msgid, body, replyId);
+  }
+
+  /** Enters the own Garden again after its map or objects changed. */
+  reload(): void {
+    this.visitGarden(this.selfAid, this.selfName);
+  }
+
   visitGarden(ownerAid: string, ownerName?: string): void {
     soundEngine.playSfx('visit');
     this.visitModalOpen = false;
     this.footprintModalRows = null;
     this.notice = null;
-    this.ownerName = ownerName || (ownerAid === this.selfAid ? this.selfName : `Avatar #${ownerAid}`);
+    this.ownerName = ownerName || (ownerAid === this.selfAid ? this.selfName : 'Avatar');
     this.client?.connectAndEnter(ownerAid);
     this.renderOverlay();
   }
@@ -241,7 +264,7 @@ export class GardenController {
       }
       this.selfAppearance = {
         animal: info.gender === 'ANIMAL',
-        skin: Number.parseInt(info.skin || '1', 10) || 1,
+        skin: skinNumber(info.skin),
         items: info.items.map((it) => ({
           code: it.cd,
           dyes: it.colorAndTransparencies,
@@ -268,12 +291,8 @@ export class GardenController {
       return;
     }
     if (label.kind === 'mailbox') {
-      this.setNotice(
-        'ok',
-        this.ownerAid === this.selfAid
-          ? 'Your Mailbox is ready! Gift delivery arrives in a later phase.'
-          : 'Check your Mailbox from My Garden!',
-      );
+      if (this.ownerAid === this.selfAid) this.deps.onMailbox();
+      else this.setNotice('err', 'Check your Mailbox from My Garden!');
       return;
     }
     if (label.kind === 'footprints') {
@@ -297,14 +316,14 @@ export class GardenController {
         return;
       }
       if (res.result === 0) {
-        this.setNotice('ok', `Left Footprints in ${this.ownerName}'s Garden!`);
+        this.setNotice('ok', `${this.selfName} has left Footprints!`);
       } else if (res.result === FOOTPRINT_ALREADY_LEFT) {
-        this.setNotice('err', 'You already left Footprints here today.');
+        this.setNotice('err', footprintWait(res.pad.resetUnix));
       } else {
-        this.setNotice('err', 'Unable to leave Footprints right now.');
+        this.setNotice('err', 'An error has occurred. Please try again.');
       }
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Footprint request failed.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -317,7 +336,7 @@ export class GardenController {
         this.upsertGatherInfo(res.gatherInfo);
       }
       if (!res.ok) {
-        this.setNotice('err', 'Daily gathering limit reached in this Garden!');
+        this.setNotice('err', "You've been busy. Take a break for now!");
         return;
       }
       const requiredTaps = label.kind === 'ore' ? 6 : label.kind === 'essence' ? 2 : 1;
@@ -330,7 +349,7 @@ export class GardenController {
       };
       this.renderOverlay();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to start gathering.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -343,7 +362,7 @@ export class GardenController {
       const ok = await this.client.doGatherTouch(g.npc.serial);
       if (!ok) {
         this.gatherGame = null;
-        this.setNotice('err', 'Gather cancelled.');
+        this.renderOverlay();
         return;
       }
       soundEngine.playSfx(g.label.kind === 'fish' ? 'fish_hit' : 'gather');
@@ -354,13 +373,12 @@ export class GardenController {
           this.upsertGatherInfo(end.gatherInfo);
         }
         this.gatherGame = null;
-        this.setNotice('ok', `${g.label.title} gathered!`);
       } else {
         g.busy = false;
       }
     } catch (err) {
       this.gatherGame = null;
-      this.setNotice('err', err instanceof Error ? err.message : 'Gather failed.');
+      this.setNotice('err', errorText(err));
     } finally {
       this.renderOverlay();
     }
@@ -404,21 +422,23 @@ export class GardenController {
     try {
       const host = await fetchRandomGardenHost();
       if (!host) {
-        this.setNotice('err', 'No other open Garden found right now.');
+        this.setNotice('err', 'Unable to visit a Garden due to too many PLAY-ers visiting. Please wait a moment and try again.');
         return;
       }
       this.visitGarden(host);
     } catch {
-      this.setNotice('err', 'Random Garden lookup failed.');
+      this.setNotice('err', 'An error has occurred. Please try again.');
     }
   }
 
   private renderOverlay(): void {
     const host = this.container?.querySelector<HTMLElement>('#sb-garden-overlay');
-    if (!host) return;
+    if (host) keepFocus(host, () => this.drawOverlay(host));
+  }
+
+  private drawOverlay(host: HTMLElement): void {
 
     const isOwner = !this.ownerAid || this.ownerAid === this.selfAid;
-    const totalPresent = 1 + this.remotePlayers.length;
     const gatherRest = this.gatherInfos[0]?.rest ?? 0;
     const gatherMax = this.gatherInfos[0]?.max ?? 0;
 
@@ -433,51 +453,29 @@ export class GardenController {
 
     const fpNpc = this.npcs.find((n) => n.npcIndex === NPC_FOOTPRINTS);
 
+    const title = isOwner ? 'My Garden' : `${this.ownerName}'s Garden`;
+    const newPrints = isOwner ? this.footprintPad.newCount : 0;
     host.innerHTML = `
       <div class="sb-garden-bar-top">
-        <div class="sb-garden-pill">
-          <strong>${escapeHtml(isOwner ? `${this.selfName}'s Garden` : `${this.ownerName}'s Garden`)}</strong>
-          <span>${totalPresent} here · ${this.wsStatus === 'ready' ? (this.mapStem || 'Live') : this.wsStatus}</span>
+        <div class="lp-title">
+          <strong>${esc(title)}</strong>
+          ${this.wsStatus === 'ready' ? '' : `<span>${this.wsStatus === 'error' ? 'Cannot connect to server.' : 'Connecting to the server...'}</span>`}
         </div>
         <div class="sb-garden-top-actions">
-          ${
-            !isOwner
-              ? `<button id="garden-btn-home" class="lp-btn lp-btn-green lp-btn-xs" type="button">My Garden</button>`
-              : ''
-          }
-          <button id="garden-btn-visit" class="lp-btn lp-btn-blue lp-btn-xs" type="button">Visit</button>
-          <button id="garden-btn-recenter" class="lp-btn lp-btn-white lp-btn-xs" type="button">Center</button>
+          ${isOwner ? `<button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button>` : ''}
+          ${isOwner ? '' : `<button id="garden-btn-home" class="lp-top" type="button">${icon('myroom_ic_home')}To Garden</button>`}
+          <button id="garden-btn-visit" class="lp-top" type="button">${icon('myroom_ic_frdgarden')}Visit Gardens</button>
         </div>
       </div>
 
-      ${
-        this.notice
-          ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}">${escapeHtml(this.notice.text)}</div>`
-          : ''
-      }
+      ${this.notice ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}" role="status">${esc(this.notice.text)}</div>` : ''}
 
-      <div class="sb-garden-bar-bottom">
-        <div class="sb-garden-actions-row">
-          <button id="garden-btn-footprints" class="lp-btn lp-btn-coral lp-btn-xs" type="button">
-            🐾 ${isOwner ? 'Footprints' : 'Leave Footprint'}${
-              isOwner && this.footprintPad.newCount > 0 ? ` (${this.footprintPad.newCount})` : ''
-            }
-          </button>
-          ${gatherSpots
-            .map(
-              (s) => `
-              <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-gather-serial="${s.npc.serial}">
-                ${escapeHtml(s.label.title)}
-              </button>
-            `,
-            )
-            .join('')}
-          ${
-            gatherMax > 0
-              ? `<span class="sb-garden-counter">Gather ${gatherRest}/${gatherMax}</span>`
-              : ''
-          }
-        </div>
+      <div class="lp-sr">
+        ${isOwner ? '<button id="garden-btn-mailbox" type="button">Mailbox</button>' : ''}
+        <button id="garden-btn-footprints" type="button">Footprints${newPrints ? ` (${newPrints})` : ''}</button>
+        ${gatherSpots
+          .map((s) => `<button type="button" data-gather-serial="${s.npc.serial}">${esc(s.label.title)}</button>`)
+          .join('')}
       </div>
 
       ${
@@ -485,14 +483,15 @@ export class GardenController {
           ? `
         <div class="sb-modal-backdrop">
           <div class="sb-garden-modal">
-            <h3>${escapeHtml(this.gatherGame.label.title)} Gathering</h3>
-            <p class="sb-garden-modal-sub">Tap to gather! (${this.gatherGame.taps} / ${this.gatherGame.requiredTaps})</p>
+            <h3>${esc(this.gatherGame.label.title)}</h3>
+            ${this.gatherGame.label.icon ? art(this.gatherGame.label.icon, 'lp-modal-art') : ''}
+            <p class="sb-garden-modal-sub">${gatherMax > 0 ? `${gatherRest} / ${gatherMax}` : ''}</p>
             <div class="sb-gather-progress">
               <div class="sb-gather-fill" style="width:${Math.round((this.gatherGame.taps / this.gatherGame.requiredTaps) * 100)}%"></div>
             </div>
             <div class="sb-btn-row">
               <button id="gather-btn-tap" class="lp-btn lp-btn-green" type="button" ${this.gatherGame.busy ? 'disabled' : ''}>
-                ${this.gatherGame.label.kind === 'fish' ? 'Catch!' : 'Tap!'}
+                ${this.gatherGame.label.kind === 'fish' ? 'Fish' : 'Collect'}
               </button>
               <button id="gather-btn-cancel" class="lp-btn lp-btn-white" type="button">Cancel</button>
             </div>
@@ -507,12 +506,12 @@ export class GardenController {
           ? `
         <div class="sb-modal-backdrop">
           <div class="sb-garden-modal">
-            <h3>Gathered!</h3>
-            <p class="sb-garden-reward-name">${escapeHtml(this.rewardPopup.name)}${
+            <h3>Item received!</h3>
+            <p class="sb-garden-reward-name">${esc(this.rewardPopup.name)}${
               this.rewardPopup.length > 0 ? ` (${this.rewardPopup.length} cm)` : ''
             } ×${this.rewardPopup.count}</p>
             <div class="sb-btn-row">
-              <button id="gather-reward-ok" class="lp-btn lp-btn-green" type="button">Awesome!</button>
+              <button id="gather-reward-ok" class="lp-btn lp-btn-green" type="button">OK</button>
             </div>
           </div>
         </div>
@@ -526,29 +525,29 @@ export class GardenController {
         <div class="sb-modal-backdrop" id="garden-visit-backdrop">
           <div class="sb-garden-modal">
             <div class="sb-modal-head-row">
-              <h3>Visit a Garden</h3>
+              <h3>Visit Gardens</h3>
               <button id="garden-visit-close" class="lp-btn lp-btn-white lp-btn-xs" type="button">Close</button>
             </div>
             <div class="sb-btn-row" style="margin-bottom:10px">
-              <button id="garden-btn-random" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Random Garden</button>
+              <button id="garden-btn-random" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Random</button>
               ${
                 !isOwner
-                  ? `<button id="garden-btn-own-modal" class="lp-btn lp-btn-green lp-btn-sm" type="button">My Garden</button>`
+                  ? `<button id="garden-btn-own-modal" class="lp-btn lp-btn-green lp-btn-sm" type="button">To Garden</button>`
                   : ''
               }
             </div>
             <div class="sb-visit-list">
               ${
                 this.visitLoading
-                  ? `<p class="sb-hint">Loading friends…</p>`
+                  ? `<p class="sb-hint">Loading Friends List</p>`
                   : this.visitFriends.length === 0
-                    ? `<p class="sb-hint">Add friends in the Chat tab to visit their Gardens!</p>`
+                    ? `<p class="sb-hint">No friends yet :(<br />Go to 'Add Friends' to find new friends!</p>`
                     : this.visitFriends
                         .map(
                           (f) => `
                         <div class="sb-visit-row">
-                          <span><strong>${escapeHtml(f.avatarName)}</strong> <small>#${escapeHtml(String(f.avatarNo))}</small></span>
-                          <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-visit-aid="${escapeHtml(String(f.avatarNo))}" data-visit-name="${escapeHtml(f.avatarName)}">Visit</button>
+                          <span><strong>${esc(f.avatarName)}</strong></span>
+                          <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-visit-aid="${esc(String(f.avatarNo))}" data-visit-name="${esc(f.avatarName)}">Visit</button>
                         </div>
                       `,
                         )
@@ -567,24 +566,24 @@ export class GardenController {
         <div class="sb-modal-backdrop" id="garden-fp-backdrop">
           <div class="sb-garden-modal">
             <div class="sb-modal-head-row">
-              <h3>Garden Footprints</h3>
+              <h3>Footprints List</h3>
               <button id="garden-fp-close" class="lp-btn lp-btn-white lp-btn-xs" type="button">Close</button>
             </div>
             <div class="sb-visit-list">
               ${
                 this.footprintModalRows.length === 0
-                  ? `<p class="sb-hint">No visitor footprints yet! Invite a friend to visit your Garden.</p>`
+                  ? `<p class="sb-hint">No record of Footprints.<br />Would you like to go leave Footprints on a friends Garden?</p>`
                   : this.footprintModalRows
                       .map(
                         (row) => `
                       <div class="sb-visit-row">
                         <span>
-                          <strong>${row.isNew ? '● ' : ''}${escapeHtml(row.name)}</strong>
-                          <small>${escapeHtml(formatElapsed(row.elapsedSec))}</small>
+                          <strong>${esc(row.name)}</strong>${row.isNew ? '<em class="lp-new">N</em>' : ''}
+                          <small>${esc(formatElapsed(row.elapsedSec))}</small>
                         </span>
                         <div class="sb-friend-actions">
-                          <button class="lp-btn lp-btn-coral lp-btn-xs" type="button" data-fp-heart="${escapeHtml(row.aid)}">♥</button>
-                          <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-visit-aid="${escapeHtml(row.aid)}" data-visit-name="${escapeHtml(row.name)}">Visit</button>
+                          <button class="lp-btn lp-btn-coral lp-btn-xs" type="button" aria-label="Give Hearts" data-fp-heart="${esc(row.aid)}">Hearts</button>
+                          <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-visit-aid="${esc(row.aid)}" data-visit-name="${esc(row.name)}">Visit</button>
                         </div>
                       </div>
                     `,
@@ -608,14 +607,12 @@ export class GardenController {
     host.querySelector('#garden-btn-visit')?.addEventListener('click', () => {
       void this.openVisitModal();
     });
-    host.querySelector('#garden-btn-recenter')?.addEventListener('click', () => {
-      this.renderer?.recenter();
-    });
+    host.querySelector('#garden-btn-news')?.addEventListener('click', () => this.deps.onNews());
+    host.querySelector('#garden-btn-mailbox')?.addEventListener('click', () => this.deps.onMailbox());
     host.querySelector('#garden-btn-footprints')?.addEventListener('click', () => {
-      if (fpNpc) {
-        this.renderer?.walkLocalToPx(fpNpc.px, fpNpc.py - 32);
-      }
-      void this.handleFootprintAction();
+      const act = () => void this.handleFootprintAction();
+      if (fpNpc && this.renderer) this.renderer.approach(fpNpc, act);
+      else act();
     });
 
     host.querySelectorAll<HTMLButtonElement>('[data-gather-serial]').forEach((btn) => {
@@ -623,8 +620,7 @@ export class GardenController {
         const ser = Number(btn.dataset.gatherSerial);
         const found = gatherSpots.find((s) => s.npc.serial === ser);
         if (found) {
-          this.renderer?.walkLocalToPx(found.npc.px, found.npc.py - 32);
-          void this.startGather(found.npc, found.label);
+          this.renderer?.approach(found.npc, () => void this.startGather(found.npc, found.label));
         }
       });
     });
@@ -678,10 +674,10 @@ export class GardenController {
           .then(() => {
             soundEngine.playSfx('heart');
             this.deps.onBalanceChanged();
-            this.setNotice('ok', 'Sent a Heart!');
+            this.setNotice('ok', 'You gave a Heart!');
           })
           .catch((e) => {
-            this.setNotice('err', e instanceof Error ? e.message : 'Heart failed.');
+            this.setNotice('err', errorText(e));
           });
       });
     });

@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (Phases 0–5 complete & `[V]` verified; handoff prepared for comprehensive code/UX review, de-vibecoding visual polish, and maximum authentic asset reuse before Phase 6).
+Last revision: 2026-12-28 (handoff accepted: Phases 0–5 reviewed, UI rebuilt on original art and strings, native walking/facing, pets, MENU + SHOP and their screens; Phase 6 not started).
 
 ---
 
@@ -51,6 +51,32 @@ When the user moves to a new conversation with zero prior context, the outgoing 
    - Ensure `scripts/gate.ps1` passes 100%, zero forbidden assets enter Git (`scripts/check-repo.ps1`), update `.agents/{AGENTS,PLAN,REFERENCE}.md`, and commit cleanly.
 4. **Proceed to Phase 6 (after review & visual polish are signed off):**
    - Service Worker + IndexedDB LRU asset cache, VPS memory/load profiling, full cross-browser/iOS Safari pass, and public `discord` auth readiness evaluation.
+
+
+### HANDOFF ACCEPTED — 2026-12-28
+
+Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. Committed and pushed on 2026-12-28 at the user's request. Gate green: 49 Vitest tests, Go race tests, Linux build, bundle 82 kB JS + 8 kB CSS gzip.
+
+**Corrections to the block above:** the scratch `ui-assets\` / `sound-assets\` folders are superseded by `bucket\` (AGENTS "Local lab"); there is no separate `Home` tab any more, because the 10.1.0 home screen is the player's own Garden.
+
+**Done `[V]` (browser against the lab, phone 390×844, tablet 768×1024, desktop 1440×900):**
+- Walking at the native 250 px/s, four facings with back art, native avatar scale and zoom (`world/iso.ts`, shared `world/isoView.ts`). Map packs now load at all: the inflate stream used to deadlock.
+- Back hair and the far arm follow the head and chest (`avatar/avb.ts`), a user-reported bug.
+- Pets and mounted ride pets from their own skeletons (`world/pets.ts`) in Squares and Room Parties.
+- UI rebuilt on `UIImage_hd` art and original strings; no emoji left. Skin tone 0 is no longer shown as tone 1 in the worlds.
+- MENU board and SHOP (`ui/screens/`): Profile, Diary (photo posts, likes, comments, guestbook), Friends, Chat, Gacha, Closet, Bag, Atelier, Edit Garden, Square, Butler (hire, auto-collect, chief standing in the Garden), Circle, Today's Best, Settings; shops Fashion (try-on), Face, Interior, Pets, Sets, Remodel, Gifts, Color Shop, Colorant Base Items. Mailbox opens from the Garden mailbox, News from the Home top bar.
+- Bridge: a late kick or 404 no longer ends a newer login; sign-ins and bootstrap are rate limited per browser IP; idle sessions are pruned; gzipped avatar-creation replies are read; no hard-coded sound version.
+
+**User decisions 2026-12-28:** goal is feature parity with the official clients. Leave out of MENU: VIP, Charge, Notices, LINE Official Account, Fashionistas Unite!, Cherry's Special Lesson, Cherry's Tips. Leave out of SHOP: Story, Select.
+
+**Parity gaps, next in order:**
+1. Event (MENU) is built and reads `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; Cherry still answers an empty list and the user will populate it. Row keys used: `title`, `description`, `image`, `eventPeriodTxt`, `linkType` (`goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`; unknown names show but do not open).
+2. Quests, attendance, Lucky/Jackpot Spin, Lounge Chat, Treasure World: Cherry serves them, no screen yet.
+3. Circle room (agent 8 live chat), points, invitations, leader tools beyond approve/decline.
+4. Butler skins, voices, memories, chat and special orders (agent 10 msgs 48/49, 59–66, 69/70).
+5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
+6. Square fishing, boss, race, soccer; selling items back; profile picture and profile editing.
+7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in. A bridge restart signs every browser out (sessions are in memory).
 
 ---
 

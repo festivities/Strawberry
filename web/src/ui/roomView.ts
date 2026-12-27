@@ -1,5 +1,6 @@
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
+import { skinNumber } from '../avatar/colors';
 import { fetchAvatarInfo } from '../net/avatarApi';
 import {
   allPlacedItems,
@@ -29,7 +30,11 @@ import {
   type PartyMemberInfo,
 } from '../net/roomPartyWs';
 import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
-import { RoomRenderer, type RoomActorEntity } from '../world/roomRenderer';
+import { itemAssetBasePath } from '../avatar/itemcode';
+import { resolveAssetUrl } from '../net/urls';
+import { art, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import type { IsoActor } from '../world/isoView';
+import { RoomRenderer } from '../world/roomRenderer';
 
 export interface RoomControllerDeps {
   cdnHost: () => string;
@@ -37,14 +42,6 @@ export interface RoomControllerDeps {
 }
 
 type EditFilter = 'all' | 'wall' | 'floor' | 'furn' | 'decor' | 'presets';
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 function cloneLayout(l: RoomLayoutData): RoomLayoutData {
   return {
@@ -61,7 +58,7 @@ function cloneLayout(l: RoomLayoutData): RoomLayoutData {
 function memberToAppearance(m: PartyMemberInfo): AvatarAppearance {
   return {
     animal: m.gender === 'ANIMAL',
-    skin: Number.parseInt(m.skin || '1', 10) || 1,
+    skin: skinNumber(m.skin),
     items: m.itemCodes.map((code) => ({ code })),
   };
 }
@@ -74,7 +71,7 @@ export class RoomController {
 
   private selfAid = '';
   private selfName = '';
-  private selfAppearance: AvatarAppearance = { animal: false, skin: 1, items: [] };
+  private selfAppearance: AvatarAppearance = { animal: false, skin: 0, items: [] };
 
   private hostAid = '';
   private hostName = '';
@@ -100,7 +97,7 @@ export class RoomController {
   private inviteModalOpen = false;
   private friends: BuddyEntry[] = [];
   private friendsLoading = false;
-  private actorPopup: RoomActorEntity | null = null;
+  private actorPopup: IsoActor | null = null;
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
   constructor(deps: RoomControllerDeps) {
@@ -110,7 +107,7 @@ export class RoomController {
   mount(container: HTMLElement, selfAid: string, selfName: string, targetHostAid?: string): void {
     this.container = container;
     this.selfAid = selfAid;
-    this.selfName = selfName || `Avatar #${selfAid}`;
+    this.selfName = selfName || 'Avatar';
     const nextHost = targetHostAid || this.hostAid || selfAid;
     this.hostAid = nextHost;
 
@@ -183,7 +180,7 @@ export class RoomController {
       this.selfName = av.name || this.selfName;
       this.selfAppearance = {
         animal: av.gender === 'ANIMAL',
-        skin: Number.parseInt(av.skin || '1', 10) || 1,
+        skin: skinNumber(av.skin),
         items: av.items.map((it) => ({ code: it.cd, dyes: it.colorAndTransparencies })),
       };
     } catch {
@@ -203,7 +200,7 @@ export class RoomController {
           ? await fetchMyRoom(floor)
           : await fetchFriendRoom(hostAid, floor);
       this.hostAid = hostAid;
-      this.hostName = hostAid === this.selfAid ? this.selfName : res.name || `Avatar #${hostAid}`;
+      this.hostName = hostAid === this.selfAid ? this.selfName : res.name || 'Avatar';
       this.currentFloor = floor;
       this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
       this.savedLayout = cloneLayout(res.roomInfo);
@@ -215,7 +212,7 @@ export class RoomController {
       this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance);
       this.renderOverlay();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to load room.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -252,7 +249,7 @@ export class RoomController {
       this.presets = presetData.slots;
       this.renderOverlay();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Failed to load interior inventory.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -313,7 +310,7 @@ export class RoomController {
       const cat = p.cd.slice(2, 4);
       const sameCat = allPlacedItems(this.draftLayout).filter((x) => x.cd.slice(2, 4) === cat);
       if ((cat === 'DO' || cat === 'AB') && sameCat.length <= 1) {
-        this.setNotice('err', 'Floor 1 must keep at least one Door and one Diary (you can move or swap them).');
+        this.setNotice('err', cat === 'DO' ? 'Please place at least 1 door in the room.' : 'Please place at least 1 diary in the room.');
         return;
       }
     }
@@ -330,19 +327,19 @@ export class RoomController {
   private placeInventoryItem(it: InteriorInventoryItem): void {
     if (!this.draftLayout) return;
     if (this.usedOtherFloors.has(it.seq)) {
-      this.setNotice('err', 'This item is already placed on another floor.');
+      this.setNotice('err', 'In Use');
       return;
     }
     if (isWallSurface(it.cd)) {
       this.draftLayout.wall = { seq: it.seq, cd: it.cd, type: 'wallTile' };
       this.renderer?.setLayout(this.draftLayout);
-      this.setNotice('ok', `Applied wallpaper ${it.cd}.`);
+      this.renderOverlay();
       return;
     }
     if (isFloorSurface(it.cd)) {
       this.draftLayout.floor = { seq: it.seq, cd: it.cd, type: 'floorTile' };
       this.renderer?.setLayout(this.draftLayout);
-      this.setNotice('ok', `Applied flooring ${it.cd}.`);
+      this.renderOverlay();
       return;
     }
     const existing = this.findPlaced(it.seq);
@@ -407,7 +404,7 @@ export class RoomController {
       const payload = buildRoomSavePayload(this.savedLayout, this.draftLayout);
       const ok = await saveRoomLayout(payload);
       if (!ok) {
-        this.setNotice('err', 'Could not save room layout (check Door/Diary or duplicate items).');
+        this.setNotice('err', 'Please place at least 1 door and 1 diary in the room.');
         return;
       }
       soundEngine.playSfx('save');
@@ -415,9 +412,9 @@ export class RoomController {
       this.editMode = false;
       this.selectedSeq = null;
       this.renderer?.setEditMode(false, null);
-      this.setNotice('ok', `Saved ${this.currentFloor}F layout!`);
+      this.setNotice('ok', 'Room Decorated!');
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Save room failed.');
+      this.setNotice('err', errorText(err));
     } finally {
       this.saving = false;
       this.renderOverlay();
@@ -432,12 +429,12 @@ export class RoomController {
         soundEngine.playSfx('save');
         const list = await fetchRoomPresets();
         this.presets = list.slots;
-        this.setNotice('ok', `Saved room to Preset #${slot}!`);
+        this.setNotice('ok', 'Current room setup saved.');
       } else {
-        this.setNotice('err', `Could not save Preset #${slot}.`);
+        this.setNotice('err', 'An error has occurred. Please try again.');
       }
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Preset save failed.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -449,9 +446,9 @@ export class RoomController {
       this.selectedSeq = null;
       this.renderer?.setEditMode(true, null);
       this.renderer?.setLayout(loaded);
-      this.setNotice('ok', `Loaded Preset #${slot} — click Save Room to apply.`);
+      this.renderOverlay();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Preset load failed.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -509,7 +506,7 @@ export class RoomController {
             },
             pets,
           );
-          this.setNotice('ok', `${member.name} joined the Room Party!`);
+          this.setNotice('ok', `${member.name} arrived at the party.`);
         },
         onFloorDel: (aid) => {
           this.partyMembers = this.partyMembers.filter((m) => m.aid !== aid);
@@ -526,26 +523,26 @@ export class RoomController {
         onChat: (msg) => {
           soundEngine.playSfx('chat');
           this.chatLog = [...this.chatLog.slice(-40), msg];
-          this.renderer?.showChatBubble(msg.aid, msg.text);
+          this.renderer?.say(msg.aid, msg.text);
         },
         onAction: (aid, actType) => {
-          this.renderer?.showActionEmote(aid, actType);
+          this.renderer?.playAction(aid, actType);
         },
-        onInvitePush: (hostAid) => {
+        onInvitePush: () => {
           soundEngine.playSfx('push');
-          this.setNotice('ok', `Avatar #${hostAid} invited you to their Room Party!`);
+          this.setNotice('ok', "You've been invited to a room party.");
         },
         onInviteResult: (okAids) => {
           if (okAids.length > 0) {
-            this.setNotice('ok', `Room Party invitation sent!`);
+            this.setNotice('ok', 'Invited to room party.');
           } else {
-            this.setNotice('err', 'Could not invite that player (must be friends).');
+            this.setNotice('err', 'You were unable to send the Room Party invitation.');
           }
         },
         onBow: (srcAid, dstAid) => {
-          this.renderer?.showActionEmote(srcAid, 13, 'Bow!');
+          this.renderer?.playAction(srcAid, 68);
           if (dstAid === this.selfAid) {
-            this.setNotice('ok', `Avatar #${srcAid} bowed to you!`);
+            this.setNotice('ok', `${this.partyMembers.find((m) => m.aid === srcAid)?.name ?? 'Avatar'}: Hello!`);
           }
         },
       });
@@ -567,13 +564,13 @@ export class RoomController {
   private handleEndParty(): void {
     this.party?.endParty();
     this.leaveParty();
-    this.setNotice('ok', 'Room Party ended.');
+    this.setNotice('ok', 'The party in progress has ended.');
   }
 
   private async switchFloor(floor: number): Promise<void> {
     if (floor === this.currentFloor) return;
     if (this.editMode) {
-      this.setNotice('err', 'Save or cancel your edits before switching floors.');
+      this.setNotice('err', 'Changes have not been saved. Continue?');
       return;
     }
     const wasLive = this.partyStatus === 'live';
@@ -605,12 +602,12 @@ export class RoomController {
     try {
       const res = await fetchRandomRoom();
       if (!res.hostAvatarId) {
-        this.setNotice('err', 'No other open room found right now.');
+        this.setNotice('err', 'Now all rooms are full, please wait and try again.');
         return;
       }
       soundEngine.playSfx('visit');
       this.hostAid = res.hostAvatarId;
-      this.hostName = res.name || `Avatar #${res.hostAvatarId}`;
+      this.hostName = res.name || 'Avatar';
       this.currentFloor = 1;
       this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
       this.savedLayout = cloneLayout(res.roomInfo);
@@ -620,11 +617,12 @@ export class RoomController {
       this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance);
       this.renderOverlay();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Random room failed.');
+      this.setNotice('err', errorText(err));
     }
   }
 
   private renderEditDrawer(): string {
+    const artBase = (code: string) => resolveAssetUrl(itemAssetBasePath(code) ?? '', this.deps.cdnHost());
     if (!this.editMode || !this.draftLayout) return '';
     const placedSeqs = new Set(allPlacedItems(this.draftLayout).map((p) => p.seq));
     const selected = this.selectedSeq ? this.findPlaced(this.selectedSeq) : null;
@@ -642,10 +640,10 @@ export class RoomController {
       const filled = this.presets.find((s) => s.presetSeq === n);
       return `
         <div class="sb-visit-row">
-          <span><strong>Preset #${n}</strong> <small>${filled ? `${filled.tileSize}×${filled.tileSize}` : 'Empty'}</small></span>
+          <span><strong>${n}</strong> <small>${filled ? `${filled.tileSize}×${filled.tileSize}` : 'Empty'}</small></span>
           <div class="sb-friend-actions">
-            ${filled ? `<button class="lp-btn lp-btn-blue lp-btn-xs" type="button" data-preset-load="${n}">Load</button>` : ''}
-            <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-preset-save="${n}">Save</button>
+            ${filled ? `<button class="lp-btn lp-btn-blue lp-btn-xs" type="button" data-preset-load="${n}">LOAD</button>` : ''}
+            <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-preset-save="${n}">SAVE</button>
           </div>
         </div>
       `;
@@ -655,23 +653,18 @@ export class RoomController {
       <div class="sb-room-editor-drawer">
         ${
           selected
-            ? `
-          <div class="sb-room-sel-bar">
-            <span><strong>${escapeHtml(selected.cd)}</strong> · (${selected.x}, ${selected.y}) · ${selected.direction} · Tap any tile to move</span>
-            <div class="sb-friend-actions">
-              <button id="room-btn-rotate" class="lp-btn lp-btn-blue lp-btn-xs" type="button">Rotate</button>
-              <button id="room-btn-store" class="lp-btn lp-btn-coral lp-btn-xs" type="button">Store</button>
-            </div>
-          </div>
-        `
-            : `<div class="sb-room-sel-bar"><span>Tap furniture in the room to move/rotate, or pick an item below to place.</span></div>`
+            ? `<div class="sb-room-sel-bar">
+                 <button id="room-btn-rotate" class="lp-round" type="button" aria-label="Rotate">${art('/ui_assets/UIImage_hd/myroom_edit_deco_rotate.png')}</button>
+                 <button id="room-btn-store" class="lp-round" type="button" aria-label="Remove">${art('/ui_assets/UIImage_hd/myroom_edit_deco_delete.png')}</button>
+               </div>`
+            : ''
         }
         <div class="sb-room-edit-tabs">
           ${(['all', 'furn', 'decor', 'wall', 'floor', 'presets'] as EditFilter[])
             .map(
               (f) => `
               <button class="sb-subtab" type="button" data-room-filter="${f}" data-active="${this.editFilter === f}">
-                ${f === 'all' ? 'All' : f === 'furn' ? 'Furniture' : f === 'decor' ? 'Decor' : f === 'wall' ? 'Walls' : f === 'floor' ? 'Floors' : 'Presets'}
+                ${{ all: 'All', furn: 'Interior', decor: 'Accessories', wall: 'Wallpaper', floor: 'Flooring', presets: 'Quick Picks' }[f]}
               </button>
             `,
             )
@@ -693,14 +686,14 @@ export class RoomController {
                         <button
                           class="sb-room-inv-tile"
                           type="button"
-                          data-place-seq="${escapeHtml(it.seq)}"
+                          data-place-seq="${esc(it.seq)}"
                           data-active="${active}"
                           ${otherFloor ? 'disabled' : ''}
-                          title="${escapeHtml(it.cd)}${otherFloor ? ' (used on another floor)' : ''}"
+                          aria-pressed="${active}"
+                          aria-label="${esc(it.cd)}"
                         >
-                          <span class="sb-room-inv-cat">${escapeHtml(it.cd.slice(2, 4))}</span>
-                          <span class="sb-room-inv-cd">${escapeHtml(it.cd)}</span>
-                          ${active ? '<span class="sb-room-inv-check">✓</span>' : ''}
+                          ${art(`${artBase(it.cd)}/dp.png`, '', `${artBase(it.cd)}/fl_l0_a00.png`)}
+                          ${active || otherFloor ? '<small>In Use</small>' : ''}
                         </button>
                       `;
                     })
@@ -709,9 +702,9 @@ export class RoomController {
           }
         </div>
         <div class="sb-room-edit-footer">
-          <button id="room-btn-cancel-edit" class="lp-btn lp-btn-white lp-btn-sm" type="button">Cancel</button>
-          <button id="room-btn-save" class="lp-btn lp-btn-green lp-btn-sm" type="button" ${this.saving ? 'disabled' : ''}>
-            ${this.saving ? 'Saving…' : 'Save Room'}
+          <button id="room-btn-cancel-edit" class="lp-btn lp-btn-white lp-btn-sm" type="button">CANCEL</button>
+          <button id="room-btn-save" class="lp-btn lp-btn-coral lp-btn-sm" type="button" ${this.saving ? 'disabled' : ''}>
+            SAVE
           </button>
         </div>
       </div>
@@ -720,52 +713,47 @@ export class RoomController {
 
   private renderOverlay(): void {
     const host = this.container?.querySelector<HTMLElement>('#sb-room-overlay');
-    if (!host) return;
+    if (host) keepFocus(host, () => this.drawOverlay(host));
+  }
+
+  private drawOverlay(host: HTMLElement): void {
     const owner = this.isOwner();
     const isLive = this.partyStatus === 'live';
     const memberCount = isLive ? Math.max(1, this.partyMembers.length) : 1;
 
     host.innerHTML = `
       <div class="sb-garden-bar-top">
-        <div class="sb-garden-pill">
-          <strong>${escapeHtml(owner ? `${this.selfName}'s Room` : `${this.hostName}'s Room`)} · ${this.currentFloor}F</strong>
-          <span>${isLive ? `Live Party · ${memberCount} here` : this.editMode ? 'Edit Mode' : `${this.draftLayout?.tileSize ?? 12}×${this.draftLayout?.tileSize ?? 12}`}</span>
+        <div class="lp-title">
+          <strong>${esc(this.editMode ? 'EDIT ROOM' : owner ? 'My Room' : `${this.hostName}'s Room`)}</strong>
+          ${isLive ? `<span>Room Party · ${memberCount}</span>` : ''}
         </div>
         <div class="sb-garden-top-actions">
-          ${Array.from({ length: this.maxFloors }, (_, idx) => {
-            const f = idx + 1;
-            return `<button class="lp-btn ${f === this.currentFloor ? 'lp-btn-coral' : 'lp-btn-white'} lp-btn-xs" type="button" data-floor="${f}">${f}F</button>`;
-          }).join('')}
           ${
-            owner && !this.editMode
-              ? `<button id="room-btn-edit" class="lp-btn lp-btn-blue lp-btn-xs" type="button">Edit</button>`
+            this.maxFloors > 1 && !this.editMode
+              ? Array.from({ length: this.maxFloors }, (_, idx) => {
+                  const f = idx + 1;
+                  return `<button class="lp-top" type="button" data-floor="${f}" data-active="${f === this.currentFloor}">${f}F</button>`;
+                }).join('')
               : ''
           }
-          ${
-            !this.editMode && !isLive
-              ? `<button id="room-btn-party" class="lp-btn lp-btn-green lp-btn-xs" type="button">${owner ? 'Host Party' : 'Join Party'}</button>`
-              : ''
-          }
+          ${owner && !this.editMode ? `<button id="room-btn-edit" class="lp-top" type="button">${icon('myroom_ic_roomdeco')}Room Deco</button>` : ''}
+          ${!this.editMode && !isLive ? `<button id="room-btn-party" class="lp-top" type="button">${icon('myroom_ic_roomparty')}Room Party</button>` : ''}
           ${
             isLive && owner
-              ? `<button id="room-btn-invite" class="lp-btn lp-btn-blue lp-btn-xs" type="button">Invite</button>
-                 <button id="room-btn-end-party" class="lp-btn lp-btn-coral lp-btn-xs" type="button">End Party</button>`
+              ? `<button id="room-btn-invite" class="lp-top" type="button">${icon('home_380_icon_add')}INVITE</button>
+                 <button id="room-btn-end-party" class="lp-top" type="button">${icon('room_party_end_icon')}End Party</button>`
               : isLive
-                ? `<button id="room-btn-leave-party" class="lp-btn lp-btn-white lp-btn-xs" type="button">Leave</button>`
+                ? `<button id="room-btn-leave-party" class="lp-top" type="button">${icon('room_party_end_icon')}Leave</button>`
                 : ''
           }
-          ${
-            !this.editMode
-              ? `${!owner ? `<button id="room-btn-mine" class="lp-btn lp-btn-green lp-btn-xs" type="button">My Room</button>` : ''}
-                 <button id="room-btn-visit" class="lp-btn lp-btn-white lp-btn-xs" type="button">Visit</button>`
-              : ''
-          }
+          ${!owner && !this.editMode ? `<button id="room-btn-mine" class="lp-top" type="button">${icon('myroom_ic_myroom')}My Room</button>` : ''}
+          ${this.editMode ? '' : `<button id="room-btn-visit" class="lp-top" type="button">${icon('myroom_ic_random')}VISIT</button>`}
         </div>
       </div>
 
       ${
         this.notice
-          ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}">${escapeHtml(this.notice.text)}</div>`
+          ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}">${esc(this.notice.text)}</div>`
           : ''
       }
 
@@ -775,11 +763,7 @@ export class RoomController {
         isLive && !this.editMode
           ? `
         <div class="sb-party-bar">
-          <div class="sb-party-emotes">
-            <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-emote="13">👋 Wave</button>
-            <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-emote="54">😊 Happy</button>
-            <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-emote="105">✨ Sparkle</button>
-          </div>
+          <div class="sb-party-emotes">${emoteButtons()}</div>
           <form id="party-chat-form" class="sb-party-composer">
             <input
               id="party-chat-input"
@@ -787,8 +771,8 @@ export class RoomController {
               type="text"
               maxlength="120"
               autocomplete="off"
-              value="${escapeHtml(this.chatDraft)}"
-              placeholder="Say something in the Room Party…"
+              value="${esc(this.chatDraft)}"
+              placeholder="Write a message"
             />
             <button class="lp-btn lp-btn-green lp-btn-xs" type="submit">Send</button>
           </form>
@@ -803,34 +787,34 @@ export class RoomController {
         <div class="sb-modal-backdrop" id="room-friends-backdrop">
           <div class="sb-garden-modal">
             <div class="sb-modal-head-row">
-              <h3>${this.inviteModalOpen ? 'Invite Friends to Party' : 'Visit a Room'}</h3>
+              <h3>${this.inviteModalOpen ? 'ROOM PARTY INVITE' : 'VISIT'}</h3>
               <button id="room-friends-close" class="lp-btn lp-btn-white lp-btn-xs" type="button">Close</button>
             </div>
             ${
               this.visitModalOpen
                 ? `<div class="sb-btn-row" style="margin-bottom:10px">
-                     <button id="room-btn-random" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Random Room</button>
+                     <button id="room-btn-random" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Random</button>
                    </div>`
                 : ''
             }
             <div class="sb-visit-list">
               ${
                 this.friendsLoading
-                  ? `<p class="sb-hint">Loading friends…</p>`
+                  ? `<p class="sb-hint">Loading Friends List</p>`
                   : this.friends.length === 0
-                    ? `<p class="sb-hint">Add friends in Chat first!</p>`
+                    ? `<p class="sb-hint">No friends yet :(<br />Go to 'Add Friends' to find new friends!</p>`
                     : this.friends
                         .map(
                           (f) => `
                         <div class="sb-visit-row">
-                          <span><strong>${escapeHtml(f.avatarName)}</strong> <small>#${escapeHtml(String(f.avatarNo))}</small></span>
+                          <span><strong>${esc(f.avatarName)}</strong></span>
                           <button
                             class="lp-btn lp-btn-green lp-btn-xs"
                             type="button"
                             data-friend-action="${this.inviteModalOpen ? 'invite' : 'visit'}"
-                            data-friend-aid="${escapeHtml(String(f.avatarNo))}"
+                            data-friend-aid="${esc(String(f.avatarNo))}"
                           >
-                            ${this.inviteModalOpen ? 'Invite' : 'Visit'}
+                            ${this.inviteModalOpen ? 'Invite' : 'VISIT'}
                           </button>
                         </div>
                       `,
@@ -849,11 +833,10 @@ export class RoomController {
           ? `
         <div class="sb-modal-backdrop" id="room-actor-backdrop">
           <div class="sb-garden-modal">
-            <h3>${escapeHtml(this.actorPopup.name)}</h3>
-            <p class="sb-garden-modal-sub">Avatar #${escapeHtml(this.actorPopup.aid)}</p>
+            <h3>${esc(this.actorPopup.name)}</h3>
             <div class="sb-btn-row">
-              <button id="room-actor-bow" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Bow</button>
-              <button id="room-actor-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">♥ Heart</button>
+              <button id="room-actor-bow" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Hello</button>
+              <button id="room-actor-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Give Hearts</button>
               <button id="room-actor-close" class="lp-btn lp-btn-white lp-btn-sm" type="button">Close</button>
             </div>
           </div>
@@ -941,7 +924,7 @@ export class RoomController {
         const act = Number(btn.dataset.emote);
         if (act) {
           this.party?.sendAction(act);
-          this.renderer?.showActionEmote(this.selfAid, act);
+          this.renderer?.playAction(this.selfAid, act);
         }
       });
     });
@@ -1020,10 +1003,10 @@ export class RoomController {
         .then(() => {
           soundEngine.playSfx('heart');
           this.deps.onBalanceChanged();
-          this.setNotice('ok', `Sent a Heart to ${target.name}!`);
+          this.setNotice('ok', `You gave ${target.name} a Heart.`);
         })
         .catch((err) => {
-          this.setNotice('err', err instanceof Error ? err.message : 'Heart failed.');
+          this.setNotice('err', errorText(err));
         });
     });
   }

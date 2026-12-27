@@ -6,9 +6,13 @@
  *   - Sector records: uint32 count + named zlib records (`msector_*`)
  *     - Each sector: object count uint32 LE at offset 413, followed by 40-byte records at 417:
  *       idx (u32 @+0), itemId (u32 @+4), codeLen (u32 @+8), code (ASCII @+12),
- *       tx (f32 LE @+30), ty (f32 LE @+34)
+ *       tx (f32 LE @+30), ty (f32 LE @+34), dir (u8 @+38), owned-by-this-sector flag (u8 @+39)
+ *     - Header: magic, sector x/y (u16 @4/@6), tile count (u32 @9), palette indices + 1 (u8 @13)
+ *   - World record header: see `parseWorldGround`
  *   - Tile records: uint32 count + named zlib records (PNG atlases)
  */
+
+import { tileKey } from './iso';
 
 export const MWORLDPACK_MAGIC = 0x20190712;
 
@@ -17,10 +21,26 @@ export interface MapPackObject {
   code: string;
   tx: number;
   ty: number;
+  dir: number; // 0 fr, 1 br, 2 bl, 3 fl
+}
+
+/** Tile layer, collision and camera limits of a map (`MpLoader20190712::MpInfoWorld`). */
+export interface WorldGround {
+  width: number; // tiles
+  height: number;
+  spawnX: number;
+  spawnY: number;
+  minZoom: number;
+  maxZoom: number;
+  /** Atlas cell per tile (row-major), -1 where the map has no ground. */
+  cells: Int16Array;
+  /** Blocked tiles as `tileKey` values. */
+  blocked: Set<number>;
 }
 
 export interface ParsedWorldPack {
   worldName: string;
+  ground: WorldGround | null;
   objects: MapPackObject[];
   tileNames: string[];
   tiles: Map<string, Uint8Array>;
@@ -31,29 +51,9 @@ export type ZlibInflateFn = (compressed: Uint8Array) => Promise<Uint8Array>;
 const asciiDecoder = new TextDecoder('ascii');
 
 async function defaultInflateZlib(compressed: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('DecompressionStream is not available in this browser');
-  }
-  const ds = new DecompressionStream('deflate');
-  const writer = ds.writable.getWriter();
-  await writer.write(new Uint8Array(compressed));
-  await writer.close();
-  const reader = ds.readable.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    total += value.length;
-  }
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.length;
-  }
-  return out;
+  // Piped, never written then read: a record larger than the stream's buffer would wait on itself forever.
+  const stream = new Blob([compressed as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
 function readU32LE(view: DataView, pos: number): [number, number] {
@@ -113,10 +113,65 @@ export function parseSectorObjects(sectorBytes: Uint8Array): MapPackObject[] {
     const tx = Math.round(view.getFloat32(o + 30, true) * 100) / 100;
     const ty = Math.round(view.getFloat32(o + 34, true) * 100) / 100;
     if (code) {
-      out.push({ idx, code, tx, ty });
+      out.push({ idx, code, tx, ty, dir: sectorBytes[o + 38] & 3 });
     }
   }
   return out;
+}
+
+/**
+ * World record [S]: magic, length-prefixed name, u16 sectors x/y, u16 sector tiles x/y, u16 tile w/h (80x40),
+ * u16 atlas cell w/h (84x42), u32, f32 spawn x/y, 3 bytes, f32 min/max zoom, u32, u32, u32 atlas count,
+ * length-prefixed atlas name, u32 palette size, u16 palette[], u16 map w/h, u8 collision[w*h].
+ * Collision blocks when `(v & 4) == 0 && (v & 3) != 0` (`MpPathManager::CheckLineCollision` 0x2ba994c).
+ */
+export function parseWorldGround(world: Uint8Array, sectors: Iterable<Uint8Array>): WorldGround | null {
+  const v = new DataView(world.buffer, world.byteOffset, world.byteLength);
+  try {
+    let p = 8 + v.getUint32(4, true);
+    const sectorW = v.getUint16(p + 4, true);
+    const sectorH = v.getUint16(p + 6, true);
+    const spawnX = v.getFloat32(p + 20, true);
+    const spawnY = v.getFloat32(p + 24, true);
+    const minZoom = v.getFloat32(p + 31, true);
+    const maxZoom = v.getFloat32(p + 35, true);
+    p += 51;
+    p += 4 + v.getUint32(p, true);
+    const paletteSize = v.getUint32(p, true);
+    const palette = p + 4;
+    p = palette + paletteSize * 2;
+    const width = v.getUint16(p, true);
+    const height = v.getUint16(p + 2, true);
+    p += 4;
+    if (!width || !height || width > 255 || height > 255 || p + width * height > world.length) return null;
+
+    const blocked = new Set<number>();
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const c = world[p + y * width + x];
+        if ((c & 4) === 0 && (c & 3) !== 0) blocked.add(tileKey(x, y));
+      }
+    }
+
+    const cells = new Int16Array(width * height).fill(-1);
+    for (const s of sectors) {
+      if (s.length < 13 + sectorW * sectorH) continue;
+      const sv = new DataView(s.buffer, s.byteOffset, s.byteLength);
+      const ox = sv.getUint16(4, true) * sectorW;
+      const oy = sv.getUint16(6, true) * sectorH;
+      for (let i = 0; i < sectorW * sectorH; i++) {
+        const t = s[13 + i];
+        const x = ox + (i % sectorW);
+        const y = oy + Math.floor(i / sectorW);
+        if (t && t <= paletteSize && x < width && y < height) {
+          cells[y * width + x] = v.getUint16(palette + 2 * (t - 1), true);
+        }
+      }
+    }
+    return { width, height, spawnX, spawnY, minZoom, maxZoom, cells, blocked };
+  } catch {
+    return null; // truncated or unknown header: callers keep their fallback terrain
+  }
 }
 
 export async function parseWorldPack(
@@ -158,17 +213,18 @@ export async function parseWorldPack(
     tiles.set(rec.name, rec.data);
   }
 
-  const objects: MapPackObject[] = [];
-  const sortedNames = [...sectorMap.keys()].sort();
-  for (const name of sortedNames) {
-    const sBytes = sectorMap.get(name);
-    if (sBytes) {
-      objects.push(...parseSectorObjects(sBytes));
+  // An object that spans several sectors is listed in each of them under one idx.
+  const byIdx = new Map<number, MapPackObject>();
+  for (const [, sBytes] of [...sectorMap].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    for (const obj of parseSectorObjects(sBytes)) {
+      if (!byIdx.has(obj.idx)) byIdx.set(obj.idx, obj);
     }
   }
+  const objects = [...byIdx.values()];
 
   return {
     worldName: worldRec.name,
+    ground: parseWorldGround(worldRec.data, sectorMap.values()),
     objects,
     tileNames,
     tiles,

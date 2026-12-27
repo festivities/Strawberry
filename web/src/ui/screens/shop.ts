@@ -1,0 +1,344 @@
+import { itemAssetBasePath } from '../../avatar/itemcode';
+import { resolveAssetUrl } from '../../net/urls';
+import {
+  buyRows,
+  buySet,
+  dyeBaseShopItems,
+  gachaList,
+  giftItems,
+  interiorItems,
+  petItems,
+  playGacha,
+  priceOf,
+  remodelItems,
+  roomSets,
+  sendGift,
+  type GachaReward,
+  type ShopRow,
+} from '../../net/gameApi';
+import { REL_FRIENDS, fetchFriendsSync } from '../../net/socialApi';
+import { art, ask, errorText, esc, tell } from '../dom';
+import { pagedGrid, tabs, type Screen, type ScreenHost } from './host';
+
+const UI = '/ui_assets/UIImage_hd/';
+
+export const coin = (type: string): string =>
+  `<img class="lp-coin" src="${UI}${type === 'CASH' ? 'home_380_icon_cash' : 'home_380_icon_gem'}.png" alt="${type === 'CASH' ? 'Cash' : 'Gems'}" />`;
+
+/** An item's shop picture; an item without one shows its first part. */
+export function itemArt(code: string, cdnHost: string): string {
+  const base = resolveAssetUrl(itemAssetBasePath(code) ?? '', cdnHost);
+  return art(`${base}/dp.png`, '', `${base}/${/^[RG]/.test(code) ? 'fl_l0_a00' : '0_0'}.png`);
+}
+
+/** One shop tile: picture, sale mark, price and an owned tick. */
+export function shopTile(row: ShopRow, cdnHost: string, picked = false): string {
+  const cost = priceOf(row);
+  const was = cost < row.price ? `<s>${row.price}</s> ` : '';
+  const code = row.petSkinCode || row.elementItemCodes?.[0] || row.itemCode;
+  return `
+    <button class="lp-shop-tile" type="button" data-active="${picked}" ${row.soldout ? 'disabled' : ''} aria-label="${esc(row.name || 'Item')}, ${cost} ${row.paymentType === 'CASH' ? 'Cash' : 'Gems'}">
+      <span class="lp-shop-art">${itemArt(code, cdnHost)}
+        ${row.sellingIconType === 'SALE' ? '<em>SALE</em>' : row.sellingIconType === 'RARE' ? '<em class="lp-rare">RARE</em>' : ''}
+      </span>
+      ${row.name ? `<b>${esc(row.name)}</b>` : ''}
+      <span class="lp-price">${coin(row.paymentType)}${was}${cost.toLocaleString()}</span>
+    </button>`;
+}
+
+/** The original's question before a purchase (strings 2001, 2112). */
+export const askBuy = (rows: ShopRow[]): Promise<boolean> => {
+  const sum = (cash: boolean) =>
+    rows.filter((r) => (r.paymentType === 'CASH') === cash).reduce((n, r) => n + priceOf(r), 0).toLocaleString();
+  const parts = [rows.some((r) => r.paymentType !== 'CASH') ? `${sum(false)} gems` : '', rows.some((r) => r.paymentType === 'CASH') ? `${sum(true)} Cash` : ''];
+  return ask(`Would you like to purchase \nthe item(s) for ${parts.filter(Boolean).join(' and ')}?`, 'BUY');
+};
+
+/** Asks, buys and reports; returns whether the purchase went through. */
+async function purchase(host: ScreenHost, rows: ShopRow[], buy: () => Promise<unknown>, done = 'Purchase Complete!'): Promise<boolean> {
+  if (!(await askBuy(rows))) return false;
+  try {
+    await buy();
+  } catch (err) {
+    await tell(errorText(err));
+    return false;
+  }
+  host.game.refreshBalances();
+  await tell(done);
+  return true;
+}
+
+/** A shop with tabs of tiles that are bought one at a time. */
+function tileShop(
+  title: string,
+  tabList: ReadonlyArray<readonly [string, string]>,
+  load: (tab: string) => Promise<ShopRow[]>,
+  onTap: (row: ShopRow, host: ScreenHost) => void | Promise<void>,
+): Screen {
+  return {
+    title,
+    async draw(body, host) {
+      body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>';
+      const [bar, grid] = [...body.children] as HTMLElement[];
+      let current = '';
+      const show = async (tab: string) => {
+        current = tab;
+        grid.innerHTML = '<div class="sb-empty">Loading</div>';
+        try {
+          const rows = await load(tab);
+          if (current !== tab) return;
+          pagedGrid(grid, rows, (r) => shopTile(r, host.game.cdnHost()), (r) => void onTap(r, host));
+        } catch (err) {
+          if (current === tab) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+        }
+      };
+      bar.hidden = tabList.length < 2;
+      tabs(bar, tabList, (id) => void show(id));
+    },
+  };
+}
+
+const ROOM_TABS = [
+  ['URCMD', 'Recommended'],
+  ['UWLPP', 'Wallpaper'],
+  ['UFLOR', 'Flooring'],
+  ['UTABL', 'Table'],
+  ['UCHAIR', 'Chair'],
+  ['UBAD', 'Bed'],
+  ['UDRES', 'Dresser'],
+  ['UKICH', 'Kitchen'],
+  ['UBATH', 'Bath'],
+  ['UMEDIA', 'Electronics'],
+  ['UPLANT', 'Plant'],
+  ['UFOOD', 'Food'],
+  ['UWNDW', 'Window'],
+  ['UDOOR', 'Door'],
+  ['UWLDC', 'Wall Decor'],
+  ['UFLDC', 'Floor Decor'],
+] as const;
+
+const buyInterior = async (r: ShopRow, host: ScreenHost): Promise<void> => {
+  await purchase(host, [r], () => buyRows('interior', [r]));
+};
+
+export const interiorShop = tileShop('Interior', ROOM_TABS, interiorItems, buyInterior);
+
+export const petShop = tileShop(
+  'Pets',
+  [
+    ['UDOGINT', 'Dog'],
+    ['UCATINT', 'Cat'],
+    ['URIDEINT', 'Ride'],
+  ],
+  petItems,
+  async (r, host) => {
+    if (r.existInven) {
+      await tell('Item already purchased.');
+      return;
+    }
+    await purchase(host, [r], () => buyRows('interior', [r]), 'Purchase complete!\nTry placing a pet item in your room and call over your new furry friend.');
+  },
+);
+
+export const setShop = tileShop('Sets', [['', 'All']], roomSets, async (r, host) => {
+  await purchase(host, [r], () => buySet(r));
+});
+
+export const baseItemShop = tileShop('Colorant Base Items', [['', 'All']], dyeBaseShopItems, async (r, host) => {
+  await purchase(host, [r], () => buyRows('dress', [r]));
+});
+
+export const remodelShop: Screen = {
+  title: 'Remodel',
+  async draw(body, host) {
+    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-list"></div>';
+    const [bar, list] = [...body.children] as HTMLElement[];
+    const show = async (kind: string) => {
+      let rows: ShopRow[] = [];
+      try {
+        rows = await remodelItems(kind);
+      } catch (err) {
+        list.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+        return;
+      }
+      list.innerHTML = rows
+        .map(
+          (r, i) => `
+          <div class="lp-row">
+            <strong>${esc(r.name)}</strong>
+            ${
+              r.inUseYn
+                ? '<span class="sb-hint">In Use</span>'
+                : `<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-i="${i}">${r.existInven || priceOf(r) === 0 ? 'APPLY' : `${coin(r.paymentType)}${priceOf(r).toLocaleString()}`}</button>`
+            }
+          </div>`,
+        )
+        .join('');
+      list.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const r = rows[Number(b.dataset.i)];
+          if (await purchase(host, [r], () => buyRows('interior', [r]))) void show(kind);
+        }),
+      );
+    };
+    tabs(
+      bar,
+      [
+        ['URMEXT', '1F'],
+        ['URM2F', '2F'],
+        ['URM3F', '3F'],
+      ],
+      (id) => void show(id),
+    );
+  },
+};
+
+export const giftShop = tileShop(
+  'Gifts',
+  [
+    ['DRESS', 'Fashion'],
+    ['ROOM', 'Interior'],
+  ],
+  (tab) => giftItems(tab as 'DRESS' | 'ROOM'),
+  (r, host) => host.open(giftSend(r)),
+);
+
+/** GiftShop send popup: To, message, total. */
+function giftSend(row: ShopRow): Screen {
+  return {
+    title: 'Gifts',
+    async draw(body, host) {
+      const sync = await fetchFriendsSync();
+      const friends = sync.buddyList.filter((f) => f.friendStatus === REL_FRIENDS && !f.bot);
+      if (friends.length === 0) {
+        body.innerHTML = '<div class="sb-empty">You have no friends.</div>';
+        return;
+      }
+      body.innerHTML = `
+        <form class="lp-form">
+          <div class="lp-form-item">${shopTile(row, host.game.cdnHost())}</div>
+          <label class="sb-field">To
+            <select class="sb-select" name="to">${friends.map((f) => `<option value="${esc(f.avatarNo)}">${esc(f.avatarName)}</option>`).join('')}</select>
+          </label>
+          <label class="sb-field">Message
+            <input class="sb-input" name="msg" maxlength="60" placeholder="Write a message" />
+          </label>
+          <button class="lp-btn lp-btn-coral" type="submit">Send Gift</button>
+        </form>`;
+      body.querySelector('form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const data = new FormData(e.target as HTMLFormElement);
+        if (await purchase(host, [row], () => sendGift(String(data.get('to')), row, String(data.get('msg') ?? '')), 'Gift sent.')) host.back();
+      });
+    },
+  };
+}
+
+export const gachaShop: Screen = {
+  title: 'Gacha',
+  async draw(body, host) {
+    const list = await gachaList();
+    body.innerHTML = list.length
+      ? list
+          .map(
+            (g, i) => `
+          <article class="lp-gacha">
+            <div class="lp-gacha-banner">${g.gachaMainBannerImageUrl ? art(resolveAssetUrl(`/${g.gachaMainBannerImageUrl.replace(/^\//, '')}`, host.game.cdnHost())) : ''}</div>
+            <h3>${esc(g.gachaName)}</h3>
+            <p class="sb-hint">${esc(g.gachaDesc)}<br />Gacha machines may dispense the same item.</p>
+            <div class="sb-btn-row">
+              <button class="lp-btn lp-btn-blue" type="button" data-play="${i}">1x ${coin('GEM')}${g.price.toLocaleString()}</button>
+              <button class="lp-btn lp-btn-coral" type="button" data-play="${i}" data-bundle="1">${g.bundleGachaQuantity}x ${coin('GEM')}${g.bundlePrice.toLocaleString()}</button>
+            </div>
+          </article>`,
+          )
+          .join('')
+      : '<div class="sb-empty">Empty</div>';
+    const buttons = [...body.querySelectorAll<HTMLButtonElement>('[data-play]')];
+    for (const b of buttons) {
+      b.addEventListener('click', async () => {
+        const g = list[Number(b.dataset.play)];
+        const bundle = Boolean(b.dataset.bundle);
+        const cost = bundle ? g.bundlePrice : g.price;
+        if (!(await ask(`Would you like to purchase ${g.gachaName} for ${cost.toLocaleString()} gems?`, 'BUY'))) return;
+        buttons.forEach((x) => (x.disabled = true));
+        try {
+          const rewards = await playGacha(g, bundle);
+          host.game.refreshBalances();
+          host.open(gachaResult(rewards));
+        } catch (err) {
+          await tell(errorText(err));
+          buttons.forEach((x) => (x.disabled = false));
+        }
+      });
+    }
+  },
+};
+
+function gachaResult(rewards: GachaReward[]): Screen {
+  return {
+    title: 'Gacha',
+    draw(body, host) {
+      body.innerHTML = `
+        <div class="lp-gacha-result" data-one="${rewards.length === 1}">
+          ${rewards
+            .map(
+              (r, i) => `
+            <figure style="--i:${i}" data-rare="${r.grade !== ''}">
+              <span class="lp-shop-art">${itemArt(r.itemCode, host.game.cdnHost())}${r.grade ? '<em class="lp-rare">RARE</em>' : ''}</span>
+              <figcaption>${esc(r.itemName)}${r.rewarded ? '' : `<br />${coin('GEM')}+${esc(r.rewardedCoin)}`}</figcaption>
+            </figure>`,
+            )
+            .join('')}
+        </div>
+        <button class="lp-btn lp-btn-green" type="button">OK</button>`;
+      body.querySelector('button')?.addEventListener('click', () => host.back());
+    },
+  };
+}
+
+interface GridEntry {
+  label: string;
+  /** Original icon file below `/ui_assets/`. */
+  icon: string;
+  run: (host: ScreenHost) => void;
+}
+
+const closeAnd = (run: (host: ScreenHost) => void) => (host: ScreenHost) => {
+  host.close();
+  run(host);
+};
+
+/** The rows of the original SHOP screen that the server sells something in. Story and Select have no content there. */
+const SHOPS: readonly GridEntry[] = [
+  { label: 'Gacha', icon: 'mdsp_icn_img/460_dp', run: (h) => h.open(gachaShop) },
+  { label: 'Color Shop', icon: 'hmmn_icn_img/986_dp', run: closeAnd((h) => h.game.studio('dye')) },
+  { label: 'Colorant\nBase Items', icon: 'hmmn_icn_img/990_dp', run: (h) => h.open(baseItemShop) },
+  { label: 'Gifts', icon: 'mdsp_icn_img/464_dp', run: (h) => h.open(giftShop) },
+  { label: 'Pets', icon: 'mdsp_icn_img/467_dp', run: (h) => h.open(petShop) },
+  { label: 'Fashion', icon: 'mdsp_icn_img/462_dp', run: closeAnd((h) => h.game.studio('fashion')) },
+  { label: 'Face', icon: 'mdsp_icn_img/463_dp', run: closeAnd((h) => h.game.studio('faceshop')) },
+  { label: 'Interior', icon: 'mdsp_icn_img/465_dp', run: (h) => h.open(interiorShop) },
+  { label: 'Sets', icon: 'mdsp_icn_img/466_dp', run: (h) => h.open(setShop) },
+  { label: 'Remodel', icon: 'mdsp_icn_img/568_dp', run: (h) => h.open(remodelShop) },
+];
+
+/** Icon buttons with captions, as on the MENU and SHOP boards. */
+export function iconGrid(host: ScreenHost, entries: readonly GridEntry[]): HTMLElement {
+  const nav = document.createElement('nav');
+  nav.className = 'lp-icon-grid';
+  nav.innerHTML = entries
+    .map((e) => `<button type="button">${art(`/ui_assets/${e.icon}.png`)}<span>${esc(e.label)}</span></button>`)
+    .join('');
+  [...nav.children].forEach((b, i) => b.addEventListener('click', () => entries[i].run(host)));
+  return nav;
+}
+
+export const shopMenu: Screen = {
+  title: 'SHOP',
+  draw(body, host) {
+    const grid = iconGrid(host, SHOPS);
+    grid.classList.add('lp-shop-menu');
+    body.append(grid);
+  },
+};

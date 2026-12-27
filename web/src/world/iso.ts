@@ -10,6 +10,35 @@ export const GARDEN_GRID_N = 60;
 export const TILE_HALF_W = 40;
 export const TILE_HALF_H = 20;
 
+/**
+ * Native walk speed in world px/s, identical for every actor in Garden, Room and Square.
+ * [S] `SbActor::SbActor` (0x2b1e614) stores step time 0.02f; `SbActor::GetSpeedFromNextPos` (0x2b1d4fc)
+ * returns `dist / 5 * 0.02` seconds, so 5 px every 20 ms.
+ */
+export const WALK_SPEED = 250;
+
+/** World avatars are drawn at full rig scale ([S] `NaGardenActorManager::InitHero` 0x1f478d4, `AddHeroToWorld_2_0` 0x18fe9cc). */
+export const AVATAR_SCALE = 1;
+
+/** Height of the standing avatar rig in world px, used to place bubbles and tap boxes. */
+export const AVATAR_HEIGHT = 190;
+
+/**
+ * CSS px per world px at the native default camera zoom of 1.0. The original renders a 640-wide portrait design
+ * resolution: fixed width up to aspect 0.67, else show-all 640x960 ([S] `AppDelegate::applicationDidFinishLaunching`).
+ */
+export function nativeScale(width: number, height: number): number {
+  return width / height <= 0.67 ? width / 640 : Math.min(width / 640, height / 960);
+}
+
+/** Facing 0 right-front, 1 right-back, 2 left-back, 3 left-front ([S] `SbActor::CalcDir4WithTargetPos` 0x2b1ec10). */
+export type Dir4 = 0 | 1 | 2 | 3;
+
+export function dir4(dx: number, dy: number): Dir4 {
+  if (dx > 0) return dy > 0 ? 1 : 0;
+  return dy > 0 ? 2 : 3;
+}
+
 export interface WorldPoint {
   px: number;
   py: number;
@@ -94,10 +123,12 @@ export function findTilePath(
         }
       }
     }
-    if (!best) return [];
-    gx = best.tx;
-    gy = best.ty;
-    if (sx === gx && sy === gy) return [];
+    // Deep inside a building there is no free neighbour: the search below then ends at the closest tile it reaches.
+    if (best) {
+      gx = best.tx;
+      gy = best.ty;
+      if (sx === gx && sy === gy) return [];
+    }
   }
 
   const startKey = tileKey(sx, sy);
@@ -178,4 +209,37 @@ export function findTilePath(
   }
   path.reverse();
   return path;
+}
+
+/** True when the straight tile segment a-b crosses no blocked tile. */
+export function lineClear(a: TileCoord, b: TileCoord, blocked: ReadonlySet<number>): boolean {
+  const steps = Math.ceil(Math.max(Math.abs(b.tx - a.tx), Math.abs(b.ty - a.ty)) * 4);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const key = tileKey(Math.round(a.tx + (b.tx - a.tx) * t), Math.round(a.ty + (b.ty - a.ty) * t));
+    if (blocked.has(key)) return false;
+  }
+  return true;
+}
+
+/**
+ * Collapses a tile path into the fewest straight walkable segments, as the original does before walking
+ * ([S] `MpPathManager::ToSimplifyPathFind_LineCollision` 0x2ba9fbc).
+ */
+export function simplifyPath(start: TileCoord, path: TileCoord[], blocked: ReadonlySet<number>): TileCoord[] {
+  const out: TileCoord[] = [];
+  let from = start;
+  for (let i = 0; i < path.length; ) {
+    let far = i;
+    for (let j = path.length - 1; j > i; j--) {
+      if (lineClear(from, path[j], blocked)) {
+        far = j;
+        break;
+      }
+    }
+    out.push(path[far]);
+    from = path[far];
+    i = far + 1;
+  }
+  return out;
 }

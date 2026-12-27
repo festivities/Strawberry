@@ -11,6 +11,8 @@ import (
 const (
 	sessionCookieName = "SB_SID"
 	sessionMaxAge     = 24 * time.Hour
+	guestMaxAge       = time.Hour // a browser that never signed in
+	pruneEvery        = 10 * time.Minute
 	maxSessions       = 16384
 )
 
@@ -152,8 +154,18 @@ func (s *BrowserSession) CloseAllWS() {
 }
 
 // ClearAuth wipes all Cherry credentials and terminates any live WebSockets.
-func (s *BrowserSession) ClearAuth() {
+func (s *BrowserSession) ClearAuth() { s.clearAuth("") }
+
+// ClearAuthOf does the same unless the browser has signed in again since it held sessionKey: a late kick or 404 for the
+// old login must not end the new one.
+func (s *BrowserSession) ClearAuthOf(sessionKey string) { s.clearAuth(sessionKey) }
+
+func (s *BrowserSession) clearAuth(only string) {
 	s.mu.Lock()
+	if only != "" && s.sessionKey != only {
+		s.mu.Unlock()
+		return
+	}
 	s.uniqueCode = ""
 	s.accessToken = ""
 	s.avAuth = ""
@@ -170,8 +182,27 @@ func (s *BrowserSession) ClearAuth() {
 
 // SessionStore manages active BrowserSessions in memory.
 type SessionStore struct {
-	mu       sync.RWMutex
-	sessions map[string]*BrowserSession
+	mu        sync.RWMutex
+	sessions  map[string]*BrowserSession
+	lastPrune time.Time
+}
+
+// prune drops sessions nobody uses. A full store also gives up browsers that never signed in. Call with mu held.
+func (st *SessionStore) prune(now time.Time) {
+	full := len(st.sessions) >= maxSessions
+	if !full && now.Sub(st.lastPrune) < pruneEvery {
+		return
+	}
+	st.lastPrune = now
+	for k, v := range st.sessions {
+		v.mu.RLock()
+		idle, guest := now.Sub(v.lastSeen), v.avAuth == ""
+		v.mu.RUnlock()
+		if idle > sessionMaxAge || guest && (full || idle > guestMaxAge) {
+			v.CloseAllWS()
+			delete(st.sessions, k)
+		}
+	}
 }
 
 func NewSessionStore() *SessionStore {
@@ -204,18 +235,7 @@ func (st *SessionStore) GetOrCreate(w http.ResponseWriter, r *http.Request) *Bro
 		lastSeen: time.Now(),
 	}
 	st.mu.Lock()
-	if len(st.sessions) >= maxSessions {
-		cutoff := time.Now().Add(-sessionMaxAge)
-		for k, v := range st.sessions {
-			v.mu.RLock()
-			stale := v.lastSeen.Before(cutoff)
-			v.mu.RUnlock()
-			if stale {
-				v.CloseAllWS()
-				delete(st.sessions, k)
-			}
-		}
-	}
+	st.prune(time.Now())
 	st.sessions[id] = sess
 	st.mu.Unlock()
 

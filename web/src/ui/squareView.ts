@@ -5,9 +5,7 @@ import {
   SQUARE_ENTER_OK,
   SQUARE_ENTER_UNAVAILABLE,
   SquareClient,
-  WHISPER_ERR_BUSY,
   WHISPER_ERR_NOT_FOUND,
-  WHISPER_ERR_NOT_PAIRED,
   WHISPER_STEP_CANCEL,
   WHISPER_STEP_CONNECT,
   WHISPER_STEP_DECLINE,
@@ -23,7 +21,9 @@ import {
   type SquareWhisperEvent,
 } from '../net/squareWs';
 import { resolveAssetUrl } from '../net/urls';
-import { SquareRenderer, type SquareActorEntity } from '../world/squareRenderer';
+import type { IsoActor } from '../world/isoView';
+import { art, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import { SquareRenderer } from '../world/squareRenderer';
 
 export interface SquareControllerDeps {
   cdnHost: () => string;
@@ -39,58 +39,13 @@ interface ChatLogItem {
   isWhisper: boolean;
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function themeEmoji(themeId: number): string {
-  switch (themeId) {
-    case 1:
-      return '🏙️';
-    case 3:
-      return '☕';
-    case 4:
-      return '👗';
-    case 5:
-      return '🐾';
-    case 6:
-      return '🏝️';
-    case 8:
-      return '🗼';
-    case 10:
-      return '🏰';
-    case 12:
-      return '🎉';
-    case 13:
-      return '🌶️';
-    case 15:
-      return '🎀';
-    case 16:
-      return '🌳';
-    case 17:
-      return '🎤';
-    case 18:
-      return '⚽';
-    case 19:
-    case 20:
-      return '🌹';
-    case 23:
-      return '❄️';
-    case 24:
-      return '🧜';
-    case 25:
-      return '🦸';
-    case 26:
-      return '🎂';
-    case 27:
-      return '🪩';
-    default:
-      return '✨';
-  }
+/** List pictures are named by their path in the device's `files/` tree. */
+function squareIconUrl(path: string, cdn: string): string {
+  const rel = path.replace(/^\/+/, '');
+  const ui = /^UIResource\/(.+)$/.exec(rel);
+  if (ui) return `/ui_assets/${ui[1].replace(/^UIImage\//, 'UIImage_hd/')}`;
+  const ani = /^animation\/(.+)$/.exec(rel);
+  return resolveAssetUrl(ani ? `/arts_animation_en_00001/${ani[1]}` : `/${rel}`, cdn);
 }
 
 export class SquareController {
@@ -102,7 +57,6 @@ export class SquareController {
   private selfAid = '';
   private selfName = '';
 
-  private wsStatus: 'disconnected' | 'connecting' | 'ready' | 'error' = 'disconnected';
   private themes: SquareThemeInfo[] = [];
   private activeTheme: SquareThemeInfo | null = null;
   private activeEnter: SquareEnterInfo | null = null;
@@ -113,7 +67,6 @@ export class SquareController {
   private players = new Map<string, SquarePlayer>();
   private roomCap = 20;
   private highFiveTargets = new Set<string>();
-  private highFiveCount = 0;
 
   // Private 1:1 Whisper state
   private whisperPartnerAid = '';
@@ -125,7 +78,7 @@ export class SquareController {
   private chatLog: ChatLogItem[] = [];
 
   private rosterModalOpen = false;
-  private actorPopup: SquareActorEntity | null = null;
+  private actorPopup: IsoActor | null = null;
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -136,7 +89,7 @@ export class SquareController {
   mount(container: HTMLElement, selfAid: string, selfName: string): void {
     this.container = container;
     this.selfAid = selfAid;
-    this.selfName = selfName || `Avatar #${selfAid}`;
+    this.selfName = selfName || 'Avatar';
 
     this.container.innerHTML = `
       <div class="sb-sq-root">
@@ -151,7 +104,7 @@ export class SquareController {
         this.actorPopup = actor;
         this.renderOverlay();
       },
-      onWalkGoal: (curPx, curPy, targetPx, targetPy, dir) => {
+      onWalk: (curPx, curPy, targetPx, targetPy, dir) => {
         this.client?.sendMove(curPx, curPy, targetPx, targetPy, dir);
       },
     });
@@ -161,7 +114,6 @@ export class SquareController {
     if (!this.client) {
       this.client = new SquareClient({
         onStatus: (status, detail) => {
-          this.wsStatus = status;
           if (status === 'error' && detail) {
             this.showNotice('err', detail);
           }
@@ -183,11 +135,11 @@ export class SquareController {
         onRelayRoster: (players) => this.handleRelayRoster(players),
         onPlayerAdd: (player) => this.handlePlayerAdd(player),
         onPlayerRemove: (aid) => this.handlePlayerRemove(aid),
-        onPlayerMove: (aid, cx, cy, tx, ty, dir) => {
-          this.renderer?.moveRemotePlayer(aid, cx, cy, tx, ty, dir);
+        onPlayerMove: (aid, _cx, _cy, tx, ty) => {
+          this.renderer?.moveRemotePlayer(aid, tx, ty);
         },
         onPlayerAction: (aid, actionType) => {
-          this.renderer?.showEmote(aid, actionType);
+          this.renderer?.playAction(aid, actionType);
         },
         onChat: (chat) => this.handleChat(chat),
         onWhisper: (ev) => this.handleWhisper(ev),
@@ -229,7 +181,6 @@ export class SquareController {
     this.unmount();
     this.client?.disconnect();
     this.client = null;
-    this.wsStatus = 'disconnected';
     this.themes = [];
     this.activeTheme = null;
     this.activeEnter = null;
@@ -297,10 +248,10 @@ export class SquareController {
     if (info.result !== SQUARE_ENTER_OK) {
       const reason =
         info.result === SQUARE_ENTER_FULL
-          ? 'That Square room is full (20/20). Try another room!'
+          ? 'Now all rooms are full, please wait and try again.'
           : info.result === SQUARE_ENTER_UNAVAILABLE
-            ? 'Invalid or unavailable Square room code (use 1–9999).'
-            : `Could not enter Square (code ${info.result}).`;
+            ? 'Invalid information entered. Please try again.'
+            : 'An error has occurred. Please try again.';
       this.showNotice('err', reason);
       return;
     }
@@ -337,8 +288,8 @@ export class SquareController {
     this.renderer?.removePlayer(aid);
     this.renderer?.setHighFiveTargets(this.highFiveTargets);
     if (this.whisperPartnerAid === aid || this.whisperPendingOutAid === aid) {
+      this.showNotice('ok', `${this.whisperPartnerName || 'Avatar'} left the Square.`);
       this.resetWhisperLocal();
-      this.showNotice('ok', 'Whisper partner left the Square.');
     }
     if (this.actorPopup?.aid === aid) {
       this.actorPopup = null;
@@ -363,8 +314,8 @@ export class SquareController {
     const senderName =
       chat.aid === this.selfAid
         ? this.selfName
-        : this.players.get(chat.aid)?.name ?? `Avatar #${chat.aid}`;
-    this.renderer?.showChatBubble(chat.aid, chat.msg, false);
+        : this.players.get(chat.aid)?.name ?? 'Avatar';
+    this.renderer?.say(chat.aid, chat.msg, false);
     if (chat.aid !== this.selfAid) {
       soundEngine.playSfx('square_chat');
     }
@@ -373,14 +324,9 @@ export class SquareController {
 
   private handleWhisper(ev: SquareWhisperEvent): void {
     if (ev.result !== 0) {
+      const peer = this.players.get(this.whisperPartnerAid || this.whisperPendingOutAid)?.name ?? 'Avatar';
       const msg =
-        ev.result === WHISPER_ERR_BUSY
-          ? 'That player is already in another Whisper.'
-          : ev.result === WHISPER_ERR_NOT_FOUND
-            ? 'Player is no longer in this Square.'
-            : ev.result === WHISPER_ERR_NOT_PAIRED
-              ? 'Whisper session is not active yet.'
-              : `Whisper error (${ev.result}).`;
+        ev.result === WHISPER_ERR_NOT_FOUND ? `${peer} left the Square.` : `Whisper with ${peer} failed.`;
       this.whisperPendingOutAid = '';
       this.showNotice('err', msg);
       return;
@@ -388,17 +334,16 @@ export class SquareController {
 
     // Observer self-step update (sendAid === targetAid)
     if (ev.sendAid === ev.targetAid) {
-      this.renderer?.updateWhisperStep(ev.sendAid, ev.step);
       return;
     }
 
     const otherAid = ev.sendAid === this.selfAid ? ev.targetAid : ev.sendAid;
-    const otherName = this.players.get(otherAid)?.name ?? `Avatar #${otherAid}`;
+    const otherName = this.players.get(otherAid)?.name ?? 'Avatar';
 
     // Active private whisper message (step === 6 with non-empty msg)
     if (ev.step === WHISPER_STEP_CONNECT && ev.msg) {
       const senderName = ev.sendAid === this.selfAid ? this.selfName : otherName;
-      this.renderer?.showChatBubble(ev.sendAid, ev.msg, true);
+      this.renderer?.say(ev.sendAid, ev.msg, true);
       if (ev.sendAid !== this.selfAid) {
         soundEngine.playSfx('square_whisper');
       }
@@ -423,7 +368,7 @@ export class SquareController {
         this.chatMode = 'whisper';
         this.renderer?.setWhisperPartner(otherAid);
         soundEngine.playSfx('square_whisper');
-        this.showNotice('ok', `Connected to Whisper with ${otherName}!`);
+        this.showNotice('ok', "You're doing it! You're whispering!");
       }
       return;
     }
@@ -442,8 +387,8 @@ export class SquareController {
         this.showNotice(
           'ok',
           ev.step === WHISPER_STEP_DECLINE
-            ? `${otherName} declined the Whisper.`
-            : `Whisper with ${otherName} ended.`,
+            ? `Whisper with ${otherName} failed.`
+            : 'Whisper finished.',
         );
       }
     }
@@ -451,19 +396,17 @@ export class SquareController {
 
   private handleHighFiveAchieved(ev: SquareHighFiveEvent): void {
     if (!ev.ok) {
-      this.showNotice('err', 'High-Five already claimed or unavailable.');
+      this.showNotice('err', 'An error has occurred. Please try again.');
       return;
     }
-    this.highFiveCount = ev.count;
     const otherAid = ev.myAid === this.selfAid ? ev.targetAid : ev.myAid;
     this.highFiveTargets.delete(otherAid);
     this.renderer?.setHighFiveTargets(this.highFiveTargets);
-    this.renderer?.showEmote(ev.myAid, '🙌 High-Five!');
-    this.renderer?.showEmote(ev.targetAid, '🙌 High-Five!');
+    this.renderer?.playAction(ev.myAid, 89);
+    this.renderer?.playAction(ev.targetAid, 89);
     soundEngine.playSfx('square_hifive');
     this.deps.onBalanceChanged();
-    const otherName = this.players.get(otherAid)?.name ?? `Avatar #${otherAid}`;
-    this.showNotice('ok', `High-Five with ${otherName}! (${ev.count}/5 today)`);
+    this.showNotice('ok', `Give high fives (${ev.count}/5)`);
   }
 
   /**
@@ -479,7 +422,7 @@ export class SquareController {
       const line = document.createElement('div');
       line.className = 'sb-sq-feed-line';
       if (entry.isWhisper) line.dataset.whisper = 'true';
-      line.innerHTML = `<strong>${entry.isWhisper ? '🔒 ' : ''}${escapeHtml(entry.name)}:</strong> ${escapeHtml(entry.text)}`;
+      line.innerHTML = `<strong>${esc(entry.name)}:</strong> ${esc(entry.text)}`;
       feed.appendChild(line);
       while (feed.children.length > 4) {
         feed.removeChild(feed.firstChild!);
@@ -488,18 +431,18 @@ export class SquareController {
   }
 
   private syncPlayerCountOnly(): void {
-    const pill = this.container?.querySelector<HTMLElement>('#sq-player-count');
+    const pill = this.container?.querySelector<HTMLElement>('#sq-player-count span');
     if (pill) {
-      pill.textContent = `👥 ${this.players.size}/${this.roomCap}`;
+      pill.textContent = `${this.players.size}/${this.roomCap}`;
     }
   }
 
-  private startWhisperRequest(aid: string, name: string): void {
+  private startWhisperRequest(aid: string): void {
     this.whisperPendingOutAid = aid;
     this.actorPopup = null;
     this.client?.sendWhisperStep(this.selfAid, 1); // self step = Request
     this.client?.sendWhisperStep(aid, WHISPER_STEP_RECEIVE); // peer receives request
-    this.showNotice('ok', `Sent Whisper invite to ${name}…`);
+    this.showNotice('ok', 'Request a whisper and whisp away.');
   }
 
   private acceptIncomingWhisper(): void {
@@ -513,7 +456,7 @@ export class SquareController {
     this.client?.sendWhisperStep(this.selfAid, WHISPER_STEP_CONNECT);
     this.client?.sendWhisperStep(aid, WHISPER_STEP_CONNECT);
     soundEngine.playSfx('square_whisper');
-    this.showNotice('ok', `Whispering privately with ${name}!`);
+    this.showNotice('ok', "You're doing it! You're whispering!");
   }
 
   private declineIncomingWhisper(): void {
@@ -555,61 +498,52 @@ export class SquareController {
 
   private renderOverlay(): void {
     const overlay = this.container?.querySelector<HTMLElement>('#sb-sq-overlay');
-    if (!overlay) return;
+    if (overlay) keepFocus(overlay, () => this.drawOverlay(overlay));
+  }
+
+  private drawOverlay(overlay: HTMLElement): void {
 
     const noticeHtml = this.notice
-      ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}">${escapeHtml(this.notice.text)}</div>`
+      ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}">${esc(this.notice.text)}</div>`
       : '';
 
     if (!this.inSquare || this.pickerOpen) {
       const cdn = this.deps.cdnHost();
       const cardsHtml =
         this.themes.length === 0
-          ? `<div class="sb-sq-loading">${this.wsStatus === 'connecting' ? 'Connecting to Square directory…' : 'Loading Squares…'}</div>`
+          ? `<div class="sb-sq-loading">Connecting to the server...<br />Please wait.</div>`
           : this.themes
               .map((t) => {
-                const iconUrl = t.iconPath ? resolveAssetUrl(`/${t.iconPath.replace(/^\/+/, '')}`, cdn) : '';
+                const thumb = t.iconPath ? art(squareIconUrl(t.iconPath, cdn)) : '';
                 return `
-                  <div class="sb-sq-card" data-theme="${t.themeId}">
-                    <div class="sb-sq-card-thumb">
-                      ${
-                        iconUrl
-                          ? `<img src="${escapeHtml(iconUrl)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />`
-                          : ''
-                      }
-                      <span class="sb-sq-card-emoji" style="${iconUrl ? 'display:none' : 'display:flex'}">${themeEmoji(t.themeId)}</span>
-                    </div>
-                    <div class="sb-sq-card-info">
-                      <strong>${escapeHtml(t.listName)}</strong>
-                      <span class="sb-sq-card-pop">👥 ${t.userCount} online</span>
-                    </div>
-                    <button class="lp-btn lp-btn-green lp-btn-sm sb-sq-go-btn" data-theme="${t.themeId}" type="button">GO</button>
-                  </div>
+                  <button class="lp-cell sb-sq-go-btn" data-theme="${t.themeId}" type="button">
+                    <span class="lp-cell-thumb">${art('/ui_assets/UIImage_hd/world_deco_theme_img_default.png')}${thumb}</span>
+                    <span class="lp-cell-main">
+                      <strong>${esc(t.listName)}</strong>
+                      <small>${art('/ui_assets/UIImage_hd/world_deco_avatar.png')}${t.userCount.toLocaleString()}</small>
+                    </span>
+                    <span class="lp-go">GO</span>
+                  </button>
                 `;
               })
               .join('');
 
       overlay.innerHTML = `
         <div class="sb-sq-picker-wrap">
-          <section class="sb-sq-picker">
-            <div class="lp-popup-head sb-sq-picker-head">
-              <div>
-                <h2>Squares</h2>
-                <div class="lp-popup-sub">Meet up to 20 players live — chat, whisper &amp; high-five</div>
-              </div>
-              <div class="sb-sq-picker-head-actions">
-                <button id="sq-refresh-list" class="lp-btn lp-btn-white lp-btn-sm" type="button">↻</button>
-                ${
-                  this.inSquare
-                    ? `<button id="sq-close-picker" class="lp-btn lp-btn-white lp-btn-sm" type="button">Back</button>`
-                    : ''
-                }
-              </div>
-            </div>
+          <section class="lp-sheet" aria-label="Square">
+            <header class="lp-sheet-head">
+              ${
+                this.inSquare
+                  ? `<button id="sq-close-picker" class="lp-head-btn" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>`
+                  : ''
+              }
+              <h2>Square</h2>
+              <button id="sq-refresh-list" class="lp-head-btn lp-head-right" type="button" aria-label="Refresh">${icon('myroom_ic_random')}</button>
+            </header>
             ${noticeHtml}
-            <div class="sb-sq-code-row">
-              <label for="sq-code-input">Code Room (optional 1–9999)</label>
-              <input id="sq-code-input" class="sb-input sb-sq-code-input" type="text" inputmode="numeric" maxlength="4" placeholder="Public" value="${escapeHtml(this.codeInput)}" />
+            <div class="lp-search">
+              <input id="sq-code-input" class="sb-input" type="text" inputmode="numeric" maxlength="4" placeholder="Enter Square Code" aria-label="Enter Square Code" value="${esc(this.codeInput)}" />
+              <small>Meet avatars who have entered the same Square code.</small>
             </div>
             <div class="sb-sq-grid">
               ${cardsHtml}
@@ -646,18 +580,18 @@ export class SquareController {
       return;
     }
 
-    const sqName = this.activeTheme?.listName ?? `Square #${this.activeEnter?.themeId ?? ''}`;
+    const sqName = this.activeTheme?.listName ?? 'Square';
     const roomBadge =
       this.activeEnter && this.activeEnter.squareCode > 0
-        ? `Code #${this.activeEnter.squareCode}`
-        : 'Public Plaza';
+        ? `Code ${this.activeEnter.squareCode}`
+        : '';
 
     const incomingHtml = this.incomingWhisper
       ? `
         <div class="sb-sq-whisper-banner">
-          <span>💬 <strong>${escapeHtml(this.incomingWhisper.name)}</strong> wants to Whisper</span>
+          <span><strong>${esc(this.incomingWhisper.name)}</strong> asked you to Whisper.</span>
           <div class="sb-sq-whisper-banner-btns">
-            <button id="sq-wh-accept" class="lp-btn lp-btn-green lp-btn-sm" type="button">Accept</button>
+            <button id="sq-wh-accept" class="lp-btn lp-btn-green lp-btn-sm" type="button">ACCEPT</button>
             <button id="sq-wh-decline" class="lp-btn lp-btn-white lp-btn-sm" type="button">Decline</button>
           </div>
         </div>
@@ -667,19 +601,19 @@ export class SquareController {
     const activeWhisperHtml = this.whisperPartnerAid
       ? `
         <div class="sb-sq-whisper-active">
-          <span>🔒 Whispering with <strong>${escapeHtml(this.whisperPartnerName)}</strong></span>
+          <span>WHISPER <strong>${esc(this.whisperPartnerName)}</strong></span>
           <div class="sb-sq-whisper-banner-btns">
             <button id="sq-wh-mode" class="lp-btn ${this.chatMode === 'whisper' ? 'lp-btn-coral' : 'lp-btn-white'} lp-btn-sm" type="button">
-              ${this.chatMode === 'whisper' ? 'Mode: Private' : 'Mode: Public'}
+              ${this.chatMode === 'whisper' ? 'WHISPER' : 'All'}
             </button>
-            <button id="sq-wh-end" class="lp-btn lp-btn-white lp-btn-sm" type="button">End</button>
+            <button id="sq-wh-end" class="lp-btn lp-btn-white lp-btn-sm" type="button">Leave</button>
           </div>
         </div>
       `
       : this.whisperPendingOutAid
         ? `
           <div class="sb-sq-whisper-active">
-            <span>Waiting for Whisper reply…</span>
+            <span>Waiting</span>
             <button id="sq-wh-end" class="lp-btn lp-btn-white lp-btn-sm" type="button">Cancel</button>
           </div>
         `
@@ -689,7 +623,7 @@ export class SquareController {
       .slice(-4)
       .map(
         (m) =>
-          `<div class="sb-sq-feed-line" ${m.isWhisper ? 'data-whisper="true"' : ''}><strong>${m.isWhisper ? '🔒 ' : ''}${escapeHtml(m.name)}:</strong> ${escapeHtml(m.text)}</div>`,
+          `<div class="sb-sq-feed-line" ${m.isWhisper ? 'data-whisper="true"' : ''}><strong>${esc(m.name)}:</strong> ${esc(m.text)}</div>`,
       )
       .join('');
 
@@ -697,25 +631,23 @@ export class SquareController {
     if (this.actorPopup) {
       const a = this.actorPopup;
       const canHF = this.highFiveTargets.has(a.aid);
-      const isWhPartner = this.whisperPartnerAid === a.aid;
+      const pet = this.renderer?.petOf(a.aid);
       modalHtml = `
         <div class="sb-modal-backdrop" id="sq-modal-bg">
           <div class="sb-garden-modal">
             <div class="sb-modal-head-row">
-              <h3>${escapeHtml(a.name)}</h3>
-              <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button">✕</button>
+              <h3>${esc(a.name)}</h3>
+              <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
             </div>
-            <p class="sb-garden-modal-sub">
-              Avatar #${escapeHtml(a.aid)}${a.pet ? ` · 🐾 ${escapeHtml(a.pet.name || a.pet.code)}` : ''}
-            </p>
+            ${pet ? `<p class="sb-garden-modal-sub">${esc(pet.name)}</p>` : ''}
             <div class="sb-profile-actions">
               <button id="sq-act-hifive" class="lp-btn ${canHF ? 'lp-btn-coral' : 'lp-btn-white'} lp-btn-sm" type="button" ${canHF ? '' : 'disabled'}>
-                ✋ ${canHF ? 'High-Five!' : 'High-Fived'}
+                High Five
               </button>
               <button id="sq-act-whisper" class="lp-btn lp-btn-blue lp-btn-sm" type="button">
-                💬 ${isWhPartner ? 'Whispering' : 'Whisper'}
+                WHISPER
               </button>
-              <button id="sq-act-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">♥ Heart</button>
+              <button id="sq-act-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Give Hearts</button>
               <button id="sq-act-garden" class="lp-btn lp-btn-green lp-btn-sm" type="button">Garden</button>
               <button id="sq-act-room" class="lp-btn lp-btn-white lp-btn-sm" type="button">Room</button>
             </div>
@@ -730,13 +662,13 @@ export class SquareController {
           return `
             <div class="sb-visit-row">
               <div>
-                <strong>${escapeHtml(p.name)}</strong>
-                <small>${isMe ? '(You)' : `#${escapeHtml(p.aid)}`}${canHF ? ' · ✋' : ''}</small>
+                <strong>${esc(p.name)}</strong>
+                ${canHF ? `<small>High Five</small>` : ''}
               </div>
               ${
                 isMe
                   ? ''
-                  : `<button class="lp-btn lp-btn-blue lp-btn-sm sb-sq-pick-actor" data-aid="${escapeHtml(p.aid)}" type="button">Interact</button>`
+                  : `<button class="lp-btn lp-btn-blue lp-btn-sm sb-sq-pick-actor" data-aid="${esc(p.aid)}" type="button">MORE</button>`
               }
             </div>
           `;
@@ -746,8 +678,8 @@ export class SquareController {
         <div class="sb-modal-backdrop" id="sq-modal-bg">
           <div class="sb-garden-modal">
             <div class="sb-modal-head-row">
-              <h3>Players in ${escapeHtml(sqName)} (${this.players.size}/${this.roomCap})</h3>
-              <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button">✕</button>
+              <h3>${esc(sqName)} (${this.players.size}/${this.roomCap})</h3>
+              <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
             </div>
             <div class="sb-visit-list">${rows}</div>
           </div>
@@ -757,15 +689,14 @@ export class SquareController {
 
     overlay.innerHTML = `
       <div class="sb-garden-bar-top">
-        <div class="sb-garden-pill">
-          <strong>${themeEmoji(this.activeEnter?.themeId ?? 1)} ${escapeHtml(sqName)}</strong>
-          <span>${escapeHtml(roomBadge)}${this.highFiveCount > 0 ? ` · ✋ ${this.highFiveCount}/5` : ''}</span>
+        <div class="lp-title">
+          <strong>${esc(sqName)}</strong>
+          ${roomBadge ? `<span>${esc(roomBadge)}</span>` : ''}
         </div>
         <div class="sb-garden-top-actions">
-          <button id="sq-player-count" class="lp-btn lp-btn-white lp-btn-sm" type="button">👥 ${this.players.size}/${this.roomCap}</button>
-          <button id="sq-btn-switch" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Squares</button>
-          <button id="sq-btn-center" class="lp-btn lp-btn-white lp-btn-sm" type="button">Center</button>
-          <button id="sq-btn-leave" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Leave</button>
+          <button id="sq-player-count" class="lp-top" type="button" aria-label="Members">${icon('home_380_icon_friends')}<span>${this.players.size}/${this.roomCap}</span></button>
+          <button id="sq-btn-switch" class="lp-top" type="button">${icon('home_380_playsub_btn_square')}Square</button>
+          <button id="sq-btn-leave" class="lp-top" type="button">${icon('room_party_end_icon')}Leave</button>
         </div>
       </div>
       <div class="sb-sq-mid">
@@ -776,22 +707,18 @@ export class SquareController {
         <div id="sq-chat-feed" class="sb-sq-feed">${recentFeedHtml}</div>
         ${activeWhisperHtml}
         <div class="sb-party-bar">
-          <div class="sb-party-emotes">
-            <button class="lp-btn lp-btn-white lp-btn-sm sq-emote-btn" data-act="13" type="button">👋 Wave</button>
-            <button class="lp-btn lp-btn-white lp-btn-sm sq-emote-btn" data-act="54" type="button">😊 Happy</button>
-            <button class="lp-btn lp-btn-white lp-btn-sm sq-emote-btn" data-act="105" type="button">✨ Sparkle</button>
-          </div>
+          <div class="sb-party-emotes">${emoteButtons()}</div>
           <form id="sq-chat-form" class="sb-party-composer">
             <input
               id="sq-chat-input"
               class="sb-input"
               type="text"
               maxlength="180"
-              placeholder="${this.chatMode === 'whisper' && this.whisperPartnerName ? `Private whisper to ${escapeHtml(this.whisperPartnerName)}…` : `Say hi in ${escapeHtml(sqName)}…`}"
-              value="${escapeHtml(this.chatDraft)}"
+              placeholder="${this.chatMode === 'whisper' && this.whisperPartnerName ? `Whisper to ${esc(this.whisperPartnerName)}` : 'Write a message'}"
+              value="${esc(this.chatDraft)}"
             />
             <button class="lp-btn ${this.chatMode === 'whisper' ? 'lp-btn-coral' : 'lp-btn-green'} lp-btn-sm" type="submit">
-              ${this.chatMode === 'whisper' ? 'Whisper' : 'Send'}
+              Send
             </button>
           </form>
         </div>
@@ -810,9 +737,6 @@ export class SquareController {
       this.client?.requestThemeList();
       this.renderOverlay();
     });
-    overlay.querySelector('#sq-btn-center')?.addEventListener('click', () => {
-      this.renderer?.centerOnLocal();
-    });
     overlay.querySelector('#sq-btn-leave')?.addEventListener('click', () => {
       this.leaveCurrentSquare();
     });
@@ -825,11 +749,11 @@ export class SquareController {
     });
     overlay.querySelector('#sq-wh-end')?.addEventListener('click', () => this.endWhisper());
 
-    overlay.querySelectorAll<HTMLButtonElement>('.sq-emote-btn').forEach((btn) => {
+    overlay.querySelectorAll<HTMLButtonElement>('[data-emote]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const act = Number(btn.dataset.act || 13);
+        const act = Number(btn.dataset.emote);
         this.client?.sendAction(act);
-        this.renderer?.showEmote(this.selfAid, act);
+        this.renderer?.playAction(this.selfAid, act);
       });
     });
 
@@ -869,7 +793,7 @@ export class SquareController {
           this.actorPopup = null;
           this.renderOverlay();
         } else {
-          this.startWhisperRequest(target.aid, target.name);
+          this.startWhisperRequest(target.aid);
         }
       });
       overlay.querySelector('#sq-act-heart')?.addEventListener('click', () => {
@@ -877,12 +801,12 @@ export class SquareController {
           .then(() => {
             soundEngine.playSfx('heart');
             this.actorPopup = null;
-            this.showNotice('ok', `Sent a ♥ Heart to ${target.name}!`);
+            this.showNotice('ok', `You gave ${target.name} a Heart.`);
             this.deps.onBalanceChanged();
           })
           .catch((err) => {
             this.actorPopup = null;
-            this.showNotice('err', err instanceof Error ? err.message : 'Already sent a Heart today.');
+            this.showNotice('err', errorText(err, 'Already gave a heart to this avatar.'));
           });
       });
       overlay.querySelector('#sq-act-garden')?.addEventListener('click', () => {

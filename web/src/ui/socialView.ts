@@ -33,6 +33,8 @@ import {
   type FriendSearchItem,
 } from '../net/socialApi';
 
+import { errorText, esc, icon, keepFocus } from './dom';
+
 type SocialSubTab = 'talks' | 'friends' | 'find';
 
 export interface SocialControllerDeps {
@@ -40,6 +42,7 @@ export interface SocialControllerDeps {
   onBadgesChanged: () => void;
   onBalanceChanged: () => void;
   onVisitGarden?: (aid: string, name: string) => void;
+  onDiary?: (aid: string, name: string) => void;
 }
 
 interface ActiveThread {
@@ -52,14 +55,6 @@ interface ActiveThread {
   lastMsgSn: number;
   messages: DirectMessage[];
   loading: boolean;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function initialsOf(name: string): string {
@@ -197,7 +192,7 @@ export class SocialController {
     } catch (err) {
       this.notice = {
         kind: 'err',
-        text: err instanceof Error ? err.message : 'Unable to sync friends and talks.',
+        text: errorText(err),
       };
     } finally {
       this.loadingList = false;
@@ -209,7 +204,7 @@ export class SocialController {
   private peerInfo(aid: string): { name: string; photo: string | null; online: boolean } {
     const u = this.roomUsers.get(aid);
     const b = this.buddies.find((x) => String(x.avatarNo) === aid);
-    const name = u?.name || b?.avatarName || `Avatar #${aid}`;
+    const name = u?.name || b?.avatarName || 'Avatar';
     const photo = resolveProfilePhotoUrl(
       u?.obsProfileImagePath ?? b?.obsProfileImagePath,
       u?.profileImageUrl ?? b?.profileImageUrl,
@@ -266,7 +261,7 @@ export class SocialController {
 
   private async openChatWithFriend(friendAid: string): Promise<void> {
     if (!this.deps.sessionWs.isConnected()) {
-      this.setNotice('err', 'Live chat session is still connecting. Please try again in a moment.');
+      this.setNotice('err', 'Connecting to the server... Please wait.');
       return;
     }
     this.notice = null;
@@ -280,13 +275,13 @@ export class SocialController {
       this.subTab = 'talks';
       await this.openThreadByRoom(roomId, friendAid);
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to start 1:1 chat.');
+      this.setNotice('err', errorText(err));
     }
   }
 
   private async openThreadByRoom(roomId: string, peerAid: string): Promise<void> {
     if (!this.deps.sessionWs.isConnected()) {
-      this.setNotice('err', 'Live chat session is disconnected.');
+      this.setNotice('err', 'Unstable network connection. Please wait a while.');
       return;
     }
     const info = this.peerInfo(peerAid);
@@ -335,7 +330,7 @@ export class SocialController {
       if (this.thread && this.thread.roomId === roomId) {
         this.thread.loading = false;
       }
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to load conversation.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -370,7 +365,7 @@ export class SocialController {
       // Update talk list summary in background
       void this.refreshAll();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Failed to send message.');
+      this.setNotice('err', errorText(err));
     } finally {
       this.sending = false;
       this.render();
@@ -385,10 +380,10 @@ export class SocialController {
     try {
       await dmDeleteRoom(this.deps.sessionWs, active.roomId);
       this.thread = null;
-      this.setNotice('ok', 'Conversation hidden from your Talk list.');
+      this.notice = null;
       await this.refreshAll();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Could not hide conversation.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -403,14 +398,18 @@ export class SocialController {
       this.searchResults = res.items.filter((x) => String(x.avatarId) !== this.selfAid);
       this.searchPerformed = true;
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Search failed.');
+      this.setNotice('err', errorText(err));
     } finally {
       this.searchBusy = false;
       this.render();
     }
   }
 
-  private async openProfile(aid: string): Promise<void> {
+  showTab(tab: 'talks' | 'friends'): void {
+    this.subTab = tab;
+  }
+
+  async openProfile(aid: string): Promise<void> {
     this.profileLoading = true;
     this.profileModal = null;
     this.notice = null;
@@ -418,7 +417,7 @@ export class SocialController {
     try {
       this.profileModal = await fetchProfile(aid);
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Could not load profile.');
+      this.setNotice('err', errorText(err));
     } finally {
       this.profileLoading = false;
       this.render();
@@ -434,9 +433,9 @@ export class SocialController {
       soundEngine.playSfx('heart');
       this.profileModal = await fetchProfile(aid);
       this.deps.onBalanceChanged();
-      this.setNotice('ok', `Sent a Heart to ${this.profileModal.name}!`);
+      this.setNotice('ok', `You gave ${this.profileModal.name} a Heart.`);
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to send Heart.');
+      this.setNotice('err', errorText(err));
     } finally {
       this.profileBusy = false;
       this.render();
@@ -446,7 +445,7 @@ export class SocialController {
   private async handleApplyFriend(aid: string): Promise<void> {
     try {
       await applyFriend(aid);
-      this.setNotice('ok', 'Friend request sent!');
+      this.setNotice('ok', 'Friend Request sent');
       if (this.profileModal?.avatarId === aid) {
         this.profileModal = await fetchProfile(aid).catch(() => this.profileModal);
       }
@@ -455,30 +454,30 @@ export class SocialController {
         await this.handleSearch();
       }
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to send friend request.');
+      this.setNotice('err', errorText(err));
     }
   }
 
   private async handleAcceptFriend(aid: string): Promise<void> {
     try {
       await acceptFriend(aid);
-      this.setNotice('ok', 'Friend request accepted!');
+      this.setNotice('ok', 'Approved the friend request.');
       if (this.profileModal?.avatarId === aid) {
         this.profileModal = await fetchProfile(aid).catch(() => this.profileModal);
       }
       await this.refreshAll();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to accept request.');
+      this.setNotice('err', errorText(err));
     }
   }
 
   private async handleDeferFriend(aid: string): Promise<void> {
     try {
       await deferFriend(aid);
-      this.setNotice('ok', 'Friend request declined.');
+      this.setNotice('ok', 'Friend request saved.');
       await this.refreshAll();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to decline request.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -489,10 +488,10 @@ export class SocialController {
         this.thread = null;
       }
       this.profileModal = null;
-      this.setNotice('ok', 'Friend removed.');
+      this.notice = null;
       await this.refreshAll();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to remove friend.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -502,7 +501,7 @@ export class SocialController {
       await toggleFriendBookmark(aid, isMarked);
       await this.refreshAll();
     } catch (err) {
-      this.setNotice('err', err instanceof Error ? err.message : 'Unable to update favorite.');
+      this.setNotice('err', errorText(err));
     }
   }
 
@@ -520,10 +519,10 @@ export class SocialController {
       <span class="sb-ava-circle">
         ${
           photo
-            ? `<img src="${escapeHtml(photo)}" alt="" onerror="this.remove()" />`
-            : `<span class="sb-ava-initials">${escapeHtml(initialsOf(name))}</span>`
+            ? `<img src="${esc(photo)}" alt="" onerror="this.remove()" />`
+            : `<span class="sb-ava-initials">${esc(initialsOf(name))}</span>`
         }
-        ${online ? '<span class="sb-ava-online" title="Online"></span>' : ''}
+        ${online ? '<span class="sb-ava-online"></span>' : ''}
       </span>
     `;
   }
@@ -546,9 +545,8 @@ export class SocialController {
       if (this.rooms.length === 0) {
         bodyHtml = `
           <div class="sb-social-empty">
-            <img src="/ui_assets/UIImage_hd/home_380_icon_chat.png" alt="" onerror="this.style.display='none'" />
-            <strong>No Talks yet</strong>
-            <p>Add a friend in Find or tap a friend to start a 1:1 chat.</p>
+            ${icon('home_380_icon_chat')}
+            <strong>No messages.</strong>
           </div>
         `;
       } else {
@@ -559,15 +557,15 @@ export class SocialController {
             const info = this.peerInfo(String(peerAid));
             const active = this.thread?.roomId === r.roomId;
             return `
-              <button class="sb-talk-row" type="button" data-room="${escapeHtml(r.roomId)}" data-peer="${escapeHtml(String(peerAid))}" data-active="${active}">
+              <button class="sb-talk-row" type="button" data-room="${esc(r.roomId)}" data-peer="${esc(String(peerAid))}" data-active="${active}">
                 ${this.renderAvatarCircle(info.name, info.photo, info.online)}
                 <span class="sb-talk-meta">
                   <span class="sb-talk-top">
-                    <strong>${escapeHtml(info.name)}</strong>
-                    <span class="sb-talk-time">${escapeHtml(formatChatTime(r.lastMsgTimeSec))}</span>
+                    <strong>${esc(info.name)}</strong>
+                    <span class="sb-talk-time">${esc(formatChatTime(r.lastMsgTimeSec))}</span>
                   </span>
                   <span class="sb-talk-preview">
-                    <span>${escapeHtml(r.lastMsg || 'Start chatting!')}</span>
+                    <span>${esc(r.lastMsg || 'Start chatting!')}</span>
                     ${r.unreadCnt > 0 ? `<span class="sb-badge-pill">${r.unreadCnt > 99 ? '99+' : r.unreadCnt}</span>` : ''}
                   </span>
                 </span>
@@ -580,7 +578,7 @@ export class SocialController {
       const reqSection =
         incomingReqs.length > 0
           ? `
-            <div class="sb-list-heading">Friend Requests (${incomingReqs.length})</div>
+            <div class="sb-list-heading">Requests ${incomingReqs.length}</div>
             <div class="sb-social-list">
               ${incomingReqs
                 .map((b) => {
@@ -588,16 +586,16 @@ export class SocialController {
                   const photo = resolveProfilePhotoUrl(b.obsProfileImagePath, b.profileImageUrl);
                   return `
                     <div class="sb-friend-row">
-                      <button class="sb-friend-main" type="button" data-profile="${escapeHtml(aid)}">
+                      <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                         ${this.renderAvatarCircle(b.avatarName, photo)}
                         <span class="sb-friend-info">
-                          <strong>${escapeHtml(b.avatarName)}</strong>
-                          <span>Wants to be friends</span>
+                          <strong>${esc(b.avatarName)}</strong>
+                          
                         </span>
                       </button>
                       <div class="sb-friend-actions">
-                        <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-accept="${escapeHtml(aid)}">Accept</button>
-                        <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-defer="${escapeHtml(aid)}">Later</button>
+                        <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-accept="${esc(aid)}">ACCEPT</button>
+                        <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-defer="${esc(aid)}">Decline</button>
                       </div>
                     </div>
                   `;
@@ -610,7 +608,7 @@ export class SocialController {
       const sentSection =
         sentReqs.length > 0
           ? `
-            <div class="sb-list-heading">Sent Requests (${sentReqs.length})</div>
+            <div class="sb-list-heading">Friend Request sent ${sentReqs.length}</div>
             <div class="sb-social-list">
               ${sentReqs
                 .map((b) => {
@@ -618,11 +616,11 @@ export class SocialController {
                   const photo = resolveProfilePhotoUrl(b.obsProfileImagePath, b.profileImageUrl);
                   return `
                     <div class="sb-friend-row">
-                      <button class="sb-friend-main" type="button" data-profile="${escapeHtml(aid)}">
+                      <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                         ${this.renderAvatarCircle(b.avatarName, photo)}
                         <span class="sb-friend-info">
-                          <strong>${escapeHtml(b.avatarName)}</strong>
-                          <span>Pending reply…</span>
+                          <strong>${esc(b.avatarName)}</strong>
+                          <span>Waiting</span>
                         </span>
                       </button>
                     </div>
@@ -637,13 +635,13 @@ export class SocialController {
         accepted.length === 0
           ? `
             <div class="sb-social-empty">
-              <img src="/ui_assets/UIImage_hd/home_380_icon_friends.png" alt="" onerror="this.style.display='none'" />
-              <strong>No Friends yet</strong>
-              <p>Switch to the Find tab to search by Nickname or Avatar Code.</p>
+              ${icon('home_380_icon_friends')}
+              <strong>No friends yet :(</strong>
+              <p>Go to 'Add Friends' to find new friends!</p>
             </div>
           `
           : `
-            <div class="sb-list-heading">My Friends (${accepted.length})</div>
+            <div class="sb-list-heading">No. of Friends ${accepted.length}</div>
             <div class="sb-social-list">
               ${accepted
                 .map((b) => {
@@ -652,15 +650,14 @@ export class SocialController {
                   const starred = this.bookmarks.has(aid);
                   return `
                     <div class="sb-friend-row">
-                      <button class="sb-friend-main" type="button" data-profile="${escapeHtml(aid)}">
+                      <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                         ${this.renderAvatarCircle(b.avatarName, info.photo, info.online)}
                         <span class="sb-friend-info">
-                          <strong>${starred ? '★ ' : ''}${escapeHtml(b.avatarName)}</strong>
-                          <span>Avatar #${escapeHtml(aid)}${info.online ? ' · Online' : ''}</span>
+                          <strong>${esc(b.avatarName)}</strong>${starred ? '<em class="lp-new">Favorite</em>' : ''}
                         </span>
                       </button>
                       <div class="sb-friend-actions">
-                        <button class="lp-btn lp-btn-blue lp-btn-xs" type="button" data-chat="${escapeHtml(aid)}">Chat</button>
+                        <button class="lp-btn lp-btn-blue lp-btn-xs" type="button" data-chat="${esc(aid)}">Chat</button>
                       </div>
                     </div>
                   `;
@@ -674,31 +671,29 @@ export class SocialController {
       bodyHtml = `
         <form id="social-search-form" class="sb-search-bar">
           <select id="social-search-type" class="sb-select" aria-label="Search type">
-            <option value="NICK" ${this.searchType === 'NICK' ? 'selected' : ''}>Name</option>
-            <option value="CODE" ${this.searchType === 'CODE' ? 'selected' : ''}>Code</option>
+            <option value="NICK" ${this.searchType === 'NICK' ? 'selected' : ''}>Avatar Name</option>
+            <option value="CODE" ${this.searchType === 'CODE' ? 'selected' : ''}>Avatar Code</option>
           </select>
           <input
             id="social-search-input"
             class="sb-input"
             type="text"
             maxlength="32"
-            value="${escapeHtml(this.searchQuery)}"
-            placeholder="Search nickname or code…"
+            value="${esc(this.searchQuery)}"
+            placeholder="${this.searchType === 'CODE' ? 'Enter Avatar Code' : 'Enter Avatar Name'}"
           />
           <button class="lp-btn lp-btn-green lp-btn-xs" type="submit" ${this.searchBusy ? 'disabled' : ''}>
-            ${this.searchBusy ? '…' : 'Find'}
+            SEARCH
           </button>
         </form>
         ${
           !this.searchPerformed
             ? `<div class="sb-social-empty">
-                 <strong>Find Friends</strong>
-                 <p>Search any player by nickname or Avatar Code.</p>
+                 <strong>Search Friends</strong>
                </div>`
             : this.searchResults.length === 0
               ? `<div class="sb-social-empty">
-                   <strong>No avatars found</strong>
-                   <p>Try another nickname or Avatar Code.</p>
+                   <strong>No search results found.</strong>
                  </div>`
               : `<div class="sb-social-list">
                    ${this.searchResults
@@ -710,19 +705,19 @@ export class SocialController {
                        );
                        const actionBtn =
                          item.friendStatus === REL_FRIENDS
-                           ? `<button class="lp-btn lp-btn-blue lp-btn-xs" type="button" data-chat="${escapeHtml(aid)}">Chat</button>`
+                           ? `<button class="lp-btn lp-btn-blue lp-btn-xs" type="button" data-chat="${esc(aid)}">Chat</button>`
                            : item.friendStatus === REL_RECEIVED
-                             ? `<button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-accept="${escapeHtml(aid)}">Accept</button>`
+                             ? `<button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-accept="${esc(aid)}">ACCEPT</button>`
                              : item.friendStatus === REL_SENT
-                               ? `<span class="sb-status-chip">Sent</span>`
-                               : `<button class="lp-btn lp-btn-coral lp-btn-xs" type="button" data-apply="${escapeHtml(aid)}">+ Add</button>`;
+                               ? `<span class="sb-status-chip">Waiting</span>`
+                               : `<button class="lp-btn lp-btn-coral lp-btn-xs" type="button" data-apply="${esc(aid)}">ADD</button>`;
                        return `
                          <div class="sb-friend-row">
-                           <button class="sb-friend-main" type="button" data-profile="${escapeHtml(aid)}">
+                           <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                              ${this.renderAvatarCircle(item.caricNickName, photo, Boolean(item.online))}
                              <span class="sb-friend-info">
-                               <strong>${escapeHtml(item.caricNickName)}</strong>
-                               <span>${item.avatarCode ? escapeHtml(item.avatarCode) : `Avatar #${escapeHtml(aid)}`}</span>
+                               <strong>${esc(item.caricNickName)}</strong>
+                               <span>${esc(item.avatarCode ?? '')}</span>
                              </span>
                            </button>
                            <div class="sb-friend-actions">${actionBtn}</div>
@@ -738,27 +733,25 @@ export class SocialController {
     return `
       <aside class="sb-social-sidebar">
         <div class="sb-social-top">
-          <div class="sb-social-title-row">
-            <h2>1:1 Chat &amp; Friends</h2>
-            <button id="social-btn-refresh" class="lp-btn lp-btn-white lp-btn-xs" type="button" ${this.loadingList ? 'disabled' : ''}>
-              ${this.loadingList ? 'Syncing…' : 'Sync'}
-            </button>
-          </div>
+          <header class="lp-sheet-head">
+            <h2>${this.subTab === 'talks' ? 'CHAT' : this.subTab === 'friends' ? 'FRIENDS' : 'ADD FRIENDS'}</h2>
+            <button id="social-btn-refresh" class="lp-head-btn lp-head-right" type="button" aria-label="Refresh" ${this.loadingList ? 'disabled' : ''}>${icon('myroom_ic_random')}</button>
+          </header>
           <div class="sb-social-tabs">
             <button class="sb-subtab" type="button" data-social-tab="talks" data-active="${this.subTab === 'talks'}">
-              Talks ${totalUnread > 0 ? `<span class="sb-tab-dot">${totalUnread}</span>` : ''}
+              Chat ${totalUnread > 0 ? `<span class="sb-tab-dot">${totalUnread}</span>` : ''}
             </button>
             <button class="sb-subtab" type="button" data-social-tab="friends" data-active="${this.subTab === 'friends'}">
               Friends ${incomingReqs.length > 0 ? `<span class="sb-tab-dot">${incomingReqs.length}</span>` : ''}
             </button>
             <button class="sb-subtab" type="button" data-social-tab="find" data-active="${this.subTab === 'find'}">
-              Find
+              Add friends
             </button>
           </div>
         </div>
         ${
           this.notice
-            ? `<div class="sb-notice" data-kind="${this.notice.kind}">${escapeHtml(this.notice.text)}</div>`
+            ? `<div class="sb-notice" data-kind="${this.notice.kind}">${esc(this.notice.text)}</div>`
             : ''
         }
         <div class="sb-social-scroll">
@@ -774,18 +767,17 @@ export class SocialController {
       return `
         <section class="sb-chat-pane sb-chat-pane-empty">
           <div class="sb-social-empty">
-            <img src="/ui_assets/UIImage_hd/home_380_icon_chat.png" alt="" onerror="this.style.display='none'" />
-            <strong>Select a Talk or Friend</strong>
-            <p>1:1 chats sync live across browser, Android, and iOS.</p>
+            ${icon('home_380_icon_chat')}
+            <strong>Start chatting!</strong>
           </div>
         </section>
       `;
     }
 
     const msgHtml = active.loading
-      ? `<div class="sb-chat-status">Loading messages…</div>`
+      ? `<div class="sb-chat-status">Loading</div>`
       : active.messages.length === 0
-        ? `<div class="sb-chat-status">Say hello to ${escapeHtml(active.peerName)}!</div>`
+        ? `<div class="sb-chat-status">Start chatting!</div>`
         : active.messages
             .map((m) => {
               const mine = String(m.senderId) === this.selfAid;
@@ -798,10 +790,10 @@ export class SocialController {
                       : ''
                   }
                   <div class="sb-msg-col">
-                    <div class="sb-msg-bubble">${escapeHtml(m.msg)}</div>
+                    <div class="sb-msg-bubble">${esc(m.msg)}</div>
                     <div class="sb-msg-meta">
                       ${isRead ? '<span class="sb-msg-read">Read</span>' : ''}
-                      <span>${escapeHtml(formatChatTime(m.msgTimeSec))}</span>
+                      <span>${esc(formatChatTime(m.msgTimeSec))}</span>
                     </div>
                   </div>
                 </div>
@@ -812,17 +804,15 @@ export class SocialController {
     return `
       <section class="sb-chat-pane">
         <header class="sb-chat-head">
-          <button id="dm-btn-back" class="lp-btn lp-btn-white lp-btn-xs sb-mobile-only" type="button">← Back</button>
-          <button class="sb-chat-peer" type="button" data-profile="${escapeHtml(active.peerAid)}">
+          <button id="dm-btn-back" class="lp-btn lp-btn-white lp-btn-xs sb-mobile-only" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>
+          <button class="sb-chat-peer" type="button" data-profile="${esc(active.peerAid)}">
             ${this.renderAvatarCircle(active.peerName, active.peerPhoto, active.peerOnline)}
             <span>
-              <strong>${escapeHtml(active.peerName)}</strong>
-              <small>${active.peerOnline ? 'Online' : `Avatar #${escapeHtml(active.peerAid)}`}</small>
+              <strong>${esc(active.peerName)}</strong>
             </span>
           </button>
           <div class="sb-chat-head-actions">
-            <button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-profile="${escapeHtml(active.peerAid)}">Profile</button>
-            <button id="dm-btn-delete-room" class="lp-btn lp-btn-white lp-btn-xs" type="button" title="Hide Talk">Hide</button>
+            <button id="dm-btn-delete-room" class="lp-btn lp-btn-white lp-btn-xs" type="button" >Delete chat</button>
           </div>
         </header>
 
@@ -837,11 +827,11 @@ export class SocialController {
             type="text"
             maxlength="500"
             autocomplete="off"
-            value="${escapeHtml(this.draft)}"
-            placeholder="Write a message to ${escapeHtml(active.peerName)}…"
+            value="${esc(this.draft)}"
+            placeholder="Write a message"
           />
           <button class="lp-btn lp-btn-green lp-btn-sm" type="submit" ${this.sending ? 'disabled' : ''}>
-            ${this.sending ? '…' : 'Send'}
+            Send
           </button>
         </form>
       </section>
@@ -854,7 +844,7 @@ export class SocialController {
       return `
         <div class="sb-modal-backdrop" id="profile-modal-backdrop">
           <div class="sb-profile-modal">
-            <div class="sb-profile-body">Loading profile…</div>
+            <div class="sb-profile-body">Loading</div>
           </div>
         </div>
       `;
@@ -867,39 +857,37 @@ export class SocialController {
     const relActions =
       p.friendStatus === REL_FRIENDS
         ? `
-          <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-chat="${escapeHtml(p.avatarId)}">1:1 Chat</button>
-          <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-visit-garden="${escapeHtml(p.avatarId)}" data-visit-name="${escapeHtml(p.name)}">Visit Garden</button>
-          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-bookmark="${escapeHtml(p.avatarId)}">
-            ${isStarred ? '★ Favorited' : '☆ Favorite'}
+          <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-chat="${esc(p.avatarId)}">CHAT</button>
+          <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-visit-garden="${esc(p.avatarId)}" data-visit-name="${esc(p.name)}">Visit Gardens</button>
+          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-bookmark="${esc(p.avatarId)}">
+            ${isStarred ? 'Unpin' : 'Favorite'}
           </button>
-          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-remove-friend="${escapeHtml(p.avatarId)}">Unfriend</button>
+          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-remove-friend="${esc(p.avatarId)}">Remove</button>
         `
         : p.friendStatus === REL_RECEIVED
           ? `
-            <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-accept="${escapeHtml(p.avatarId)}">Accept Friend</button>
-            <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-defer="${escapeHtml(p.avatarId)}">Decline</button>
+            <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-accept="${esc(p.avatarId)}">ACCEPT</button>
+            <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-defer="${esc(p.avatarId)}">Decline</button>
           `
           : p.friendStatus === REL_SENT
-            ? `<span class="sb-status-chip">Friend Request Sent</span>`
-            : `<button class="lp-btn lp-btn-coral lp-btn-sm" type="button" data-apply="${escapeHtml(p.avatarId)}">+ Add Friend</button>`;
+            ? `<span class="sb-status-chip">Friend Request sent</span>`
+            : `<button class="lp-btn lp-btn-coral lp-btn-sm" type="button" data-apply="${esc(p.avatarId)}">ADD FRIENDS</button>`;
 
     return `
       <div class="sb-modal-backdrop" id="profile-modal-backdrop">
         <div class="sb-profile-modal" role="dialog" aria-label="Avatar Profile">
           <div class="sb-profile-banner" style="background-image:url('${profileBgAsset(p.bg)}')">
-            <button id="profile-modal-close" class="sb-modal-x" type="button" aria-label="Close">×</button>
+            <button id="profile-modal-close" class="sb-modal-x" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
             <div class="sb-profile-ava-wrap">
               ${this.renderAvatarCircle(p.name, photo, Boolean(p.online))}
             </div>
           </div>
           <div class="sb-profile-body">
-            <h3>${escapeHtml(p.name)}</h3>
+            <h3>${esc(p.name)}</h3>
             <div class="sb-profile-sub">
-              ${p.online ? '<span class="sb-online-pill">Online</span>' : '<span class="sb-offline-pill">Offline</span>'}
-              <span>Avatar #${escapeHtml(p.avatarId)}</span>
-              ${p.avatarCode ? `<span>· ${escapeHtml(p.avatarCode)}</span>` : ''}
+              ${p.avatarCode ? `<span>Avatar Code ${esc(p.avatarCode)}</span>` : ''}
             </div>
-            ${p.intro ? `<p class="sb-profile-intro">${escapeHtml(p.intro)}</p>` : ''}
+            ${p.intro ? `<p class="sb-profile-intro">${esc(p.intro)}</p>` : ''}
             <div class="sb-profile-stats">
               <div><strong>${p.friendsCount}</strong><span>Friends</span></div>
               <div><strong>${p.heartCount}</strong><span>Hearts</span></div>
@@ -909,12 +897,12 @@ export class SocialController {
               <button
                 class="lp-btn lp-btn-coral lp-btn-sm"
                 type="button"
-                data-send-heart="${escapeHtml(p.avatarId)}"
+                data-send-heart="${esc(p.avatarId)}"
                 ${!canHeart || this.profileBusy ? 'disabled' : ''}
-                title="${canHeart ? 'Send a Heart' : 'Already sent a Heart recently or daily Hearts used'}"
               >
-                ♥ ${this.profileBusy ? 'Sending…' : canHeart ? 'Send Heart' : 'Heart Sent'}
+                Give Hearts
               </button>
+              <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-diary="${esc(p.avatarId)}">Diary</button>
               ${relActions}
             </div>
           </div>
@@ -924,9 +912,12 @@ export class SocialController {
   }
 
   private render(): void {
-    if (!this.container) return;
+    if (this.container) keepFocus(this.container, () => this.draw(this.container!));
+  }
+
+  private draw(container: HTMLElement): void {
     const threadOpen = Boolean(this.thread);
-    this.container.innerHTML = `
+    container.innerHTML = `
       <div class="sb-social-shell" data-thread-open="${threadOpen}">
         ${this.renderLeftPane()}
         ${this.renderThreadPane()}
@@ -940,6 +931,10 @@ export class SocialController {
     const root = this.container;
     if (!root) return;
 
+    root.querySelector('[data-diary]')?.addEventListener('click', () => {
+      const p = this.profileModal;
+      if (p) this.deps.onDiary?.(p.avatarId, p.name);
+    });
     root.querySelector('#social-btn-refresh')?.addEventListener('click', () => {
       void this.refreshAll();
     });

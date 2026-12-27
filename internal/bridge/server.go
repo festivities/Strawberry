@@ -22,6 +22,7 @@ type Server struct {
 	auth          *authCoordinator
 	apiLimiter    *RateLimiter
 	staticLimiter *RateLimiter
+	loginLimiter  *RateLimiter
 	connLimiter   *ConnLimiter
 	mux           *http.ServeMux
 }
@@ -55,6 +56,7 @@ func New(cfg config.Config, logger *log.Logger) *Server {
 		sessions:      NewSessionStore(),
 		apiLimiter:    NewRateLimiter(cfg.APIRate, cfg.APIRate*4),
 		staticLimiter: NewRateLimiter(cfg.StaticRate, cfg.StaticRate*4),
+		loginLimiter:  NewRateLimiter(loginRate, loginBurst),
 		connLimiter:   NewConnLimiter(cfg.ConnsPerIP),
 		mux:           http.NewServeMux(),
 	}
@@ -74,15 +76,31 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
+// Sign-ins per browser IP. Cherry counts them per peer address, and every browser shares the bridge's.
+const (
+	loginRate  = 0.2 // per second
+	loginBurst = 10
+)
+
+func (s *Server) limited(rl *RateLimiter, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !rl.Allow(ClientIP(r, s.cfg.TrustCloudflare)) {
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate_limited"})
+			return
+		}
+		next(w, r)
+	}
+}
+
 func (s *Server) registerRoutes() {
 	// Strawberry bridge API
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
-	s.mux.HandleFunc("/api/bootstrap", s.auth.handleBootstrap)
-	s.mux.HandleFunc("/api/auth/start", s.auth.handleAuthStart)
-	s.mux.HandleFunc("/api/auth/session", s.auth.handleSessionCheck)
-	s.mux.HandleFunc("/api/auth/logout", s.auth.handleLogout)
+	s.mux.HandleFunc("/api/bootstrap", s.limited(s.apiLimiter, s.auth.handleBootstrap))
+	s.mux.HandleFunc("/api/auth/start", s.limited(s.loginLimiter, s.auth.handleAuthStart))
+	s.mux.HandleFunc("/api/auth/session", s.limited(s.apiLimiter, s.auth.handleSessionCheck))
+	s.mux.HandleFunc("/api/auth/logout", s.limited(s.apiLimiter, s.auth.handleLogout))
 	s.mux.HandleFunc("/api/social/heart", s.handleSendHeart)
 
 	// WebSocket bridges
@@ -194,11 +212,8 @@ func (s *Server) handleSoundAssets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Fallback to Cherry's standard sound archive route when not present locally.
-	r2 := r.Clone(r.Context())
-	r2.URL.Path = "/arts_sound_en_00530/" + filepath.ToSlash(clean)
-	r2.URL.RawPath = ""
-	s.handleCherryProxy(w, r2)
+	// The browser knows the sound archive's current version and asks Cherry for it next.
+	http.NotFound(w, r)
 }
 
 func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {

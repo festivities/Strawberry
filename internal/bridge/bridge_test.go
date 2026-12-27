@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -353,5 +354,77 @@ func TestInjectGatewayLoginStripsSpoofAndKeepsExtraFields(t *testing.T) {
 	nonLogin := []byte{'G', 0x48, 1, 2, 3, 4, 5, 6, 7, 8, 0, 1, 0x08, 0x0a}
 	if !bytes.Equal(InjectGatewayLogin(nonLogin, "real-skey", 10), nonLogin) {
 		t.Fatal("non-login gateway frame was unexpectedly modified")
+	}
+}
+
+func TestLateKickKeepsNewerLogin(t *testing.T) {
+	s := &BrowserSession{}
+	s.SetAuth("", "", "auth-1", "key-1", "10", "", "", "")
+	s.SetAuth("", "", "auth-2", "key-2", "10", "", "", "")
+	s.ClearAuthOf("key-1")
+	if !s.Authenticated() {
+		t.Fatal("a kick for the old session key ended the new login")
+	}
+	s.ClearAuthOf("key-2")
+	if s.Authenticated() {
+		t.Fatal("a kick for the current session key must end the login")
+	}
+}
+
+func TestSessionStorePrunesIdleSessions(t *testing.T) {
+	st := NewSessionStore()
+	now := time.Now()
+	guest := &BrowserSession{lastSeen: now.Add(-2 * guestMaxAge)}
+	player := &BrowserSession{lastSeen: now.Add(-2 * guestMaxAge), avAuth: "a"}
+	gone := &BrowserSession{lastSeen: now.Add(-2 * sessionMaxAge), avAuth: "a"}
+	st.sessions["guest"], st.sessions["player"], st.sessions["gone"] = guest, player, gone
+	st.prune(now)
+	if len(st.sessions) != 1 || st.sessions["player"] != player {
+		t.Fatalf("unexpected survivors: %v", st.sessions)
+	}
+}
+
+func TestCreateAvatarReplyIsReadDespiteGzip(t *testing.T) {
+	cherry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := []byte(`{"result":{"avatarId":"77","name":"Berry","sessionKey":"key-9"}}`)
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			zw := gzip.NewWriter(w)
+			_, _ = zw.Write(body)
+			_ = zw.Close()
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer cherry.Close()
+	srv := New(config.Config{UpstreamHTTPS: cherry.URL, APIRate: 100, StaticRate: 100, ConnsPerIP: 4}, nil)
+	defer srv.Close()
+	sess := &BrowserSession{ID: "sid", lastSeen: time.Now()}
+	sess.SetAuth("", "", "auth", "key-1", "0", "", "", "")
+	srv.sessions.sessions["sid"] = sess
+	req := httptest.NewRequest(http.MethodPost, "/v4/create/avatar", strings.NewReader("{}"))
+	req.Header.Set("Accept-Encoding", "gzip, br")
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid"})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if _, key, aid := sess.Credentials(); aid != "77" || key != "key-9" {
+		t.Fatalf("session not updated from the reply: aid=%q key=%q", aid, key)
+	}
+	if !strings.Contains(rec.Body.String(), `"avatarId":"77"`) {
+		t.Fatalf("browser got %q", rec.Body.String())
+	}
+}
+
+func TestSignInsAreLimitedPerBrowser(t *testing.T) {
+	srv := New(config.Config{UpstreamHTTPS: "http://127.0.0.1:1", APIRate: 100, StaticRate: 100, ConnsPerIP: 4}, nil)
+	defer srv.Close()
+	last := 0
+	for range loginBurst + 1 {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/start", nil))
+		last = rec.Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("got HTTP %d after the burst, want 429", last)
 	}
 }

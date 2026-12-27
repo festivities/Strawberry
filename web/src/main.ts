@@ -11,24 +11,36 @@ import {
 } from './net/api';
 import { fetchCoinBalance } from './net/avatarApi';
 import { SessionSocket, type PushNotification, type SessionSocketState } from './net/sessionWs';
-import { classifyPushNotification, fetchBadgeInfos, type BadgeInfos } from './net/socialApi';
+import {
+  classifyPushNotification,
+  fetchBadgeInfos,
+  fetchProfile,
+  resolveProfilePhotoUrl,
+  type BadgeInfos,
+} from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
+import { errorText, esc, icon } from './ui/dom';
+import { ScreenHost } from './ui/screens/host';
+import { diaryScreen } from './ui/screens/diary';
+import { butlerScreen } from './ui/screens/garden';
+import { mailbox, mainMenu, news } from './ui/screens/menu';
 import { GardenController } from './ui/gardenView';
 import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
 import { SquareController } from './ui/squareView';
 
-type NavTab = 'home' | 'dressup' | 'dm' | 'garden' | 'room' | 'square';
+/** `garden` is the home screen: since 10.x the original opens in the player's own Garden (`HomeNew.plist`). */
+type NavTab = 'garden' | 'dressup' | 'dm' | 'room' | 'square';
 
 interface AppState {
   bootstrap: BootstrapResponse | null;
   account: AccountSummary | null;
   wsState: SessionSocketState;
-  wsDetail: string;
   activeTab: NavTab;
   gems: number;
   cash: number;
+  photo: string | null;
   badges: BadgeInfos;
   toast: { title: string; text: string; roomId?: string; senderAid?: string } | null;
   busy: boolean;
@@ -53,10 +65,10 @@ const state: AppState = {
   bootstrap: null,
   account: null,
   wsState: 'disconnected',
-  wsDetail: '',
-  activeTab: 'dressup',
+  activeTab: 'garden',
   gems: 0,
   cash: 0,
+  photo: null,
   badges: emptyBadges(),
   toast: null,
   busy: false,
@@ -71,6 +83,7 @@ let social: SocialController | null = null;
 let garden: GardenController | null = null;
 let roomCtrl: RoomController | null = null;
 let squareCtrl: SquareController | null = null;
+let screens: ScreenHost | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let pendingRoomTarget: { aid: string; name?: string } | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -90,8 +103,8 @@ function installVisualViewportTracking(): void {
 function updateStageBackdropAndFraming(): void {
   if (!stage) return;
   if (!state.account) {
+    stage.setActive(true, false);
     stage.setBackdrop('login');
-    stage.setFraming(0.5, 0.7);
     soundEngine.setSceneBgm('login');
     return;
   }
@@ -99,36 +112,25 @@ function updateStageBackdropAndFraming(): void {
   const isStudio = isCreation || state.activeTab === 'dressup';
   const mobile = window.innerWidth <= 860;
 
-  let bg: StageBackdrop = 'home';
-  if (isCreation) bg = 'create';
-  else if (state.activeTab === 'dressup') bg = 'closet';
+  const bg: StageBackdrop = isCreation ? 'create' : isStudio ? 'closet' : 'login';
+  stage.setActive(isStudio || state.activeTab === 'dm', isStudio);
   stage.setBackdrop(bg);
 
   if (isCreation) soundEngine.setSceneBgm('create');
-  else if (state.activeTab === 'garden') soundEngine.setSceneBgm('garden');
   else if (state.activeTab === 'room') soundEngine.setSceneBgm('myroom');
   else if (state.activeTab === 'square') soundEngine.setSceneBgm('square');
   else if (state.activeTab === 'dressup') soundEngine.setSceneBgm('closet');
+  else if (state.activeTab === 'garden') soundEngine.setSceneBgm('garden');
   else soundEngine.setSceneBgm('home');
 
   if (isStudio) {
     stage.setFraming(mobile ? 0.5 : 0.34, mobile ? 0.36 : 0.67);
-  } else {
-    stage.setFraming(0.5, 0.62);
   }
 }
 
 function brandName(): string {
   const b = state.bootstrap?.brandName?.trim();
   return b || 'LINE PLAY';
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function initShell(): void {
@@ -142,6 +144,7 @@ function initShell(): void {
       <header id="sb-hud-top" class="sb-hud-top"></header>
       <div id="sb-toast-host" class="sb-toast-host" aria-live="polite"></div>
       <main id="sb-main" class="sb-main"></main>
+      <div id="sb-screens" class="lp-screens" hidden></div>
       <nav id="sb-dock" class="sb-dock" aria-label="Game Navigation"></nav>
     </div>
   `;
@@ -158,6 +161,7 @@ function initShell(): void {
       state.gems = gems;
       renderTopHud();
     },
+    onPurchase: () => void refreshBalances(),
     onAvatarCreated: (aid, name) => {
       if (state.account) {
         state.account = { ...state.account, aid, name, hasAvatar: true };
@@ -165,6 +169,7 @@ function initShell(): void {
       sessionWs?.connect();
       void refreshBalances();
       void refreshBadges();
+      void refreshPhoto();
       render();
     },
   });
@@ -172,26 +177,16 @@ function initShell(): void {
   window.addEventListener('resize', updateStageBackdropAndFraming);
 
   sessionWs = new SessionSocket({
-    onState: (wsState, detail) => {
+    onState: (wsState) => {
       state.wsState = wsState;
-      state.wsDetail = detail ?? '';
       renderTopHud();
     },
     onFrame: () => {},
     onPush: (push) => {
       handleGlobalPush(push);
     },
-    onKick: () => {
-      state.account = null;
-      stage?.setAvatar(null);
-      social?.reset();
-      garden?.reset();
-      roomCtrl?.reset();
-      squareCtrl?.reset();
-      state.badges = emptyBadges();
-      state.error = 'This account was signed in on another device. Please sign in again.';
-      render();
-    },
+    onKick: () => signedOut('This account was signed in on another device. Please log in again.'),
+    canReconnect: verifySession,
   });
 
   social = new SocialController({
@@ -202,6 +197,7 @@ function initShell(): void {
     onBalanceChanged: () => {
       void refreshBalances();
     },
+    onDiary: (aid, name) => screens?.open(diaryScreen(aid, name)),
     onVisitGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
       state.activeTab = 'garden';
@@ -217,6 +213,14 @@ function initShell(): void {
     onNavigateTab: (tab) => {
       state.activeTab = tab;
       render();
+    },
+    onMailbox: () => screens?.open(mailbox),
+    onButler: () => screens?.open(butlerScreen),
+    onNews: () => screens?.open(news),
+    onProfile: (aid) => {
+      state.activeTab = 'dm';
+      render();
+      void social?.openProfile(aid);
     },
   });
 
@@ -244,19 +248,80 @@ function initShell(): void {
     },
   });
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.account) {
-      void checkSession().then((res) => {
-        if (!res.loggedIn) {
-          sessionWs?.disconnect();
-          state.account = null;
-          stage?.setAvatar(null);
-          state.error = 'Your session ended while the tab was inactive. Please sign in again.';
-          render();
-        }
-      });
-    }
+  const go = (tab: NavTab) => {
+    state.activeTab = tab;
+    render();
+  };
+  screens = new ScreenHost(document.getElementById('sb-screens')!, {
+    aid: () => state.account?.aid ?? '',
+    cdnHost: () => state.bootstrap?.cdnHost ?? '',
+    refreshBalances: () => void refreshBalances(),
+    garden: async (msgid, body, replyId) => {
+      if (state.activeTab !== 'garden') go('garden');
+      if (!garden) throw new Error('Garden not connected');
+      return garden.request(msgid, body, replyId);
+    },
+    reloadGarden: () => garden?.reload(),
+    go,
+    studio: (mode) => {
+      dressup?.openAt(mode);
+      go('dressup');
+    },
+    friends: (tab) => {
+      social?.showTab(tab);
+      go('dm');
+    },
+    profile: (aid) => {
+      go('dm');
+      void social?.openProfile(aid);
+    },
+    logout: () => void handleLogout(),
   });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !state.account) return;
+    void verifySession();
+    sessionWs?.wake();
+  });
+}
+
+function signedOut(message: string | null): void {
+  sessionWs?.disconnect();
+  social?.reset();
+  garden?.reset();
+  roomCtrl?.reset();
+  squareCtrl?.reset();
+  screens?.close();
+  stage?.setAvatar(null);
+  state.account = null;
+  state.photo = null;
+  state.badges = emptyBadges();
+  state.error = message;
+  render();
+}
+
+/** False only when the server says the login has ended; an unreachable server is not a sign-out. */
+async function verifySession(): Promise<boolean> {
+  if (!state.account) return false;
+  try {
+    if ((await checkSession()).loggedIn) return true;
+  } catch {
+    return true;
+  }
+  if (state.account) signedOut('Session period has ended. Please log in again.');
+  return false;
+}
+
+async function refreshPhoto(): Promise<void> {
+  const aid = state.account?.aid;
+  if (!aid || !state.account?.hasAvatar) return;
+  try {
+    const p = await fetchProfile(aid);
+    state.photo = resolveProfilePhotoUrl(p.obsProfileImagePath, p.profileImageUrl);
+    renderTopHud();
+  } catch {
+    // The original's default picture stays.
+  }
 }
 
 async function refreshBalances(): Promise<void> {
@@ -306,8 +371,8 @@ function renderToast(): void {
     <button id="sb-push-toast" class="sb-push-toast" type="button">
       <img src="/ui_assets/UIImage_hd/common_deco_notice_alarm.png" alt="" onerror="this.style.display='none'" />
       <span>
-        <strong>${escapeHtml(t.title)}</strong>
-        <small>${escapeHtml(t.text)}</small>
+        <strong>${esc(t.title)}</strong>
+        <small>${esc(t.text)}</small>
       </span>
     </button>
   `;
@@ -357,69 +422,45 @@ function renderDockBadges(): void {
 function renderTopHud(): void {
   const hud = document.getElementById('sb-hud-top');
   if (!hud) return;
-  const boot = state.bootstrap;
   const acc = state.account;
-
-  const dotState =
-    state.wsState === 'connected' ? 'ok' : state.wsState === 'kicked' ? 'err' : 'warn';
-
   const muted = soundEngine.isMuted();
-  const soundBtnHtml = `
-    <button id="hud-btn-sound" class="sb-hud-capsule sb-hud-capsule-btn" type="button" title="${muted ? 'Unmute Sound' : 'Mute Sound'}">
-      <span>${muted ? '🔇' : '🔊'}</span>
-    </button>
-  `;
+  const sound = `<button id="hud-btn-sound" class="lp-top lp-mini" type="button" aria-pressed="${!muted}">${icon('common_deco_sound_icon')}<span>SOUND ${muted ? 'OFF' : 'ON'}</span></button>`;
 
-  if (!acc) {
-    hud.innerHTML = `
+  hud.innerHTML = !acc
+    ? `<div></div><div class="sb-hud-cluster">${sound}</div>`
+    : `
       <div class="sb-hud-cluster">
-        <div class="sb-hud-capsule">
-          <span>${escapeHtml(brandName())}</span>
-          ${boot ? `<span class="sb-server-sub">· ${escapeHtml(boot.serverName)}</span>` : ''}
-        </div>
+        ${
+          acc.hasAvatar
+            ? `<button id="hud-btn-profile" class="lp-profile" type="button" aria-label="Edit Profile">
+                 <img src="${esc(state.photo ?? '/ui_assets/UIImage_hd/homenew_profile_thum.png')}" alt="" onerror="this.remove()" />
+               </button>
+               <strong class="lp-hud-name">${esc(acc.name || 'Avatar')}</strong>`
+            : ''
+        }
+        ${acc.hasAvatar && state.wsState === 'disconnected' ? '<span class="lp-hud-warn" role="status">The network is unstable.</span>' : ''}
       </div>
       <div class="sb-hud-cluster">
-        ${soundBtnHtml}
+        ${
+          acc.hasAvatar
+            ? `<div class="lp-top lp-money" aria-label="Gems and Cash">
+                 <img src="/ui_assets/UIImage_hd/home_380_icon_gem.png" alt="Gems" /><span>${state.gems.toLocaleString()}</span>
+                 <img src="/ui_assets/UIImage_hd/home_380_icon_cash.png" alt="Cash" /><span>${state.cash.toLocaleString()}</span>
+               </div>`
+            : ''
+        }
+        ${sound}
+        <button id="hud-btn-logout" class="lp-top lp-mini" type="button">${icon('room_party_end_icon')}<span>Logout</span></button>
       </div>
     `;
-    hud.querySelector('#hud-btn-sound')?.addEventListener('click', () => {
-      soundEngine.toggleMute();
-      renderTopHud();
-    });
-    return;
-  }
-
-  const label = acc.hasAvatar ? acc.name || `Avatar #${acc.aid}` : 'New Avatar';
-  hud.innerHTML = `
-    <div class="sb-hud-cluster">
-      <div class="sb-hud-capsule" title="Session: ${escapeHtml(state.wsState)}">
-        <span class="sb-live-dot" data-state="${dotState}"></span>
-        <span>${escapeHtml(label)}</span>
-      </div>
-    </div>
-    <div class="sb-hud-cluster">
-      ${
-        acc.hasAvatar
-          ? `<div class="sb-hud-capsule" title="Gems">
-               <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/common_deco_home_gem.png" alt="Gems" onerror="this.style.display='none'" />
-               <span>${state.gems.toLocaleString()}</span>
-             </div>
-             <div class="sb-hud-capsule" title="Cash">
-               <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/common_deco_home_cash.png" alt="Cash" onerror="this.style.display='none'" />
-               <span>${state.cash.toLocaleString()}</span>
-             </div>`
-          : ''
-      }
-      ${soundBtnHtml}
-      <button id="hud-btn-logout" class="sb-hud-capsule sb-hud-capsule-btn" type="button" title="Sign Out">
-        <img class="sb-hud-icon" src="/ui_assets/UIImage_hd/home_deco_icon_setting.png" alt="Sign Out" onerror="this.style.display='none'" />
-        <span>Out</span>
-      </button>
-    </div>
-  `;
   hud.querySelector('#hud-btn-sound')?.addEventListener('click', () => {
     soundEngine.toggleMute();
     renderTopHud();
+  });
+  hud.querySelector('#hud-btn-profile')?.addEventListener('click', () => {
+    state.activeTab = 'dm';
+    render();
+    if (acc) void social?.openProfile(acc.aid);
   });
   hud.querySelector('#hud-btn-logout')?.addEventListener('click', () => {
     void handleLogout();
@@ -436,81 +477,58 @@ function render(): void {
 
   const boot = state.bootstrap;
   const errHtml = state.error
-    ? `<div class="sb-alert" role="alert">${escapeHtml(state.error)}</div>`
+    ? `<div class="sb-alert" role="alert">${esc(state.error)}</div>`
     : '';
 
+  const only = !boot || !state.account ? null : !state.account.hasAvatar ? 'dressup' : state.activeTab;
+  if (only !== 'dressup') dressup?.unmount();
+  if (only !== 'dm') social?.unmount();
+  if (only !== 'garden') garden?.unmount();
+  if (only !== 'room') roomCtrl?.unmount();
+  if (only !== 'square') squareCtrl?.unmount();
+
   if (!boot) {
-    dressup?.unmount();
-    social?.unmount();
-    garden?.unmount();
-    roomCtrl?.unmount();
-    squareCtrl?.unmount();
+    dockEl.innerHTML = '';
     mainEl.className = 'sb-main';
     mainEl.innerHTML = `
       <section class="lp-popup">
-        <div class="lp-popup-head">
-          <h1>${escapeHtml(brandName())}</h1>
-          <div class="lp-popup-sub">Connecting…</div>
-        </div>
+        <header class="lp-popup-head"><h1>${esc(brandName())}</h1></header>
         <div class="lp-popup-body">
-          ${errHtml}
-          <p>Checking server status…</p>
-          <div class="sb-btn-row">
-            <button id="btn-retry-boot" class="lp-btn lp-btn-green">Retry</button>
-          </div>
+          ${errHtml || '<p>Connecting to the server...<br />Please wait.</p>'}
+          ${errHtml ? '<button id="btn-retry-boot" class="lp-btn lp-btn-green" type="button">OK</button>' : ''}
         </div>
       </section>
     `;
     document.getElementById('btn-retry-boot')?.addEventListener('click', () => {
       void loadBootstrap();
     });
-    dockEl.innerHTML = '';
     return;
   }
 
   if (!state.account) {
-    dressup?.unmount();
-    social?.unmount();
-    garden?.unmount();
-    roomCtrl?.unmount();
-    squareCtrl?.unmount();
     stage?.setAvatar(null);
+    dockEl.innerHTML = '';
     mainEl.className = 'sb-main';
     const mode = boot.authModes[0] ?? 'unknown';
     const isDevFake = mode === 'dev-fake';
-    const buttonLabel =
-      mode === 'discord'
-        ? 'Sign in with Discord'
-        : isDevFake
-          ? 'Start (Dev Sandbox)'
-          : 'Start as Guest';
-
     mainEl.innerHTML = `
       <section class="lp-popup">
-        <div class="lp-popup-head">
-          <h1>${escapeHtml(brandName())}</h1>
-          <div class="lp-popup-sub">${escapeHtml(boot.serverName)}</div>
-        </div>
+        <header class="lp-popup-head"><h1>${esc(brandName())}</h1></header>
         <div class="lp-popup-body">
-          ${errHtml}
-          <p>Play with your shared ${escapeHtml(brandName())} account across browser, Android, and iOS.</p>
+          ${errHtml || `<p>Create your own avatar<br />to represent yourself.</p>`}
           ${
             isDevFake
-              ? `<div class="sb-field">
-                   <label for="dev-name-input">Dev Account Name</label>
-                   <input id="dev-name-input" class="sb-input" type="text" maxlength="24" value="${escapeHtml(state.devName)}" placeholder="strawberry" />
-                 </div>`
+              ? `<label class="sb-field">Enter Avatar Name
+                   <input id="dev-name-input" class="sb-input" type="text" maxlength="24" value="${esc(state.devName)}" />
+                 </label>`
               : ''
           }
-          <div class="sb-btn-row">
-            <button id="btn-signin" class="lp-btn lp-btn-green" ${state.busy ? 'disabled' : ''}>
-              ${state.busy ? 'Signing in…' : buttonLabel}
-            </button>
-          </div>
+          <button id="btn-signin" class="lp-btn lp-btn-green" type="button" ${state.busy ? 'disabled' : ''}>
+            ${mode === 'discord' ? 'Log In with Discord' : isDevFake ? 'START' : 'Start as Guest'}
+          </button>
         </div>
       </section>
     `;
-
     const nameInput = document.getElementById('dev-name-input') as HTMLInputElement | null;
     nameInput?.addEventListener('input', () => {
       state.devName = nameInput.value;
@@ -518,143 +536,60 @@ function render(): void {
     document.getElementById('btn-signin')?.addEventListener('click', () => {
       void handleSignIn();
     });
-    dockEl.innerHTML = '';
     return;
   }
 
   const acc = state.account;
-  const showStudio = state.activeTab === 'dressup' || !acc.hasAvatar;
-
-  if (showStudio) {
-    social?.unmount();
-    garden?.unmount();
-    roomCtrl?.unmount();
-    squareCtrl?.unmount();
+  const name = acc.name || 'Avatar';
+  if (only === 'dressup') {
     mainEl.className = 'sb-main sb-main-studio';
     dressup?.mount(mainEl, acc.aid || '0');
-  } else if (state.activeTab === 'dm') {
-    dressup?.unmount();
-    garden?.unmount();
-    roomCtrl?.unmount();
-    squareCtrl?.unmount();
+  } else if (only === 'dm') {
     mainEl.className = 'sb-main sb-main-social';
-    social?.mount(mainEl, acc.aid || '0');
-  } else if (state.activeTab === 'garden') {
-    dressup?.unmount();
-    social?.unmount();
-    roomCtrl?.unmount();
-    squareCtrl?.unmount();
+    social?.mount(mainEl, acc.aid);
+  } else if (only === 'garden') {
     mainEl.className = 'sb-main sb-main-garden';
     const target = pendingGardenTarget;
     pendingGardenTarget = null;
-    garden?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`, target?.aid, target?.name);
-  } else if (state.activeTab === 'room') {
-    dressup?.unmount();
-    social?.unmount();
-    garden?.unmount();
-    squareCtrl?.unmount();
+    garden?.mount(mainEl, acc.aid, name, target?.aid, target?.name);
+  } else if (only === 'room') {
     mainEl.className = 'sb-main sb-main-garden';
     const target = pendingRoomTarget;
     pendingRoomTarget = null;
-    roomCtrl?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`, target?.aid);
-  } else if (state.activeTab === 'square') {
-    dressup?.unmount();
-    social?.unmount();
-    garden?.unmount();
-    roomCtrl?.unmount();
-    mainEl.className = 'sb-main sb-main-garden';
-    squareCtrl?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`);
+    roomCtrl?.mount(mainEl, acc.aid, name, target?.aid);
   } else {
-    dressup?.unmount();
-    social?.unmount();
-    garden?.unmount();
-    roomCtrl?.unmount();
-    squareCtrl?.unmount();
-    if (state.activeTab === 'home') {
-      mainEl.className = 'sb-main sb-main-home';
-      mainEl.innerHTML = `
-        <section class="lp-home-banner">
-          <div>
-            <h2>${escapeHtml(acc.name || `Avatar #${acc.aid}`)}</h2>
-            <p>Avatar #${escapeHtml(acc.aid)} · Session ${escapeHtml(state.wsState)}</p>
-          </div>
-          <div class="sb-btn-row" style="flex:0 0 auto">
-            <button id="btn-open-closet" class="lp-btn lp-btn-coral lp-btn-sm">Closet</button>
-            <button id="btn-verify-session" class="lp-btn lp-btn-white lp-btn-sm">Sync</button>
-          </div>
-        </section>
-      `;
-      document.getElementById('btn-open-closet')?.addEventListener('click', () => {
-        state.activeTab = 'dressup';
-        render();
-      });
-      document.getElementById('btn-verify-session')?.addEventListener('click', () => {
-        void handleVerifySession();
-      });
-    } else {
-      mainEl.className = 'sb-main';
-      const upcoming: Record<string, { title: string; body: string }> = {
-        dm: {
-          title: '1:1 Chat (Phase 2 — Next)',
-          body: 'Live friend DMs over Cherry :10123 LO channel with room sync, unread badges, and pushes.',
-        },
-        garden: {
-          title: 'Garden (Phase 3)',
-          body: '1:1 isometric .mworldpack/.mworld Garden with live walking, visits, gathering, and footprints.',
-        },
-        room: {
-          title: 'My Room & Parties (Phase 4)',
-          body: 'Isometric furniture placement, multi-floor room editing, pets, and live Room Parties.',
-        },
-        square: {
-          title: 'Squares (Phase 5)',
-          body: '20-player multiplayer Squares with walking, chat bubbles, whispers, high-fives, and pets.',
-        },
-      };
-      const cur = upcoming[state.activeTab] ?? upcoming.dm;
-      mainEl.innerHTML = `
-        <section class="lp-popup">
-          <div class="lp-popup-head">
-            <h2>${escapeHtml(cur.title)}</h2>
-          </div>
-          <div class="lp-popup-body">
-            ${errHtml}
-            <p>${escapeHtml(cur.body)}</p>
-            <div class="sb-btn-row">
-              <button id="btn-back-closet" class="lp-btn lp-btn-blue">Back to Closet</button>
-            </div>
-          </div>
-        </section>
-      `;
-      document.getElementById('btn-back-closet')?.addEventListener('click', () => {
-        state.activeTab = 'dressup';
-        render();
-      });
-    }
+    mainEl.className = 'sb-main sb-main-garden';
+    squareCtrl?.mount(mainEl, acc.aid, name);
   }
+  document.body.dataset.scene = only ?? '';
 
-  // Authentic Cherry /cherry/menu/*.png icons on the bottom game dock
+  if (!acc.hasAvatar) {
+    dockEl.innerHTML = '';
+    return;
+  }
   const tabs: Array<{ id: NavTab; label: string; icon: string }> = [
-    { id: 'home', label: 'Home', icon: '/cherry/menu/home.png' },
-    { id: 'dressup', label: 'Closet', icon: '/cherry/menu/hanger.png' },
-    { id: 'dm', label: 'Chat', icon: '/cherry/menu/messages.png' },
-    { id: 'garden', label: 'Garden', icon: '/cherry/menu/trees.png' },
-    { id: 'room', label: 'My Room', icon: '/cherry/menu/armchair-2.png' },
-    { id: 'square', label: 'Square', icon: '/cherry/menu/world.png' },
+    { id: 'garden', label: 'Home', icon: 'myroom_ic_home' },
+    { id: 'dressup', label: 'Closet', icon: 'myroom_ic_closet' },
+    { id: 'dm', label: 'Friends', icon: 'home_380_icon_friends' },
+    { id: 'room', label: 'My Room', icon: 'myroom_ic_myroom' },
+    { id: 'square', label: 'Square', icon: 'home_380_playsub_btn_square' },
   ];
-  dockEl.innerHTML = tabs
+  const menu = `<button class="sb-tab lp-menu-btn" type="button" data-menu aria-haspopup="dialog"><img src="/ui_assets/UIImage_hd/homenew_btn_menu.png" alt="" onerror="this.remove()" /><span>MENU</span></button>`;
+  dockEl.innerHTML = menu + tabs
     .map(
       (t) =>
-        `<button class="sb-tab" data-tab="${t.id}" data-active="${state.activeTab === t.id}">
-           <img src="${t.icon}" alt="" onerror="this.style.display='none'" />
-           <span>${t.label}</span>
-         </button>`,
+        `<button class="sb-tab" type="button" data-tab="${t.id}" data-active="${only === t.id}" aria-current="${only === t.id ? 'page' : 'false'}">${icon(t.icon)}<span>${t.label}</span></button>`,
     )
     .join('');
   renderDockBadges();
 
-  dockEl.querySelectorAll<HTMLButtonElement>('.sb-tab').forEach((btn) => {
+  dockEl.querySelector('[data-menu]')?.addEventListener('click', () => {
+    if (screens?.isOpen) screens.close();
+    else screens?.open(mainMenu);
+  });
+  dockEl.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      screens?.close();
       const id = btn.dataset.tab as NavTab | undefined;
       if (id) {
         state.activeTab = id;
@@ -670,7 +605,7 @@ async function loadBootstrap(): Promise<void> {
     const params = new URLSearchParams(window.location.search);
     const authErr = params.get('auth_error');
     if (authErr) {
-      state.error = `Sign-in did not complete (${authErr}).`;
+      state.error = 'Unable to log in. Please try again.';
       window.history.replaceState({}, '', '/');
     } else if (params.get('auth') === 'ok') {
       window.history.replaceState({}, '', '/');
@@ -687,9 +622,10 @@ async function loadBootstrap(): Promise<void> {
       sessionWs?.connect();
       void refreshBalances();
       void refreshBadges();
+      void refreshPhoto();
     }
-  } catch (err) {
-    state.error = err instanceof Error ? err.message : 'Unable to reach Strawberry bridge.';
+  } catch {
+    state.error = 'Cannot connect to server. Please check your network.';
     render();
   }
 }
@@ -706,36 +642,14 @@ async function handleSignIn(): Promise<void> {
     }
     if (res.loggedIn && res.account) {
       state.account = res.account;
-      state.activeTab = 'dressup';
+      state.activeTab = 'garden';
       sessionWs?.connect();
       void refreshBalances();
       void refreshBadges();
+      void refreshPhoto();
     }
   } catch (err) {
-    state.error = err instanceof Error ? err.message : 'Sign-in failed.';
-  } finally {
-    state.busy = false;
-    render();
-  }
-}
-
-async function handleVerifySession(): Promise<void> {
-  state.busy = true;
-  state.error = null;
-  render();
-  try {
-    const res = await checkSession();
-    if (!res.loggedIn) {
-      sessionWs?.disconnect();
-      state.account = null;
-      stage?.setAvatar(null);
-      state.error = 'Session expired. Please sign in again.';
-    } else if (res.account) {
-      state.account = res.account;
-      void refreshBalances();
-    }
-  } catch (err) {
-    state.error = err instanceof Error ? err.message : 'Session check failed.';
+    state.error = errorText(err);
   } finally {
     state.busy = false;
     render();
@@ -743,23 +657,8 @@ async function handleVerifySession(): Promise<void> {
 }
 
 async function handleLogout(): Promise<void> {
-  state.busy = true;
-  state.error = null;
-  render();
-  try {
-    sessionWs?.disconnect();
-    social?.reset();
-    garden?.reset();
-    roomCtrl?.reset();
-    squareCtrl?.reset();
-    state.badges = emptyBadges();
-    await logout();
-    state.account = null;
-    stage?.setAvatar(null);
-  } finally {
-    state.busy = false;
-    render();
-  }
+  await logout().catch(() => undefined);
+  signedOut(null);
 }
 
 installVisualViewportTracking();

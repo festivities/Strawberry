@@ -56,6 +56,7 @@ export interface GardenNpc {
   px: number;
   py: number;
   itemSeq: number;
+  dir: number; // 0 fr, 1 br, 2 bl, 3 fl
 }
 
 export interface GatherStatusInfo {
@@ -102,6 +103,8 @@ export interface GardenRelayState {
   npcs: GardenNpc[];
   gatherInfos: GatherStatusInfo[];
   footprint: FootprintPadState;
+  /** The owner's chief butler; only the first reply after entering carries it. */
+  butler: GardenRemotePlayer | null;
 }
 
 export interface GardenWsCallbacks {
@@ -146,13 +149,14 @@ export function decodeNpcList(listBytes: Uint8Array | null): GardenNpc[] {
     const interior = pbFirstBytes(npcBytes, 2);
     const appearance = interior ? pbFirstBytes(interior, 1) : null;
     const npcIndex = appearance ? pbFirstNumber(appearance, 1, 0) : 0;
+    const dir = (appearance ? pbFirstNumber(appearance, 5, 3) : 3) & 3;
     const hostCode = interior ? pbFirstString(interior, 5, '') : '';
     const pos = pbFirstBytes(npcBytes, 3);
     const px = pos ? pbFirstNumber(pos, 1, 0) : 0;
     const py = pos ? pbFirstNumber(pos, 2, 0) : 0;
     const itemSeq = pbFirstNumber(npcBytes, 8, 0);
     if (serial > 0) {
-      out.push({ serial, npcIndex, hostCode, px, py, itemSeq });
+      out.push({ serial, npcIndex, hostCode, px, py, itemSeq, dir });
     }
   }
   return out;
@@ -164,6 +168,28 @@ function decodeGender(sexNum: number): 'FEMALE' | 'MALE' | 'ANIMAL' {
   return 'FEMALE';
 }
 
+/** Actor id of the chief butler, which has no avatar id. */
+export const BUTLER_AID = 'butler';
+
+/** `ButlerInfo`: the chief butler wears its skin's items and stands at its position (px, py). */
+export function decodeChiefButler(info: Uint8Array | null): GardenRemotePlayer | null {
+  const skin = info && pbFirstBytes(info, 5);
+  const at = info && pbFirstBytes(info, 7);
+  if (!info || !skin || !at) return null;
+  return {
+    aid: BUTLER_AID,
+    name: pbFirstString(info, 2),
+    gender: decodeGender(pbFirstNumber(info, 3, 2)),
+    skin: String(pbFirstNumber(skin, 4)),
+    items: pbAllBytes(skin, 5).flatMap((i) => {
+      const itemCode = idToCode(pbFirstNumber(i, 1));
+      return itemCode ? [{ itemCode }] : [];
+    }),
+    px: pbFirstNumber(at, 1),
+    py: pbFirstNumber(at, 2),
+  };
+}
+
 export function decodeRemotePlayers(body: Uint8Array): GardenRemotePlayer[] {
   const out: GardenRemotePlayer[] = [];
   for (const pBytes of pbAllBytes(body, 2)) {
@@ -173,9 +199,9 @@ export function decodeRemotePlayers(body: Uint8Array): GardenRemotePlayer[] {
     const aid = key ? pbFirstBigInt(key, 2, 0n).toString() : '0';
     if (aid === '0') continue;
 
-    const name = av ? pbFirstString(av, 1, `Avatar #${aid}`) : `Avatar #${aid}`;
+    const name = av ? pbFirstString(av, 1, 'Avatar') : 'Avatar';
     const gender = decodeGender(av ? pbFirstNumber(av, 2, 2) : 2);
-    const skin = av ? pbFirstString(av, 7, '1') : '1';
+    const skin = av ? pbFirstString(av, 7) : '';
     const items: GardenItemWear[] = [];
     if (av) {
       for (const itBytes of pbAllBytes(av, 13)) {
@@ -231,7 +257,7 @@ export function decodeFootprintList(body: Uint8Array): FootprintRow[] {
     const isNew = pbFirstNumber(rowBytes, 1, 0) !== 0;
     const prof = pbFirstBytes(rowBytes, 2);
     const aid = prof ? pbFirstBigInt(prof, 1, 0n).toString() : '0';
-    const name = prof ? pbFirstString(prof, 2, `Avatar #${aid}`) : `Avatar #${aid}`;
+    const name = prof ? pbFirstString(prof, 2, 'Avatar') : 'Avatar';
     const elapsedSec = pbFirstNumber(rowBytes, 3, 0);
     const messageId = pbFirstNumber(rowBytes, 4, 1);
     if (aid !== '0') {
@@ -340,6 +366,13 @@ export class GardenGatewayClient {
     this.sendFrame(buildDataFrame(this.sid, 1, pbVarint(1, ownerBig)));
   }
 
+  /** Sends one Garden request (Bag, Atelier, Edit Garden, Butler) and resolves with the body of its reply message. */
+  async request(msgid: number, body: Uint8Array, replyId: number): Promise<Uint8Array> {
+    const reply = this.waitForMsg(replyId);
+    this.sendFrame(buildDataFrame(this.sid, msgid, body));
+    return reply;
+  }
+
   private waitForMsg(msgid: number, timeoutMs = 8000): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -405,11 +438,11 @@ export class GardenGatewayClient {
         // hc_room_enter_res
         const res = pbFirstNumber(body, 1, 0);
         if (res === GARDEN_ENTER_FRIENDS_ONLY) {
-          this.cb.onEnterRefused('This Garden is for friends only.');
+          this.cb.onEnterRefused('Only friends can visit this Garden.');
           return;
         }
         if (res !== GARDEN_ENTER_OK) {
-          this.cb.onEnterRefused(`Could not enter Garden (code ${res}).`);
+          this.cb.onEnterRefused('Unable to visit a Garden due to too many PLAY-ers visiting. Please wait a moment and try again.');
           return;
         }
         const mapStem = pbFirstString(body, 4, '');
@@ -427,7 +460,8 @@ export class GardenGatewayClient {
         const gatherInfos = pbAllBytes(body, 4).map(decodeGatherInfo);
         const footprint = decodeFootprintIcon(pbFirstBytes(body, 5));
         this.cb.onStatus('ready');
-        this.cb.onRelay({ players, npcs, gatherInfos, footprint });
+        const butler = decodeChiefButler(pbFirstBytes(body, 8));
+        this.cb.onRelay({ players, npcs, gatherInfos, footprint, butler });
         break;
       }
       case 9: {

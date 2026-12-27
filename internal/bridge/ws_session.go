@@ -307,7 +307,7 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 					"reason":  "duplicate_login",
 					"payload": json.RawMessage(safeJSONOrString(body)),
 				})
-				sess.ClearAuth()
+				sess.ClearAuthOf(sessionKey)
 				errCh <- errors.New("kicked by server (0x1F)")
 				return
 			default:

@@ -154,7 +154,7 @@ export function decodeThemeList(body: Uint8Array): SquareThemeInfo[] {
   for (const raw of pbAllBytes(body, 1)) {
     const themeId = pbFirstNumber(raw, 1);
     if (!themeId) continue;
-    const name = pbFirstString(raw, 9) || pbFirstString(raw, 17) || `Square #${themeId}`;
+    const name = pbFirstString(raw, 9) || pbFirstString(raw, 17) || 'Square';
     const listName = pbFirstString(raw, 17) || name;
     themes.push({
       themeId,
@@ -203,10 +203,10 @@ export function decodeSquarePlayerInfo(raw: Uint8Array): SquarePlayer | null {
   const av = pbFirstBytes(raw, 2);
   const pos = pbFirstBytes(raw, 3);
 
-  let name = `Avatar #${aidBig.toString()}`;
+  let name = 'Avatar';
   let gender: 'FEMALE' | 'MALE' | 'ANIMAL' = 'FEMALE';
   let country = 'US';
-  let skin = '1';
+  let skin = '';
   let badgeIcon = '';
   let whisperStep = 0;
   let pet: SquarePetInfo | null = null;
@@ -218,7 +218,7 @@ export function decodeSquarePlayerInfo(raw: Uint8Array): SquarePlayer | null {
     const sex = pbFirstNumber(av, 4);
     gender = sex === 0 ? 'MALE' : sex === 2 ? 'ANIMAL' : 'FEMALE';
     country = pbFirstString(av, 6) || 'US';
-    skin = pbFirstString(av, 10) || '1';
+    skin = pbFirstString(av, 10);
     badgeIcon = pbFirstString(av, 12);
     whisperStep = pbFirstNumber(av, 19);
     const petRaw = pbFirstBytes(av, 23);
@@ -615,7 +615,7 @@ export class SquareClient {
           if (aid === '0') continue;
           profiles.push({
             aid,
-            name: pbFirstString(raw, 2) || `Avatar #${aid}`,
+            name: pbFirstString(raw, 2) || 'Avatar',
             badgeIcon: pbFirstString(raw, 3),
           });
         }

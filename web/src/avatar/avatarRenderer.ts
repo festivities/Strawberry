@@ -18,6 +18,7 @@ import {
   getHumanSkinColor,
   NODE_NAMES,
   NODE_Z,
+  NODE_Z_BACK,
   TAG_EAR,
   TAG_HEAD,
   TAG_NONE_CHEST,
@@ -47,15 +48,19 @@ export interface AvatarAppearance {
   animal: boolean;
   skin: number;
   items: AvatarRenderItem[];
+  /** Defaults to true, the original's resting direction 0. */
   facingRight?: boolean;
-  animation?: 'idle' | 'walk';
+  /** Seen from behind (walking away from the camera). */
+  back?: boolean;
+  /** Clip name (`idle`, `walk`, or any `ACTION_CLIPS` value). */
+  animation?: string;
+  /** Clock value at which a one-shot clip started. */
+  animationStart?: number;
 }
 
 interface BodyRigAssets {
-  set: 'h' | 'a';
   base: AvbFile;
   idle: AvbFile;
-  walk: AvbFile | null;
   sprites: Map<number, HTMLImageElement>;
   shadow: HTMLImageElement | null;
 }
@@ -141,15 +146,13 @@ export class AvatarEngine {
   private readonly tintCache = new Map<string, HTMLCanvasElement>();
   private readonly dyeCache = new Map<string, HTMLCanvasElement>();
 
+  private readonly clips = new Map<string, AvbFile | null>();
+  private readonly requested = new WeakSet<object>();
+
   private appearance: AvatarAppearance | null = null;
-  private statusText = 'Idle';
 
   setCdnHost(cdnHost: string): void {
     this.cdnHost = cdnHost;
-  }
-
-  getStatus(): string {
-    return this.statusText;
   }
 
   setAppearance(next: AvatarAppearance | null): void {
@@ -157,8 +160,10 @@ export class AvatarEngine {
     if (!next) {
       return;
     }
+    if (this.requested.has(next.items)) return; // same outfit as an earlier frame
+    this.requested.add(next.items);
     const set = next.animal ? 'a' : 'h';
-    void this.ensureBody(set);
+    void this.ensureBody(set, 'f');
     for (const code of BASE_CLOTHES[set]) {
       void this.ensureItem(code);
     }
@@ -189,50 +194,60 @@ export class AvatarEngine {
     }
   }
 
-  private async ensureBody(set: 'h' | 'a'): Promise<BodyRigAssets | null> {
-    const existing = this.bodyLoaded.get(set);
-    if (existing) return existing;
-    const inflight = this.bodyPromises.get(set);
-    if (inflight) return inflight;
+  /** Clip for a view, or null while it loads or when the archive has none. */
+  private clip(set: 'h' | 'a', view: 'f' | 'b', name: string): AvbFile | null {
+    const key = `${set}_${view}_${name}`;
+    const hit = this.clips.get(key);
+    if (hit !== undefined) return hit;
+    this.clips.set(key, null);
+    // Ride pets bring their own rider clips: a path with `{rig}` where the rig prefix goes.
+    const url = name.includes('{rig}')
+      ? resolveAssetUrl(name.replace('{rig}', `${set}_${view}`), this.cdnHost)
+      : `/avatar_data/ani/${key}.avb`;
+    void this.cache.fetchBuffer(url).then(
+      (buf) => this.clips.set(key, parseAvb(buf)),
+      () => undefined,
+    );
+    return null;
+  }
 
-    const task = (async (): Promise<BodyRigAssets | null> => {
-      try {
-        const [baseBuf, idleBuf] = await Promise.all([
-          this.cache.fetchBuffer(`/avatar_data/ani/${set}_f_base.avb`),
-          this.cache.fetchBuffer(`/avatar_data/ani/${set}_f_idle.avb`),
-        ]);
-        const base = parseAvb(baseBuf);
-        const idle = parseAvb(idleBuf);
-        let walk: AvbFile | null = null;
-        try {
-          const walkBuf = await this.cache.fetchBuffer(`/avatar_data/ani/${set}_f_walk.avb`);
-          walk = parseAvb(walkBuf);
-        } catch {
-          // Optional walk clip.
-        }
+  /** Seconds one pass of a front clip takes; null until it has loaded. */
+  clipDuration(animal: boolean, name: string): number | null {
+    return this.clip(animal ? 'a' : 'h', 'f', name)?.duration ?? null;
+  }
 
-        const sprites = new Map<number, HTMLImageElement>();
-        await Promise.all(
-          NODE_NAMES.map(async (name, tag) => {
-            if (name.startsWith('none_')) return;
-            if (set === 'a' && tag === TAG_EAR) return;
-            const img = await this.loadImage(`/avatar_data/body/${set}/${name}.png`);
-            if (img) sprites.set(tag, img);
-          }),
-        );
-        const shadow = await this.loadImage('/avatar_data/body/shadow.png');
-        const rig: BodyRigAssets = { set, base, idle, walk, sprites, shadow };
-        this.bodyLoaded.set(set, rig);
-        this.statusText = `Rig ${set.toUpperCase()} ready (${sprites.size} body parts)`;
-        return rig;
-      } catch {
-        this.statusText = 'Waiting for avatar_data';
-        return null;
-      }
-    })();
-
-    this.bodyPromises.set(set, task);
+  private ensureBody(set: 'h' | 'a', view: 'f' | 'b'): Promise<BodyRigAssets | null> {
+    const key = `${set}_${view}`;
+    let task = this.bodyPromises.get(key);
+    if (!task) {
+      task = this.loadBody(set, view, key);
+      this.bodyPromises.set(key, task);
+    }
     return task;
+  }
+
+  private async loadBody(set: 'h' | 'a', view: 'f' | 'b', key: string): Promise<BodyRigAssets | null> {
+    try {
+      const [baseBuf, idleBuf] = await Promise.all([
+        this.cache.fetchBuffer(`/avatar_data/ani/${key}_base.avb`),
+        this.cache.fetchBuffer(`/avatar_data/ani/${key}_idle.avb`),
+      ]);
+      this.clip(set, view, 'walk');
+      const sprites = new Map<number, HTMLImageElement>();
+      await Promise.all(
+        NODE_NAMES.map(async (name, tag) => {
+          if (name.startsWith('none_') || (tag === TAG_EAR && (set === 'a' || view === 'b'))) return;
+          const img = await this.loadImage(`/avatar_data/body/${set}/${view === 'b' ? 'b' : ''}${name}.png`);
+          if (img) sprites.set(tag, img);
+        }),
+      );
+      const shadow = await this.loadImage('/avatar_data/body/shadow.png');
+      const rig: BodyRigAssets = { base: parseAvb(baseBuf), idle: parseAvb(idleBuf), sprites, shadow };
+      this.bodyLoaded.set(key, rig);
+      return rig;
+    } catch {
+      return null;
+    }
   }
 
   private async ensureItem(code: string): Promise<LoadedItemBundle | null> {
@@ -265,7 +280,8 @@ export class AvatarEngine {
         const aniImages = new Map<string, HTMLImageElement>();
         let aniproj: Map<string, AnSymbol> | null = null;
 
-        const hasAni = parsed.parts.some((p) => p.anis.length > 0);
+        const allParts = [...parsed.parts, ...parsed.backParts];
+        const hasAni = allParts.some((p) => p.anis.length > 0);
         if (hasAni) {
           try {
             const xmlUrl = resolveAssetUrl(`${basePath}/${id}.aniproj`, this.cdnHost);
@@ -277,7 +293,7 @@ export class AvatarEngine {
         }
 
         await Promise.all(
-          parsed.parts.map(async (pt) => {
+          allParts.map(async (pt) => {
             if (!pt.filename || pt.flip === 4 || pt.filename.includes('/') || pt.filename.includes('\\')) {
               return;
             }
@@ -429,14 +445,18 @@ export class AvatarEngine {
       return false;
     }
     const set = this.appearance.animal ? 'a' : 'h';
-    const rig = this.bodyLoaded.get(set);
+    let back = this.appearance.back === true;
+    let rig = this.bodyLoaded.get(`${set}_${back ? 'b' : 'f'}`);
     if (!rig) {
-      void this.ensureBody(set);
-      return false;
+      void this.ensureBody(set, back ? 'b' : 'f');
+      back = false;
+      rig = this.bodyLoaded.get(`${set}_f`); // front view until the back rig has loaded
     }
+    if (!rig) return false;
 
-    const timeSec = timeMs * 0.001;
-    const animFile = this.appearance.animation === 'walk' && rig.walk ? rig.walk : rig.idle;
+    const timeSec = (timeMs - (this.appearance.animationStart ?? 0)) * 0.001;
+    const clipName = this.appearance.animation ?? 'idle';
+    const animFile = (clipName !== 'idle' && this.clip(set, back ? 'b' : 'f', clipName)) || rig.idle;
 
     // Resolve worn items, base clothes fallback, hat hairMask, and body tint.
     let tint: RGB = this.appearance.animal ? getAnimalBodyColor(0) : getHumanSkinColor(this.appearance.skin);
@@ -483,7 +503,7 @@ export class AvatarEngine {
       const pose = sampleAvbNode(animNd, timeSec, false);
 
       const rawImg = rig.sprites.get(tag) ?? null;
-      const img = rawImg ? this.getTinted(`body:${set}:${tag}`, rawImg, tint) : null;
+      const img = rawImg ? this.getTinted(`body:${set}:${back}:${tag}`, rawImg, tint) : null;
       const w = img ? img.width : 1;
       const h = img ? img.height : 1;
 
@@ -500,7 +520,7 @@ export class AvatarEngine {
         sx: pose.sx,
         sy: pose.sy,
         flip: pose.flipped,
-        z: tag === 0 ? 255 : NODE_Z[set][tag - 1],
+        z: tag === 0 ? 255 : (back ? NODE_Z_BACK : NODE_Z)[set][tag - 1],
         kids: [],
       };
       nodes[tag] = node;
@@ -524,45 +544,27 @@ export class AvatarEngine {
       }
     }
 
-    // Special anchor 17 (front clone of none_chest -> none_head).
-    const specialNode: AvTreeNode = {
+    // Anchor 17 (hats): copies of none_chest -> none_head in front of the whole body. `CloneNode::update` 0x29b2b8c
+    // follows position, rotation and scale each frame; the back view leaves the inner copy unlinked.
+    const clone = (n: AvTreeNode | null): AvTreeNode => ({
       img: null,
       w: 1,
       h: 1,
-      x: 0,
-      y: 0,
+      x: n?.x ?? 0,
+      y: n?.y ?? 0,
       ax: 0,
       ay: 0,
-      rot: 0,
-      sx: 1,
-      sy: 1,
+      rot: n?.rot ?? 0,
+      sx: n?.sx ?? 1,
+      sy: n?.sy ?? 1,
       flip: false,
       z: 255,
       kids: [],
-    };
-    const nc = nodes[TAG_NONE_CHEST];
-    const nh = nodes[TAG_NONE_HEAD];
-    if (nc && nh) {
-      const chestClone: AvTreeNode = {
-        img: null,
-        w: 1,
-        h: 1,
-        x: nc.x,
-        y: nc.y,
-        ax: 0,
-        ay: 0,
-        rot: 0,
-        sx: 1,
-        sy: 1,
-        flip: false,
-        z: 255,
-        kids: [],
-      };
-      specialNode.x = nh.x;
-      specialNode.y = nh.y;
-      addChildAt(chestClone, specialNode, 255);
-      addChildAt(root, chestClone, 255);
-    }
+    });
+    const specialNode = clone(back ? null : nodes[TAG_NONE_HEAD]);
+    const chestClone = clone(nodes[TAG_NONE_CHEST]);
+    addChildAt(chestClone, specialNode, 255);
+    addChildAt(root, chestClone, 255);
 
     // Attach worn item parts to body nodes.
     const makePartNode = (bundle: LoadedItemBundle, pt: ArtsItemPart, dyes: DyeTone[]): AvTreeNode | null => {
@@ -627,12 +629,13 @@ export class AvatarEngine {
     };
 
     for (const { bundle, dyes } of resolvedItems) {
-      const { cat, parts, fixedHairSlots } = bundle.parsed;
+      const { cat, fixedHairSlots } = bundle.parsed;
+      const parts = back ? bundle.parsed.backParts : bundle.parsed.parts;
       if (cat === CAT_HEAD) {
         if (parts.length > 0) {
           const rawImg = bundle.partImages.get(parts[0].filename);
           if (rawImg) {
-            headNode.img = this.getTinted(`head:${bundle.code}`, rawImg, tint);
+            headNode.img = this.getTinted(`head:${bundle.code}:${back}`, rawImg, tint);
             headNode.w = rawImg.naturalWidth || rawImg.width;
             headNode.h = rawImg.naturalHeight || rawImg.height;
           }
@@ -654,7 +657,7 @@ export class AvatarEngine {
           if (hairMask !== 0 && ((hairMask >> slot) & 1) === 0) {
             continue;
           }
-          const parent = slot > 0 && nodes[TAG_NONE_HEAD] ? nodes[TAG_NONE_HEAD]! : headNode;
+          const parent = (back ? nodes[pt.anchor] : slot > 0 ? nodes[TAG_NONE_HEAD] : null) ?? headNode;
           const pn = makePartNode(bundle, pt, dyes);
           if (pn) addChildAv(parent, pn, pt.z);
         }
@@ -682,7 +685,9 @@ export class AvatarEngine {
     }
 
     // Draw node tree recursively in Cocos2d z-order.
-    const facingFlip = this.appearance.facingRight ? 1 : -1; // SetDir4(0) faces left (-1)
+    // Front art looks left and back art looks right; the other two directions are mirrored
+    // (`AvActor::UpdateCurReverse` 0x29d7954: reverse is set for dir 0 and dir 2).
+    const facingFlip = (this.appearance.facingRight ?? true) !== back ? -1 : 1;
     const rootMat: AvMat = { a: facingFlip, b: 0, tx: 0, c: 0, d: 1, ty: 0 };
     this.drawNode(ctx, root, rootMat, originX, originY, scale);
     return true;

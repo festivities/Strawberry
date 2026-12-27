@@ -141,11 +141,11 @@ export function decodePartyPlayer(buf: Uint8Array): PartyMemberInfo | null {
   const aid = pbFirstBigInt(buf, 1, 0n).toString();
   if (aid === '0') return null;
   const av = pbFirstBytes(buf, 2);
-  const name = av ? pbFirstString(av, 3, `Avatar #${aid}`) : `Avatar #${aid}`;
+  const name = av ? pbFirstString(av, 3, 'Avatar') : 'Avatar';
   const rawGender = av ? pbFirstString(av, 4, 'FEMALE') : 'FEMALE';
   const gender: 'FEMALE' | 'MALE' | 'ANIMAL' =
     rawGender === 'MALE' || rawGender === 'ANIMAL' ? rawGender : 'FEMALE';
-  const skin = av ? pbFirstString(av, 10, '1') : '1';
+  const skin = av ? pbFirstString(av, 10) : '';
   const itemCodes: string[] = [];
   if (av) {
     for (const it of pbAllBytes(av, 5)) {
@@ -355,10 +355,10 @@ export class RoomPartyClient {
         if (res !== 0 && res !== 6) {
           const msg =
             res === 3
-              ? 'This Room Party has ended.'
+              ? 'The party in progress has ended.'
               : res === 2
-                ? 'Room Party invitation expired.'
-                : 'Unable to join this Room Party (friends/invited only or full).';
+                ? "The invitation period for this room party has ended."
+                : 'Now all rooms are full, please wait and try again.';
           this.cb.onEnterRefused(msg);
           return;
         }

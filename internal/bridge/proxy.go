@@ -125,8 +125,15 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	createAvatar := sess != nil && r.URL.Path == "/v4/create/avatar"
+	if createAvatar {
+		upReq.Header.Del("Accept-Encoding") // the reply is read below: let the transport undo its own gzip
+	}
+
+	var sessionKey string
 	if sess != nil {
-		if avAuth, _, _ := sess.Credentials(); avAuth != "" {
+		var avAuth string
+		if avAuth, sessionKey, _ = sess.Credentials(); avAuth != "" {
 			upReq.Header.Set("Cookie", fmt.Sprintf(`AV_AUTH="%s"`, avAuth))
 			// Cherry My Room thumbnail uploads check AV_AUTH header (CONTRACT §1.2).
 			if strings.HasPrefix(r.URL.Path, "/lineplay/r/") {
@@ -149,7 +156,7 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 			sess.UpdateAVAuth(nextAuth)
 		}
 		if r.URL.Path == "/v4/checkSession" && resp.StatusCode == http.StatusNotFound {
-			sess.ClearAuth()
+			sess.ClearAuthOf(sessionKey)
 		}
 	}
 
@@ -168,7 +175,7 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Inspect /v4/create/avatar 200 to keep BrowserSession's aid/name/sessionKey synchronized immediately.
-	if sess != nil && r.URL.Path == "/v4/create/avatar" && resp.StatusCode == http.StatusOK {
+	if createAvatar && resp.StatusCode == http.StatusOK {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxProxyBodyBytes))
 		if err != nil {
 			http.Error(w, "upstream read failed", http.StatusBadGateway)

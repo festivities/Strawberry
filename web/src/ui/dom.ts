@@ -1,0 +1,94 @@
+export function esc(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** One-colour original icon, tinted with the current text colour. `name` is a UIImage_hd texture. */
+export function icon(name: string): string {
+  return `<i class="lp-ic" style="--ic:url('/ui_assets/UIImage_hd/${name}.png')"></i>`;
+}
+
+/** Full-colour original image; tries `fallback`, then disappears when the operator serves neither. */
+export function art(url: string, className = '', fallback = ''): string {
+  const next = fallback ? ` data-next="${esc(fallback)}"` : '';
+  const onerror = `const n=this.dataset.next;if(n){delete this.dataset.next;this.src=n}else this.remove()`;
+  return `<img class="${className}" src="${esc(url)}"${next} alt="" onerror="${onerror}" />`;
+}
+
+/** The original's wording for a failure; transport details never reach the player. */
+export function errorText(err: unknown, fallback = 'An error has occurred. Please try again.'): string {
+  const text = err instanceof Error ? err.message : '';
+  if (!text) return fallback;
+  if (/\(code \d+\)|^cherry:/i.test(text)) return fallback;
+  if (/HTTP \d|fetch|timed out|closed|disconnected|not connected|network/i.test(text)) {
+    return 'Network Error. Please try again later.';
+  }
+  return text;
+}
+
+/** Runs a full re-render of `root` without losing the caret of someone typing or the scroll of `[data-keep]` parts. */
+export function keepFocus(root: HTMLElement, render: () => void): void {
+  const scroll = new Map(
+    [...root.querySelectorAll<HTMLElement>('[data-keep]')].map((e) => [e.dataset.keep, [e.scrollLeft, e.scrollTop]]),
+  );
+  const old = document.activeElement;
+  const id = old instanceof HTMLInputElement && root.contains(old) ? old.id : '';
+  const caret = id ? (old as HTMLInputElement).selectionStart : null;
+  render();
+  root.querySelectorAll<HTMLElement>('[data-keep]').forEach((e) => {
+    const at = scroll.get(e.dataset.keep);
+    if (at) [e.scrollLeft, e.scrollTop] = at;
+  });
+  const next = id ? document.getElementById(id) : null;
+  if (next instanceof HTMLInputElement) {
+    next.focus({ preventScroll: true });
+    if (caret !== null) next.setSelectionRange(caret, caret);
+  }
+}
+
+/** Avatar actions a player can send in Squares and Room Parties, by the original's state id. */
+export function emoteButtons(): string {
+  const emotes: Array<[number, string]> = [
+    [43, 'Hello'],
+    [14, 'Joy'],
+    [31, 'Smile'],
+    [30, 'Love'],
+    [54, 'Dance'],
+    [33, 'Cry'],
+  ];
+  return emotes
+    .map(([id, name]) => `<button class="lp-chip" type="button" data-emote="${id}">${name}</button>`)
+    .join('');
+}
+
+/** The original's message box. Resolves true for the first button; Esc and `cancel` give false. */
+export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL'): Promise<boolean> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-popup lp-ask';
+  box.innerHTML = `
+    <form method="dialog" class="lp-popup-body">
+      <p>${esc(text)}</p>
+      <div class="sb-btn-row">
+        ${cancel ? `<button class="lp-btn lp-btn-white" value="">${esc(cancel)}</button>` : ''}
+        <button class="lp-btn lp-btn-green" value="ok" autofocus>${esc(ok)}</button>
+      </div>
+    </form>`;
+  document.body.append(box);
+  box.showModal();
+  return new Promise((resolve) => {
+    const done = (e: Event) => {
+      e.preventDefault();
+      const by = (e as SubmitEvent).submitter;
+      box.close();
+      box.remove();
+      resolve(by instanceof HTMLButtonElement && by.value === 'ok');
+    };
+    box.addEventListener('submit', done);
+    box.addEventListener('cancel', done); // Esc
+  });
+}
+
+export const tell = (text: string): Promise<boolean> => ask(text, 'OK', null);

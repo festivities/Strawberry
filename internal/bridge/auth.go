@@ -365,6 +365,10 @@ func (a *authCoordinator) loginWithUniqueCode(ctx context.Context, sess *Browser
 		return errors.New("guest/generate missing accessToken")
 	}
 
+	// Cherry kicks the account's previous sockets when a new session starts. Ours close first, so this browser does not
+	// mistake its own new login for someone else's.
+	sess.CloseAllWS()
+
 	// 2. GET /v4/createSession with Cookie: cc=<accessToken>
 	csReq, err := http.NewRequestWithContext(ctx, http.MethodGet, a.server.cfg.UpstreamHTTPS+"/v4/createSession", nil)
 	if err != nil {
@@ -572,7 +576,7 @@ func (a *authCoordinator) handleSessionCheck(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"loggedIn": false})
 		return
 	}
-	avAuth, _, _ := sess.Credentials()
+	avAuth, sessionKey, _ := sess.Credentials()
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.server.cfg.UpstreamHTTPS+"/v4/checkSession", nil)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
@@ -589,7 +593,7 @@ func (a *authCoordinator) handleSessionCheck(w http.ResponseWriter, r *http.Requ
 
 	if resp.StatusCode == http.StatusNotFound {
 		// CONTRACT §1.2: checkSession 404 means session ended (duplicate login / delete / ban).
-		sess.ClearAuth()
+		sess.ClearAuthOf(sessionKey)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{
 			"loggedIn": false,
 			"error":    "session_expired",

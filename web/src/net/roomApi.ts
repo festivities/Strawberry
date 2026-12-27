@@ -262,7 +262,7 @@ export async function fetchFriendRoom(aid: string, floor = 1): Promise<RoomEnter
     roomInfo: normalizeRoomInfo((res.roomInfo ?? {}) as Record<string, unknown>, level),
     ownMaxGroundLevel: String(res.ownMaxGroundLevel ?? 'LEVEL_2'),
     availMaxGroundLevel: String(res.availMaxGroundLevel ?? 'LEVEL_2'),
-    name: String(res.name ?? `Avatar #${aid}`),
+    name: String(res.name ?? 'Avatar'),
     hostAvatarId: aid,
   };
 }
@@ -274,7 +274,7 @@ export async function fetchRandomRoom(): Promise<RoomEnterResponse> {
     roomInfo: normalizeRoomInfo((res.room ?? {}) as Record<string, unknown>, 'LEVEL_1'),
     ownMaxGroundLevel: String(res.ownMaxGroundLevel ?? 'LEVEL_2'),
     availMaxGroundLevel: String(res.availMaxGroundLevel ?? 'LEVEL_2'),
-    name: `Avatar #${hostAid}`,
+    name: 'Avatar',
     hostAvatarId: hostAid,
   };
 }

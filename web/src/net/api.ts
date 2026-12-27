@@ -55,6 +55,8 @@ export async function startAuth(devName?: string): Promise<AuthStartResponse> {
 
 export async function checkSession(): Promise<SessionCheckResponse> {
   const resp = await fetch('/api/auth/session', { credentials: 'same-origin' });
+  // Only 401 means the session is gone; a gateway error says nothing about it.
+  if (!resp.ok && resp.status !== 401) throw new Error(`Session check failed (HTTP ${resp.status})`);
   return (await resp.json()) as SessionCheckResponse;
 }
 

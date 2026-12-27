@@ -1,10 +1,10 @@
 import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
 
-export type StageBackdrop = 'login' | 'home' | 'create' | 'closet';
+export type StageBackdrop = 'login' | 'create' | 'closet';
 
 /**
  * Cross-platform stage canvas supporting HiDPI DPR scaling, authentic LINE PLAY 10.1.0
- * scene backdrops (closet_bg, avatar_create_bg2, main_bg_home, common_bg_sky + clouds + grass,
+ * scene backdrops (closet_bg, avatar_create_bg2, common_bg_sky + clouds + grass,
  * fashionshop_deco_stage podium), live 60 FPS .avb avatar rendering, and Pointer Events.
  */
 export class StageRenderer {
@@ -19,6 +19,8 @@ export class StageRenderer {
   private stageOffsetXRatio = 0.5;
   private stageOffsetYRatio = 0.68;
   private backdrop: StageBackdrop = 'login';
+  private active = true;
+  private showAvatar = true;
   private activePointers = new Map<number, { x: number; y: number }>();
   private lastPinchDist = 0;
   private readonly bgImages = new Map<string, HTMLImageElement | null>();
@@ -46,6 +48,12 @@ export class StageRenderer {
     this.backdrop = kind;
   }
 
+  /** The world screens cover the stage, so it stops drawing under them. */
+  setActive(active: boolean, showAvatar: boolean): void {
+    this.active = active;
+    this.showAvatar = showAvatar;
+  }
+
   setAvatar(appearance: AvatarAppearance | null): void {
     this.avatarEngine.setAppearance(appearance);
   }
@@ -66,7 +74,6 @@ export class StageRenderer {
       'common_bg_sky.png',
       'common_bg_cloud.png',
       'common_bg_grass_01.png',
-      'main_bg_home.png',
       'avatar_create_bg2.png',
       'closet_bg.png',
       'fashionshop_deco_stage.png',
@@ -185,13 +192,13 @@ export class StageRenderer {
         grass && grass.naturalHeight > 0 ? Math.max(h * 0.14, grass.naturalHeight * dpr * 0.75) : 0;
       const cloud = this.bgImages.get('common_bg_cloud.png');
       if (cloud && cloud.naturalWidth > 0) {
-        const ch = Math.max(h * 0.24, cloud.naturalHeight * dpr * 0.85);
-        const cw = (cloud.naturalWidth / cloud.naturalHeight) * ch;
-        const offset = -((t * 10 * dpr) % cw);
-        const cy = h - gh * 0.72 - ch;
+        // Whole-pixel tiles: overlapping or fractional ones show the seam between two half-transparent edges.
+        const ch = Math.round(Math.max(h * 0.24, cloud.naturalHeight * dpr * 0.85));
+        const cw = Math.round((cloud.naturalWidth / cloud.naturalHeight) * ch);
+        const offset = -Math.round((t * 10 * dpr) % cw);
+        const cy = Math.round(h - gh * 0.35 - ch);
         ctx.save();
-        ctx.globalAlpha = 0.92;
-        for (let x = offset; x < w + cw; x += cw - 2) {
+        for (let x = offset; x < w; x += cw) {
           ctx.drawImage(cloud, x, cy, cw, ch);
         }
         ctx.restore();
@@ -201,20 +208,6 @@ export class StageRenderer {
         for (let x = 0; x < w + gw; x += gw - 2) {
           ctx.drawImage(grass, x, h - gh, gw, gh);
         }
-      }
-      return;
-    }
-
-    if (this.backdrop === 'home') {
-      const meadow = this.bgImages.get('main_bg_home.png');
-      if (meadow) {
-        this.drawCover(ctx, meadow, 0, 0, w, h, 0.5);
-      } else {
-        const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.7);
-        g.addColorStop(0, '#D4DF38');
-        g.addColorStop(1, '#94C334');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
       }
       return;
     }
@@ -258,13 +251,13 @@ export class StageRenderer {
   }
 
   private frame = (ts: number): void => {
-    this.resize();
-    const ctx = this.ctx2d;
+    const ctx = this.active ? this.ctx2d : null;
     if (!ctx) {
       this.rafId = requestAnimationFrame(this.frame);
       return;
     }
 
+    this.resize();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -277,7 +270,8 @@ export class StageRenderer {
 
     const ox = w * this.stageOffsetXRatio + this.panX * dpr;
     const oy = h * this.stageOffsetYRatio + this.panY * dpr;
-    const baseScale = Math.min(w, h) / 400;
+    // The avatar is about 205 units tall and stays below the top bar.
+    const baseScale = Math.min(Math.min(w, h) / 400, (h * this.stageOffsetYRatio - 64 * dpr) / 205);
     const drawScale = baseScale * this.zoom;
 
     // Draw the authentic LINE PLAY pink spotlight stage podium beneath the avatar in Creation & Closet
@@ -290,7 +284,7 @@ export class StageRenderer {
       }
     }
 
-    this.avatarEngine.draw(ctx, ts, ox, oy, drawScale);
+    if (this.showAvatar) this.avatarEngine.draw(ctx, ts, ox, oy, drawScale);
 
     this.rafId = requestAnimationFrame(this.frame);
   };

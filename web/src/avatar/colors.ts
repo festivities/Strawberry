@@ -44,6 +44,44 @@ export const NODE_Z: Record<'h' | 'a', readonly number[]> = {
   a: [160, 178, 2, 194, 1, 123, 129, 231, 239, 140, 146, 164, 170, 193],
 };
 
+// The same table's back-view rows (0x3006308, 0x3006328); the back rig has no ear node.
+export const NODE_Z_BACK: Record<'h' | 'a', readonly number[]> = {
+  h: [181, 199, 2, 234, 1, 223, 216, 153, 147, 185, 191, 161, 167, 0],
+  a: [188, 206, 2, 241, 1, 228, 221, 160, 154, 192, 198, 168, 174, 0],
+};
+
+/** Animation clip by actor state id, for the states players can trigger ([S] record order of `ct_actor.awd`). */
+export const ACTION_CLIPS: Readonly<Record<number, string>> = {
+  10: 'away_sleep',
+  12: 'away_look',
+  13: 'away_stretching',
+  14: 'away_joy',
+  15: 'away_sneeze',
+  16: 'heart_get',
+  26: 'ct_question',
+  27: 'ct_tumbling',
+  28: 'ct_surprise',
+  29: 'ct_attack',
+  30: 'ct_love',
+  31: 'ct_smile',
+  32: 'ct_angry',
+  33: 'ct_cry',
+  35: 'idle_joy',
+  43: 'away_wave',
+  44: 'away_gym',
+  53: 'away_dance_01',
+  54: 'away_dance_02',
+  55: 'away_dance_03',
+  56: 'away_dance_04',
+  57: 'away_dance_05',
+  58: 'away_situp',
+  68: 'hello',
+  73: 'iloveu',
+  83: 'soul',
+  89: 'highfive',
+  105: 'idle_soul',
+};
+
 // g_akHBC (0x3c11950): 17 human skin tones by index 0..16.
 export const HUMAN_SKIN_COLORS: readonly RGB[] = [
   [255, 232, 203],
@@ -141,6 +179,12 @@ export const ANIMAL_BODY_COLORS: Readonly<Record<number, RGB>> = {
   233900215: [95, 75, 78],
   233900216: [190, 230, 248],
 };
+
+/** Skin tone index from the wire (`"000"`..`"016"`); anything else is tone 0, as in the original's colour lookup. */
+export function skinNumber(s: string | undefined): number {
+  const n = Number.parseInt(s ?? '', 10);
+  return n >= 0 && n < HUMAN_SKIN_COLORS.length ? n : 0;
+}
 
 export function getHumanSkinColor(index: number): RGB {
   if (index >= 0 && index < HUMAN_SKIN_COLORS.length) {

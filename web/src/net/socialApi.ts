@@ -233,7 +233,7 @@ export async function fetchProfile(aid: string): Promise<AvatarProfile> {
   const r = data.result ?? {};
   return {
     avatarId: String(r.avatarId ?? aid),
-    name: r.name ?? `Avatar #${aid}`,
+    name: r.name ?? 'Avatar',
     gender: r.gender,
     online: Boolean(r.online),
     friendStatus: r.friendStatus ?? -1,
@@ -282,7 +282,7 @@ export async function dmCreateRoom(
   if (reply.resultCode !== 0 || !reply.payload?.roomId) {
     throw new Error(
       reply.resultCode === 402
-        ? 'You must be friends before starting a 1:1 chat.'
+        ? 'Check your friend status and re-enter the chat.'
         : `Unable to open chat room (code ${reply.resultCode}).`,
     );
   }
@@ -331,7 +331,7 @@ export async function dmSendMessage(
 ): Promise<{ msgSn: number; msgTimeSec: number }> {
   const trimmed = msg.trim();
   if (!trimmed) {
-    throw new Error('Message cannot be empty.');
+    throw new Error('Just type what you want to say and press send.');
   }
   const reply = await ws.sendChatCmd<{ msgSn?: number; msgTimeSec?: number }>(3001, {
     roomId,
@@ -341,7 +341,7 @@ export async function dmSendMessage(
   if (reply.resultCode !== 0 || !reply.payload?.msgSn) {
     throw new Error(
       reply.resultCode === 402
-        ? 'Message rejected (you may no longer be friends).'
+        ? 'Check your friend status and re-enter the chat.'
         : `Send failed (code ${reply.resultCode}).`,
     );
   }
@@ -418,8 +418,8 @@ export function classifyPushNotification(
     }
     return {
       kind: 'chat_dm',
-      title: 'New Message',
-      text: push.content || 'You received a new 1:1 message.',
+      title: 'Chat',
+      text: push.content || 'You have a new message.',
       senderAid: sndr,
       roomId,
       msgSn,
@@ -431,10 +431,10 @@ export function classifyPushNotification(
     const isAccept = params.pType === 'FRA';
     return {
       kind: isAccept ? 'friend_accept' : 'friend_request',
-      title: isAccept ? 'Friend Accepted' : 'Friend Request',
+      title: isAccept ? 'Friends' : 'Friend Request',
       text:
         push.content ||
-        (isAccept ? 'Accepted your friend request!' : 'Sent you a friend request!'),
+        (isAccept ? 'Accepted your Friend Request.' : 'Sent you a Friend Request.'),
       senderAid: push.sender,
       badgeInfo,
     };
@@ -443,8 +443,8 @@ export function classifyPushNotification(
   if (push.catg === 'heart' || params.pType === 'HTR' || params.pType === 'PHR') {
     return {
       kind: 'heart',
-      title: 'Heart Received',
-      text: push.content || 'Sent you a Heart!',
+      title: 'Hearts',
+      text: push.content || 'You received a Heart.',
       senderAid: push.sender,
       badgeInfo,
     };

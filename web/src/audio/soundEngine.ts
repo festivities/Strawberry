@@ -114,9 +114,7 @@ export function buildSoundCandidateUrls(
     urls.push(resolveAssetUrl(cherryPath, cdnHost));
   }
   urls.push(`/sound_assets/${encodeURIComponent(filename)}`);
-  if (!cdnHost) {
-    urls.push(cherryPath);
-  }
+  urls.push(cherryPath);
   return urls;
 }
 

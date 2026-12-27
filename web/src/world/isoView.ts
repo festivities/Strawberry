@@ -1,0 +1,863 @@
+import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { ACTION_CLIPS } from '../avatar/colors';
+import { AssetCache } from '../net/cache';
+import { itemAssetBasePath } from '../avatar/itemcode';
+import { resolveAssetUrl } from '../net/urls';
+import {
+  InteriorSprites,
+  decodePng,
+  interiorFootprint,
+  interiorOrigin,
+  type InteriorSprite,
+} from './interior';
+import {
+  AVATAR_HEIGHT,
+  AVATAR_SCALE,
+  TILE_HALF_H,
+  TILE_HALF_W,
+  WALK_SPEED,
+  dir4,
+  findTilePath,
+  nativeScale,
+  simplifyPath,
+  squarePxToTile,
+  squareTileToPx,
+  tileKey,
+  type Dir4,
+  type TileCoord,
+  type WorldPoint,
+} from './iso';
+import { PetSprites } from './pets';
+import { parseWorldPack, type MapPackObject, type WorldGround } from './mworldpack';
+
+const UI = '/ui_assets/UIImage_hd/';
+export const WORLD_FONT = "'Noto Sans Variable', 'Noto Sans', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans TC', 'Noto Sans Thai', sans-serif";
+
+/** Ground objects (`CInObjectStatic::CalculateZOrder` types 15 and 17) always lie under everything else. */
+const FLOOR_CATEGORIES = new Set([15, 17]);
+
+export interface IsoActor {
+  aid: string;
+  name: string;
+  isLocal: boolean;
+  px: number;
+  py: number;
+  dir: Dir4;
+  appearance: AvatarAppearance;
+  /** Straight segments still to walk. */
+  route: WorldPoint[];
+  onArrive?: () => void;
+  bubble: { text: string; until: number; whisper: boolean } | null;
+  action: { clip: string; start: number } | null;
+}
+
+export interface PlacedObject {
+  code: string;
+  tx: number;
+  ty: number;
+  dir: number;
+}
+
+interface FollowPet {
+  code: string;
+  px: number;
+  py: number;
+  dir: Dir4;
+  walking: boolean;
+  riding: boolean;
+}
+
+/** A pet stops this far from its owner. */
+const PET_GAP = 95;
+
+interface HitBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hit: () => void;
+}
+
+const uiImages = new Map<string, HTMLImageElement>();
+
+/** Original UI texture, or null until it has loaded (or when the operator serves none). */
+export function uiImage(name: string): HTMLImageElement | null {
+  let img = uiImages.get(name);
+  if (!img) {
+    img = new Image();
+    img.src = `${UI}${name}.png`;
+    uiImages.set(name, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+/** Nine-slice draw of an @2x texture into CSS px. Insets are in texture px. */
+function nineSlice(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  inset: number,
+): void {
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  const d = Math.min(inset / 2, w / 2, h / 2);
+  const sx = [0, inset, iw - inset, iw];
+  const sy = [0, inset, ih - inset, ih];
+  const dx = [x, x + d, x + w - d, x + w];
+  const dy = [y, y + d, y + h - d, y + h];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+      const dw = dx[i + 1] - dx[i];
+      const dh = dy[j + 1] - dy[j];
+      if (dw > 0 && dh > 0) {
+        ctx.drawImage(img, sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j], dx[i], dy[j], dw, dh);
+      }
+    }
+  }
+}
+
+/**
+ * Shared isometric scene for Garden, Square and My Room: camera and gestures, native walking, the map's own tile
+ * layer, placed objects with the original anchors, avatars, name labels and speech bubbles.
+ */
+export abstract class IsoView {
+  protected readonly canvas: HTMLCanvasElement;
+  protected readonly ctx: CanvasRenderingContext2D;
+  protected readonly cache = new AssetCache();
+  protected readonly avatars = new AvatarEngine();
+  protected readonly sprites = new InteriorSprites(this.cache, () => this.cdnHost);
+  protected readonly actors = new Map<string, IsoActor>();
+  private readonly petSprites = new PetSprites(this.cache, () => this.cdnHost);
+  /** Follow pets by owner aid. */
+  private readonly followers = new Map<string, FollowPet>();
+
+  protected cdnHost = '';
+  protected mapSize = 60;
+  protected localAid = '';
+  protected width = 1;
+  protected height = 1;
+  protected camX = 0;
+  protected camY = 0;
+  protected showActors = true;
+  /** Camera zoom in the original's units: 1 shows 640 world px across a phone. */
+  protected zoom = 1;
+  protected minZoom = 0.4;
+  protected maxZoom = 1.8;
+  /** CSS px per world px. */
+  protected scale = 1;
+
+  protected ground: WorldGround | null = null;
+  protected mapObjects: MapPackObject[] = [];
+  protected blocked: ReadonlySet<number> = new Set();
+  private atlas: HTMLImageElement | null = null;
+  private loadedMap = '';
+
+  private dpr = 1;
+  private rafId = 0;
+  private lastTime = 0;
+  /** The camera was placed by hand and no longer follows the local avatar. */
+  protected panned = false;
+  private marker: WorldPoint | null = null;
+  private hitBoxes: HitBox[] = [];
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private drag: { x: number; y: number; camX: number; camY: number; moved: boolean } | null = null;
+  private pinch: { dist: number; zoom: number } | null = null;
+  private readonly abort = new AbortController();
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas2D unavailable');
+    this.ctx = ctx;
+    window.addEventListener('resize', this.resize, { signal: this.abort.signal });
+    this.bindPointers();
+    this.resize();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  destroy(): void {
+    cancelAnimationFrame(this.rafId);
+    this.abort.abort();
+  }
+
+  setCdnHost(host: string): void {
+    this.cdnHost = host;
+    this.avatars.setCdnHost(host);
+  }
+
+  /** Extra objects of the scene besides the map's own, in any order. */
+  protected objects(): Iterable<PlacedObject> {
+    return [];
+  }
+
+  /** Ground colour of a tile where the map has no art, or null for none. */
+  protected abstract fallbackTile(tx: number, ty: number): string | null;
+  protected abstract drawBackdrop(ctx: CanvasRenderingContext2D): void;
+  /** Called at the start of each straight segment the local avatar walks. */
+  protected onSegment(_from: IsoActor, _to: WorldPoint, _dir: Dir4): void {}
+  protected onActorTap(_actor: IsoActor): void {}
+  /** Handles a tap that hit no avatar; returns true when it consumed it. */
+  protected onGroundTap(_world: WorldPoint): boolean {
+    return false;
+  }
+  protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number): void {}
+  /** Drawn on the bare ground, under every object. */
+  protected drawUnderlay(_ctx: CanvasRenderingContext2D): void {}
+  protected drawOverlay(_ctx: CanvasRenderingContext2D, _now: number): void {}
+  protected nameStyle(actor: IsoActor): { fill: string; prefix?: string } {
+    return { fill: actor.isLocal ? '#fff36b' : '#ffffff' };
+  }
+
+  // ---- map ----
+
+  protected async loadMap(folder: 'garden' | 'world', stem: string): Promise<void> {
+    if (this.loadedMap === stem) return;
+    this.loadedMap = stem;
+    this.ground = null;
+    this.atlas = null;
+    this.mapObjects = [];
+    this.blocked = new Set();
+    try {
+      const url = resolveAssetUrl(`/${folder}/${encodeURIComponent(stem)}.mworldpack`, this.cdnHost);
+      const pack = await parseWorldPack(await this.cache.fetchBuffer(url));
+      if (this.loadedMap !== stem) return;
+      if (pack.ground) {
+        this.ground = pack.ground;
+        this.mapSize = pack.ground.width;
+        this.blocked = pack.ground.blocked;
+        this.minZoom = Math.max(0.2, pack.ground.minZoom || 0.2);
+        this.maxZoom = Math.min(3, pack.ground.maxZoom || 1.8);
+      }
+      this.mapObjects = pack.objects;
+      const png = pack.tiles.get(pack.tileNames[0]);
+      const atlas = png ? await decodePng(png) : null;
+      if (this.loadedMap === stem) this.atlas = atlas;
+    } catch {
+      // The operator serves no such map: the fallback ground stays.
+    }
+  }
+
+  protected tilePx(tx: number, ty: number): WorldPoint {
+    return squareTileToPx(tx, ty, this.mapSize);
+  }
+
+  protected pxTile(px: number, py: number): TileCoord {
+    return squarePxToTile(px, py, this.mapSize);
+  }
+
+  // ---- actors ----
+
+  protected putActor(
+    aid: string,
+    name: string,
+    appearance: AvatarAppearance,
+    at: WorldPoint,
+    teleport = false,
+  ): IsoActor {
+    const old = this.actors.get(aid);
+    if (old) {
+      old.name = name;
+      old.appearance = appearance;
+      if (teleport) {
+        old.px = at.px;
+        old.py = at.py;
+        old.route = [];
+      }
+      return old;
+    }
+    const actor: IsoActor = {
+      aid,
+      name,
+      isLocal: aid === this.localAid,
+      px: at.px,
+      py: at.py,
+      dir: 0,
+      appearance,
+      route: [],
+      bubble: null,
+      action: null,
+    };
+    this.actors.set(aid, actor);
+    return actor;
+  }
+
+  getActor(aid: string): IsoActor | undefined {
+    return this.actors.get(aid);
+  }
+
+  /** Another player walks straight to the target the server relayed (`MoveActor` with a one-point path). */
+  protected moveActor(aid: string, target: WorldPoint): void {
+    const actor = this.actors.get(aid);
+    if (!actor || actor.isLocal) return;
+    actor.action = null;
+    actor.route = [target];
+  }
+
+  say(aid: string, text: string, whisper = false): void {
+    const actor = this.actors.get(aid);
+    if (actor) actor.bubble = { text, until: performance.now() + 6500, whisper };
+  }
+
+  /** Plays the original animation of an actor state id once. */
+  playAction(aid: string, state: number): void {
+    const actor = this.actors.get(aid);
+    const clip = ACTION_CLIPS[state];
+    if (actor && clip) actor.action = { clip, start: performance.now() };
+  }
+
+  /** Gives an avatar its follow pet (or none). */
+  protected setPet(aid: string, code: string | null, riding = false): void {
+    const owner = this.actors.get(aid);
+    const old = this.followers.get(aid);
+    if (!code || !owner) this.followers.delete(aid);
+    else if (old?.code === code) old.riding = riding;
+    else this.followers.set(aid, { code, px: owner.px + PET_GAP, py: owner.py, dir: 0, walking: false, riding });
+  }
+
+  // ponytail: pets trail their owner here instead of running the original's behaviour tree and pet_move relay, so
+  // two players may see one pet in slightly different places.
+  private stepPets(dt: number): void {
+    for (const [aid, pet] of this.followers) {
+      const owner = this.actors.get(aid);
+      if (!owner) {
+        this.followers.delete(aid);
+        continue;
+      }
+      const dx = owner.px - pet.px;
+      const dy = owner.py - pet.py;
+      const dist = Math.hypot(dx, dy);
+      pet.walking = owner.route.length > 0 ? dist > PET_GAP : dist > PET_GAP + 5;
+      if (pet.riding) {
+        pet.px = owner.px;
+        pet.py = owner.py;
+        pet.dir = owner.dir;
+        pet.walking = owner.route.length > 0;
+      } else if (pet.walking) {
+        const step = Math.min(WALK_SPEED * dt, dist - PET_GAP);
+        pet.dir = dir4(dx, dy);
+        pet.px += (dx / dist) * step;
+        pet.py += (dy / dist) * step;
+      }
+    }
+  }
+
+  private drawPet(ctx: CanvasRenderingContext2D, pet: FollowPet, now: number, rider?: (y: number) => void): void {
+    const p = this.toScreen(pet.px, pet.py);
+    const r = 300 * this.scale;
+    if (p.x < -r || p.x > this.width + r || p.y < 0 || p.y > this.height + r) return;
+    const s = this.scale;
+    const back = pet.dir === 1 || pet.dir === 2;
+    const base = ctx.getTransform();
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(s, s);
+    // Front art looks left and back art right, like the avatars.
+    this.petSprites.draw(
+      ctx,
+      pet.code,
+      pet.walking ? 'walk' : 'idle',
+      back,
+      pet.dir === 0 || pet.dir === 2,
+      now / 1000,
+      rider &&
+        ((x, y) => {
+          ctx.save();
+          ctx.setTransform(base);
+          ctx.translate(x * s, 0);
+          rider(y * s);
+          ctx.restore();
+        }),
+    );
+    ctx.restore();
+  }
+
+  /** Whether avatars must walk around a placed object. */
+  protected isSolid(_o: PlacedObject): boolean {
+    return true;
+  }
+
+  /** The map's own collision plus the footprints of the objects placed on it. */
+  private blockedNow(): Set<number> {
+    const out = new Set(this.blocked);
+    for (const o of this.objects()) {
+      const info = this.isSolid(o) ? this.sprites.get(o.code, o.dir)?.info : undefined;
+      if (!info || FLOOR_CATEGORIES.has(info.category)) continue;
+      const f = interiorFootprint(info, o.dir);
+      for (let x = 0; x < f.w; x++) for (let y = 0; y < f.h; y++) out.add(tileKey(o.tx + x, o.ty + y));
+    }
+    return out;
+  }
+
+  walkTo(target: WorldPoint, onArrive?: () => void): void {
+    const local = this.actors.get(this.localAid);
+    if (!local) return;
+    const blocked = this.blockedNow();
+    const start = this.pxTile(local.px, local.py);
+    const last = this.mapSize - 1;
+    const path = findTilePath(
+      start,
+      this.pxTile(target.px, target.py),
+      blocked,
+      { minX: 0, maxX: last, minY: 0, maxY: last },
+      6000,
+    );
+    this.panned = false;
+    local.action = null;
+    if (path.length === 0) {
+      onArrive?.();
+      return;
+    }
+    local.route = simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty));
+    local.onArrive = onArrive;
+    this.marker = local.route[local.route.length - 1];
+    this.startSegment(local);
+  }
+
+  private startSegment(actor: IsoActor): void {
+    const next = actor.route[0];
+    actor.dir = dir4(next.px - actor.px, next.py - actor.py);
+    if (actor.isLocal) this.onSegment(actor, next, actor.dir);
+  }
+
+  private stepActor(actor: IsoActor, dt: number, now: number): void {
+    let left = WALK_SPEED * dt;
+    while (actor.route.length > 0 && left > 0) {
+      const next = actor.route[0];
+      const dx = next.px - actor.px;
+      const dy = next.py - actor.py;
+      const dist = Math.hypot(dx, dy);
+      if (dist > left) {
+        actor.dir = dir4(dx, dy);
+        actor.px += (dx / dist) * left;
+        actor.py += (dy / dist) * left;
+        break;
+      }
+      left -= dist;
+      actor.px = next.px;
+      actor.py = next.py;
+      actor.route.shift();
+      if (actor.route.length > 0) {
+        this.startSegment(actor);
+      } else if (actor.isLocal) {
+        this.marker = null;
+        const done = actor.onArrive;
+        actor.onArrive = undefined;
+        done?.();
+      }
+    }
+    if (actor.bubble && now > actor.bubble.until) actor.bubble = null;
+
+    const a = actor.appearance;
+    a.facingRight = actor.dir <= 1;
+    a.back = actor.dir === 1 || actor.dir === 2;
+    if (actor.route.length > 0) {
+      a.animation = 'walk';
+      a.animationStart = 0;
+    } else if (actor.action) {
+      const seconds = this.avatars.clipDuration(a.animal, actor.action.clip) ?? 3;
+      if (now - actor.action.start > seconds * 1000) actor.action = null;
+      a.animation = actor.action?.clip ?? 'idle';
+      a.animationStart = actor.action?.start ?? 0;
+    } else {
+      a.animation = 'idle';
+      a.animationStart = 0;
+    }
+  }
+
+  // ---- camera and input ----
+
+  recenter(): void {
+    const local = this.actors.get(this.localAid);
+    if (local) this.focus(local);
+  }
+
+  protected focus(at: WorldPoint): void {
+    this.camX = at.px;
+    this.camY = at.py + AVATAR_HEIGHT / 2;
+    this.panned = false;
+  }
+
+  protected setZoom(zoom: number): void {
+    this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, zoom));
+    this.scale = this.zoom * nativeScale(this.width, this.height);
+  }
+
+  protected toScreen(px: number, py: number): { x: number; y: number } {
+    return {
+      x: (px - this.camX) * this.scale + this.width / 2,
+      y: (this.camY - py) * this.scale + this.height / 2,
+    };
+  }
+
+  protected toWorld(x: number, y: number): WorldPoint {
+    return {
+      px: (x - this.width / 2) / this.scale + this.camX,
+      py: this.camY - (y - this.height / 2) / this.scale,
+    };
+  }
+
+  private readonly resize = (): void => {
+    const rect = this.canvas.getBoundingClientRect();
+    this.width = Math.max(1, rect.width || window.innerWidth);
+    this.height = Math.max(1, rect.height || window.innerHeight);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(this.width * this.dpr);
+    this.canvas.height = Math.round(this.height * this.dpr);
+    this.setZoom(this.zoom);
+  };
+
+  private bindPointers(): void {
+    const signal = this.abort.signal;
+    const at = (e: PointerEvent) => {
+      const rect = this.canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+    const spread = () => {
+      const [a, b] = [...this.pointers.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    this.canvas.style.touchAction = 'none';
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.canvas.setPointerCapture(e.pointerId);
+        const p = at(e);
+        this.pointers.set(e.pointerId, p);
+        if (this.pointers.size === 1) {
+          this.drag = { ...p, camX: this.camX, camY: this.camY, moved: false };
+        } else {
+          this.drag = null;
+          if (this.pointers.size === 2) this.pinch = { dist: spread(), zoom: this.zoom };
+        }
+      },
+      { signal },
+    );
+    this.canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (!this.pointers.has(e.pointerId)) return;
+        const p = at(e);
+        this.pointers.set(e.pointerId, p);
+        if (this.pinch && this.pointers.size === 2) {
+          if (this.pinch.dist > 10) this.setZoom((this.pinch.zoom * spread()) / this.pinch.dist);
+        } else if (this.drag) {
+          const dx = p.x - this.drag.x;
+          const dy = p.y - this.drag.y;
+          if (this.drag.moved || Math.hypot(dx, dy) > 8) {
+            this.drag.moved = true;
+            this.panned = true;
+            this.camX = this.drag.camX - dx / this.scale;
+            this.camY = this.drag.camY + dy / this.scale;
+          }
+        }
+      },
+      { signal },
+    );
+    const release = (e: PointerEvent, tap: boolean) => {
+      if (!this.pointers.delete(e.pointerId)) return;
+      const clicked = tap && this.drag && !this.drag.moved;
+      this.pinch = null;
+      this.drag = null;
+      if (clicked) {
+        const p = at(e);
+        this.tap(p.x, p.y);
+      }
+    };
+    this.canvas.addEventListener('pointerup', (e) => release(e, true), { signal });
+    this.canvas.addEventListener('pointercancel', (e) => release(e, false), { signal });
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+      },
+      { passive: false, signal },
+    );
+  }
+
+  private tap(x: number, y: number): void {
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const b = this.hitBoxes[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        b.hit();
+        return;
+      }
+    }
+    const world = this.toWorld(x, y);
+    if (!this.onGroundTap(world)) this.walkTo(world);
+  }
+
+  protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void): void {
+    this.hitBoxes.push({ x, y, w, h, hit });
+  }
+
+  // ---- drawing ----
+
+  private readonly loop = (now: number): void => {
+    const dt = this.lastTime ? Math.min(0.1, (now - this.lastTime) / 1000) : 0;
+    this.lastTime = now;
+    for (const actor of this.actors.values()) this.stepActor(actor, dt, now);
+    this.stepPets(dt);
+    const local = this.actors.get(this.localAid);
+    if (local && !this.panned) {
+      const follow = Math.min(1, dt * 6);
+      this.camX += (local.px - this.camX) * follow;
+      this.camY += (local.py + AVATAR_HEIGHT / 2 - this.camY) * follow;
+    }
+
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.hitBoxes = [];
+    this.drawBackdrop(ctx);
+    this.drawGround(ctx);
+    this.drawUnderlay(ctx);
+    this.drawScene(ctx, now);
+    this.drawOverlay(ctx, now);
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  /** Atlas cell of a tile, or -1. */
+  protected cell(tx: number, ty: number): number {
+    return this.ground ? this.ground.cells[ty * this.mapSize + tx] : -1;
+  }
+
+  protected atlasImage(): HTMLImageElement | null {
+    return this.atlas;
+  }
+
+  private drawGround(ctx: CanvasRenderingContext2D): void {
+    const atlas = this.atlasImage();
+    const cols = atlas ? Math.max(1, Math.round(atlas.naturalWidth / 84)) : 1;
+    const s = this.scale;
+    // ponytail: draws every visible tile per frame; cache sectors to canvases if far zoom-out gets slow on phones.
+    const corners = [
+      this.toWorld(0, 0),
+      this.toWorld(this.width, 0),
+      this.toWorld(0, this.height),
+      this.toWorld(this.width, this.height),
+    ].map((p) => this.pxTile(p.px, p.py));
+    const n = this.mapSize - 1;
+    const minX = Math.max(0, Math.floor(Math.min(...corners.map((c) => c.tx))) - 1);
+    const maxX = Math.min(n, Math.ceil(Math.max(...corners.map((c) => c.tx))) + 1);
+    const minY = Math.max(0, Math.floor(Math.min(...corners.map((c) => c.ty))) - 1);
+    const maxY = Math.min(n, Math.ceil(Math.max(...corners.map((c) => c.ty))) + 1);
+    const hw = TILE_HALF_W * s;
+    const hh = TILE_HALF_H * s;
+    for (let ty = minY; ty <= maxY; ty++) {
+      for (let tx = minX; tx <= maxX; tx++) {
+        const w = this.tilePx(tx, ty);
+        const c = this.toScreen(w.px, w.py);
+        if (c.x + hw < 0 || c.x - hw > this.width || c.y + hh < 0 || c.y - hh > this.height) continue;
+        const cell = this.cell(tx, ty);
+        if (atlas && cell >= 0) {
+          // `MpLayerSector::GetTextureRect` (0x2ba60d0) and `AddTile` (0x2ba6668).
+          const sx = (cell % cols) * 84 + 1;
+          const sy = Math.floor(cell / cols) * 42 + 1;
+          ctx.drawImage(atlas, sx, sy, 82, 41, c.x - 41 * s, c.y - 19 * s, 82 * s, 41 * s);
+          continue;
+        }
+        const fill = this.ground && atlas ? null : this.fallbackTile(tx, ty);
+        if (!fill) continue;
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y - hh - 0.5);
+        ctx.lineTo(c.x + hw + 0.5, c.y);
+        ctx.lineTo(c.x, c.y + hh + 0.5);
+        ctx.lineTo(c.x - hw - 0.5, c.y);
+        ctx.fill();
+      }
+    }
+  }
+
+  protected drawSprite(ctx: CanvasRenderingContext2D, sprite: InteriorSprite, o: PlacedObject): void {
+    const c = this.tilePx(o.tx, o.ty);
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const layer of sprite.layers) {
+      const at = interiorOrigin(sprite.info, o.dir, layer.layer, c.px, c.py);
+      const w = layer.img.naturalWidth * this.scale;
+      const h = layer.img.naturalHeight * this.scale;
+      const p = this.toScreen(at.left, at.bottom);
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y - h);
+      x1 = Math.max(x1, p.x + w);
+      y1 = Math.max(y1, p.y);
+      if (p.x > this.width || p.x + w < 0 || p.y < 0 || p.y - h > this.height) continue;
+      this.blit(ctx, layer.img, layer.flip, p.x, p.y - h, w, h);
+    }
+    if (x1 > 0 && x0 < this.width && y1 > 0 && y0 < this.height) this.onObjectDrawn(o, x0, y0, x1 - x0, y1 - y0);
+  }
+
+  protected blit(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    flip: boolean,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (!flip) {
+      ctx.drawImage(img, x, y, w, h);
+      return;
+    }
+    ctx.save();
+    ctx.translate(x + w, y);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, 0, 0, w, h);
+    ctx.restore();
+  }
+
+  private drawScene(ctx: CanvasRenderingContext2D, now: number): void {
+    const flat: Array<{ o: PlacedObject; s: InteriorSprite }> = [];
+    const solid: typeof flat = [];
+    for (const list of [this.mapObjects, this.objects()]) {
+      for (const o of list) {
+        const s = this.sprites.get(o.code, o.dir);
+        if (s) (FLOOR_CATEGORIES.has(s.info.category) ? flat : solid).push({ o, s });
+      }
+    }
+    // `CalculateZOrder`: 100 * (tileX + 1000 * tileY).
+    const byTile = (a: { o: PlacedObject }, b: { o: PlacedObject }) => a.o.ty - b.o.ty || a.o.tx - b.o.tx;
+    flat.sort(byTile);
+    solid.sort(byTile);
+    for (const { o, s } of flat) this.drawSprite(ctx, s, o);
+    this.drawMarker(ctx, now);
+
+    const shown = this.showActors ? [...this.actors.values()].sort((a, b) => b.py - a.py) : [];
+    const actors: Array<{ px: number; py: number; draw: () => void }> = [];
+    for (const a of shown) {
+      const pet = this.followers.get(a.aid);
+      if (pet && !pet.riding) actors.push({ px: pet.px, py: pet.py, draw: () => this.drawPet(ctx, pet, now) });
+      actors.push({
+        px: a.px,
+        py: a.py,
+        draw: () => {
+          if (pet?.riding) this.drawPet(ctx, pet, now, (lift) => this.drawActor(ctx, a, now, lift, pet.code));
+          else this.drawActor(ctx, a, now);
+        },
+      });
+    }
+    actors.sort((a, b) => b.py - a.py);
+    const tiles = new Map(actors.map((a) => [a, this.pxTile(a.px, a.py)]));
+    for (const { o, s } of solid) {
+      const f = interiorFootprint(s.info, o.dir);
+      for (let i = 0; i < actors.length; ) {
+        const t = tiles.get(actors[i])!;
+        const behind =
+          t.tx < o.tx + f.w - 0.5 && t.ty < o.ty + f.h - 0.5 && (t.tx < o.tx - 0.5 || t.ty < o.ty - 0.5);
+        if (behind) actors.splice(i, 1)[0].draw();
+        else i++;
+      }
+      this.drawSprite(ctx, s, o);
+    }
+    for (const a of actors) a.draw();
+    // Labels stay readable above scenery, as the original's bubble layer does.
+    for (const a of shown) this.drawLabels(ctx, a);
+  }
+
+  /** The original's bouncing arrow over the walk target (`move_arrow`). */
+  private drawMarker(ctx: CanvasRenderingContext2D, now: number): void {
+    if (!this.marker) return;
+    const p = this.toScreen(this.marker.px, this.marker.py);
+    const s = this.scale;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 3 * s;
+    const pulse = 1 + 0.12 * Math.sin(now / 130);
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, 26 * s * pulse, 13 * s * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  private drawActor(ctx: CanvasRenderingContext2D, actor: IsoActor, now: number, lift = 0, mount = ''): void {
+    const p = this.toScreen(actor.px, actor.py);
+    const s = this.scale * AVATAR_SCALE;
+    const h = AVATAR_HEIGHT * s;
+    if (p.x < -h || p.x > this.width + h || p.y < 0 || p.y > this.height + h) return;
+    const ride = mount && `${itemAssetBasePath(mount)}/{rig}_ride_idle_action.avb`;
+    this.avatars.setAppearance(ride ? { ...actor.appearance, animation: ride, animationStart: 0 } : actor.appearance);
+    this.avatars.draw(ctx, now, p.x, p.y + lift, s);
+    if (!actor.isLocal) {
+      this.addHitBox(p.x - 45 * s, p.y - h, 90 * s, h, () => this.onActorTap(actor));
+    }
+  }
+
+  private drawLabels(ctx: CanvasRenderingContext2D, actor: IsoActor): void {
+    const p = this.toScreen(actor.px, actor.py);
+    if (p.x < -200 || p.x > this.width + 200) return;
+    const { fill, prefix } = this.nameStyle(actor);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.font = `700 12px ${WORLD_FONT}`;
+    const label = `${prefix ?? ''}${actor.name}`;
+    ctx.strokeStyle = 'rgba(40, 32, 28, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.strokeText(label, p.x, p.y + 12);
+    ctx.fillStyle = fill;
+    ctx.fillText(label, p.x, p.y + 12);
+    if (actor.bubble) {
+      this.drawBubble(ctx, p.x, p.y - (AVATAR_HEIGHT + 8) * this.scale, actor.bubble.text, actor.bubble.whisper);
+    }
+  }
+
+  /** `WorldChatNormalBubble.plist`: stretched bubble, centred tail, 9 pt bold text. */
+  protected drawBubble(ctx: CanvasRenderingContext2D, x: number, tip: number, text: string, whisper = false): void {
+    ctx.font = `700 13px ${WORLD_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = wrapText(text, 190, (t) => ctx.measureText(t).width);
+    const w = Math.max(45, Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 24);
+    const h = Math.max(35, lines.length * 17 + 16);
+    const left = Math.max(4, Math.min(this.width - w - 4, x - w / 2));
+    const top = tip - h - 11;
+    const body = uiImage(whisper ? 'world_bg_chatting_msg_04' : 'world_bg_chatting_msg_02');
+    const tail = uiImage(whisper ? 'world_bg_chatting_tail_msg_06' : 'world_bg_chatting_tail_msg_02');
+    if (body) {
+      if (tail) ctx.drawImage(tail, x - 19, top + h - 5, 35, 18);
+      nineSlice(ctx, body, left, top, w, h, 34);
+    } else {
+      ctx.fillStyle = whisper ? '#ff6d77' : '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(left, top, w, h, 14);
+      ctx.moveTo(x - 6, top + h - 1);
+      ctx.lineTo(x, top + h + 10);
+      ctx.lineTo(x + 6, top + h - 1);
+      ctx.fill();
+    }
+    ctx.fillStyle = whisper ? '#ffffff' : '#000000';
+    lines.forEach((l, i) => ctx.fillText(l, left + w / 2, top + h / 2 + (i - (lines.length - 1) / 2) * 17));
+  }
+}
+
+/** Greedy wrap that also breaks scripts without spaces; at most four lines. */
+export function wrapText(text: string, max: number, measure: (t: string) => number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const part of text.match(/\s+|[\u0e00-\u9fff\uac00-\ud7af]|[^\s\u0e00-\u9fff\uac00-\ud7af]+/g) ?? ['']) {
+    let rest = part;
+    while (rest) {
+      if (measure(line + rest) <= max) {
+        line += rest;
+        break;
+      }
+      if (line.trim()) {
+        lines.push(line.trim());
+        line = '';
+        rest = rest.trimStart();
+        continue;
+      }
+      let n = rest.length - 1;
+      while (n > 1 && measure(rest.slice(0, n)) > max) n--;
+      lines.push(rest.slice(0, Math.max(1, n)));
+      rest = rest.slice(Math.max(1, n));
+    }
+  }
+  if (line.trim() || lines.length === 0) lines.push(line.trim());
+  return lines.length > 4 ? [...lines.slice(0, 3), `${lines[3]}…`] : lines;
+}

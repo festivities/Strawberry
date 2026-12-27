@@ -22,35 +22,13 @@ export class AssetCache {
       return mem;
     }
 
-    if (typeof caches !== 'undefined') {
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        const hit = await cache.match(url);
-        if (hit && hit.ok) {
-          const buf = await hit.arrayBuffer();
-          this.remember(url, buf);
-          return buf;
-        }
-        const resp = await fetch(url, { credentials: 'same-origin' });
-        if (!resp.ok) {
-          throw new Error(`asset HTTP ${resp.status}: ${url}`);
-        }
-        try {
-          await cache.put(url, resp.clone());
-        } catch {
-          // Quota exceeded or opaque cache failure — continue without blocking gameplay.
-        }
-        const buf = await resp.arrayBuffer();
-        this.remember(url, buf);
-        return buf;
-      } catch {
-        // Fall through to plain fetch if Cache API is blocked.
-      }
-    }
-
-    const resp = await fetch(url, { credentials: 'same-origin' });
-    if (!resp.ok) {
-      throw new Error(`asset HTTP ${resp.status}: ${url}`);
+    // CacheStorage may be missing, blocked or full; the network then answers alone.
+    const cache = typeof caches === 'undefined' ? null : await caches.open(CACHE_NAME).catch(() => null);
+    let resp = await cache?.match(url).catch(() => undefined);
+    if (!resp) {
+      resp = await fetch(url, { credentials: 'same-origin' });
+      if (!resp.ok) throw new Error(`asset HTTP ${resp.status}: ${url}`);
+      await cache?.put(url, resp.clone()).catch(() => undefined);
     }
     const buf = await resp.arrayBuffer();
     this.remember(url, buf);

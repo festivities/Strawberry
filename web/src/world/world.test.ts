@@ -86,6 +86,7 @@ describe('.mworldpack binary parser', () => {
     sector.set(new TextEncoder().encode('RUOT00001'), 417 + 12);
     sv.setFloat32(417 + 30, 32.5, true);
     sv.setFloat32(417 + 34, 37.25, true);
+    sector[417 + 38] = 3;
 
     const worldRec = await buildPackRecord('garden_test.mworld', new Uint8Array([1, 2, 3, 4]));
     const sectorRec = await buildPackRecord('msector_0_0', sector);
@@ -99,9 +100,24 @@ describe('.mworldpack binary parser', () => {
     const pack = pbConcat(magic, worldRec, one, sectorRec, one, tileRec);
     const parsed = await parseWorldPack(pack);
     expect(parsed.worldName).toBe('garden_test.mworld');
-    expect(parsed.objects).toEqual([{ idx: 77, code: 'RUOT00001', tx: 32.5, ty: 37.25 }]);
+    expect(parsed.objects).toEqual([{ idx: 77, code: 'RUOT00001', tx: 32.5, ty: 37.25, dir: 3 }]);
     expect(parsed.tileNames).toEqual(['floor.png']);
     expect(parsed.tiles.get('floor.png')?.[0]).toBe(0x89);
+  });
+});
+
+describe('.mworldpack inflate', () => {
+  it('reads records far larger than a stream buffer', async () => {
+    const big = new Uint8Array(400_000).map((_, i) => (i * 31) % 251);
+    const u32 = (n: number) => new Uint8Array(new Uint32Array([n]).buffer);
+    const pack = pbConcat(
+      u32(MWORLDPACK_MAGIC),
+      await buildPackRecord('w', new Uint8Array([1])),
+      u32(0),
+      u32(1),
+      await buildPackRecord('tile_1.png', big),
+    );
+    expect((await parseWorldPack(pack)).tiles.get('tile_1.png')).toEqual(big);
   });
 });
 

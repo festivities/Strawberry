@@ -84,3 +84,25 @@ Target host profile: **co-located on the same Linux `x86_64` VPS as Cherry** (Ub
 - **Bridge CPU:** zero image rendering, zero audio transcoding, zero heavy JSON rewrites; Go bridge only relays frames, performs lightweight AES-128-CFB128 (`crypto/aes` AES-NI on `x86_64`), and proxies REST.
 - **Startup bundle size:** keep initial JS/CSS lean (target **< 300 KB gzipped** before lazy chunks) so mobile devices on cellular load quickly.
 - **Network cadence:** match native client movement/chat rates; never poll endpoints in tight loops.
+
+---
+
+## Native facts recovered 2026-12-28 `[S]` (libgame.so 10.1.0 arm64 unless noted)
+
+**Movement.** `SbActor` ctor 0x2b1e614 sets a 0.02 s step; `GetSpeedFromNextPos` 0x2b1d4fc = `dist / 5 * 0.02 s`, so every actor walks **250 world px/s** (a mount divides by its speed rate). Paths are cut to straight segments (`MpPathManager::ToSimplifyPathFind_LineCollision` 0x2ba9fbc), one move message per segment, action 1. `CalcDir4WithTargetPos` 0x2b1ec10: 0 right-front, 1 right-back, 2 left-back, 3 left-front; `UpdateCurReverse` 0x29d7954 mirrors 0 and 2 (front art looks left, back art right). Avatar scale 1.0; the screen is 640 units wide.
+
+**Avatar tracks.** `_OpenAVBFile` 0x299efdc ends, for every clip that is not a base rig, by copying the `chest` track to `none_chest` and `head` to `none_head`: clips never key those two nodes, which carry the far arm and the back hair. `CloneNode::update` 0x29b2b8c mirrors position, rotation and scale onto the anchor-17 (hat) copy each frame. Hair parts name their own node (front 4, back hair 5).
+
+**Item file back view.** `1409_iteminfo.artsitem` holds a second part list (`1_*.png`); back z rows at 0x3006308 / 0x3006328; clips `h_b_*` / `a_b_*`.
+
+**Map packs.** World record: spawn, zoom limits, palette, collision byte blocked if `(v & 4) == 0 && (v & 3) != 0`. Sector: 20x20 tile bytes (index + 1) and 40-byte objects (dir at +38); an object spanning sectors repeats under one index. Atlas cell `(a % cols * 84 + 1, a / cols * 42 + 1, 82, 41)` (`GetTextureRect` 0x2ba60d0, `AddTile` 0x2ba6668).
+
+**Interior sprites.** Fields [4]/[5] size, [18] direction mask (2 bits per direction: layers l0, l1), [19..34] offsets; a missing direction uses its mirror `3 - dir`. `CalculateImageOffset` 0x29df888; z = `100 * (tx + 1000 * ty)`, categories 15 and 17 always lowest. Room walls: 80x356 strips repeating every 2 tiles, 7 rows of 45 px; `FloorPattern` 0x2ba0e00.
+
+**Pets.** DragonBones 2.3: bone transforms are global, back view is armature `<name>_b`, a rider sits in slot `ride_pos` between the pet's layers and plays `{h,a}_{f,b}_ride_idle_action.avb` from the pet's folder. World scale 1 is `[I]`.
+
+**Actor states** (`ct_actor.awd` record order): 1 idle, 2 walk, 14 joy, 30 love, 31 smile, 33 cry, 43 wave, 54 dance, 89 high five.
+
+**MENU.** `HomeNew_Menu.plist` (board), `HomeNew_MenuList_cell.plist` (4 x 64x84). Icons are server art cached in `hmmn_icn_img/<row>_dp.png` and `mdsp_icn_img/<row>_dp.png`.
+
+**Cherry behaviour worth knowing.** Garden move requests (agent 10 ch 7) are ignored from every client and Cherry simulates wandering, so Strawberry sends none. Skin tone is `"000"`..`"016"`; anything else is tone 0. A shop purchase takes one currency per request. Diary photos: multipart field `filedata`, `params` JSON with `name == oid == <aid>_<unix seconds>`, post with `imageTypeKind: "obs"`.

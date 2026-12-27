@@ -83,4 +83,12 @@ describe('avb parser and CCRotateTo/CCRotateBy evaluator', () => {
     expect(pRev.dx).toBeCloseTo(-7.5);
     expect(pRev.dy).toBeCloseTo(1.0);
   });
+
+  it('moves the back-hair node with the head in clips, but not in the base rig', () => {
+    const clip = parseAvb(buildSyntheticAvb());
+    expect(sampleAvbNode(clip.nodes.get('none_head'), 0.5)).toEqual(sampleAvbNode(clip.nodes.get('head'), 0.5));
+    const base = buildSyntheticAvb();
+    new Uint8Array(base)[2] = 1;
+    expect(parseAvb(base).nodes.has('none_head')).toBe(false);
+  });
 });

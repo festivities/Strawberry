@@ -218,6 +218,14 @@ export function parseAvb(buffer: ArrayBuffer): AvbFile {
     });
   }
 
+  // `_OpenAVBFile` ends by copying two tracks: clips never key the hidden nodes that carry back hair and the far arm.
+  if (!isBase) {
+    for (const [from, to] of [['chest', 'none_chest'], ['head', 'none_head']]) {
+      const src = nodes.get(from);
+      if (src) nodes.set(to, { ...src, name: to });
+    }
+  }
+
   return {
     isBase,
     hasScale,

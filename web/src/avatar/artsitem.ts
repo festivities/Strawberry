@@ -33,7 +33,8 @@ export interface ParsedArtsItem {
   hairMask: number; // bitmask of visible hair slots under a hat (0 = no mask)
   dyed: boolean;
   fixedHairSlots: boolean;
-  parts: ArtsItemPart[];
+  parts: ArtsItemPart[]; // front view
+  backParts: ArtsItemPart[]; // back view (second list of `SbItemTableLoader_Custom_V1` 0x2acf380)
 }
 
 const MAX_PARTS = 128;
@@ -121,51 +122,54 @@ export function parseArtsItem(itemId: number, text: string): ParsedArtsItem | nu
     }
   }
 
-  const count = p.int();
-  if (count < 0 || count > MAX_PARTS) {
-    return null;
-  }
-
-  const parts: ArtsItemPart[] = [];
-  for (let i = 0; i < count; i++) {
-    const anchor = p.int();
-    const z = p.int();
-    p.int();
-    p.int();
-    const x = p.float();
-    const y = p.float();
-    const filename = p.str();
-    let flip = 0;
-    let partSlot = 0;
-    for (let w = 0; w < wide; w++) {
-      const v = p.int();
-      if (w === 0) flip = v;
-      else if (w === 1) partSlot = v;
+  const readParts = (): ArtsItemPart[] | null => {
+    const count = p.int();
+    if (count < 0 || count > MAX_PARTS) return null;
+    const list: ArtsItemPart[] = [];
+    for (let i = 0; i < count; i++) {
+      const anchor = p.int();
+      const z = p.int();
+      p.int();
+      p.int();
+      const x = p.float();
+      const y = p.float();
+      const filename = p.str();
+      let flip = 0;
+      let partSlot = 0;
+      for (let w = 0; w < wide; w++) {
+        const v = p.int();
+        if (w === 0) flip = v;
+        else if (w === 1) partSlot = v;
+      }
+      const aniCnt = p.int();
+      if (aniCnt < 0 || aniCnt > MAX_ANI_PARTS) {
+        return null;
+      }
+      const anis: ArtsAniAttachment[] = [];
+      for (let a = 0; a < aniCnt; a++) {
+        const symIdx = p.int();
+        p.int(); // unused
+        const aniZ = p.int();
+        const angle = p.int();
+        p.int(); // scale
+        p.int(); // alpha
+        const dx = p.int();
+        const dy = p.int();
+        anis.push({
+          symbol: `IA_${symIdx}`,
+          aniZ,
+          angle,
+          dx,
+          dy,
+        });
+      }
+      list.push({ anchor, z, x, y, filename, flip, slot: partSlot, anis });
     }
-    const aniCnt = p.int();
-    if (aniCnt < 0 || aniCnt > MAX_ANI_PARTS) {
-      return null;
-    }
-    const anis: ArtsAniAttachment[] = [];
-    for (let a = 0; a < aniCnt; a++) {
-      const symIdx = p.int();
-      p.int(); // unused
-      const aniZ = p.int();
-      const angle = p.int();
-      p.int(); // scale
-      p.int(); // alpha
-      const dx = p.int();
-      const dy = p.int();
-      anis.push({
-        symbol: `IA_${symIdx}`,
-        aniZ,
-        angle,
-        dx,
-        dy,
-      });
-    }
-    parts.push({ anchor, z, x, y, filename, flip, slot: partSlot, anis });
-  }
+    return list;
+  };
+  const parts = readParts();
+  if (!parts) return null;
+  const backParts = readParts() ?? [];
 
   return {
     id: itemId,
@@ -176,5 +180,6 @@ export function parseArtsItem(itemId: number, text: string): ParsedArtsItem | nu
     dyed,
     fixedHairSlots,
     parts,
+    backParts,
   };
 }

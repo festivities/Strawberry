@@ -15,6 +15,7 @@ describe('soundEngine', () => {
     expect(buildSoundCandidateUrls('BGM_main_garden.ogg', '530', 'cdn.example.org')).toEqual([
       'https://cdn.example.org/arts_sound_en_00530/BGM_main_garden.ogg',
       '/sound_assets/BGM_main_garden.ogg',
+      '/arts_sound_en_00530/BGM_main_garden.ogg',
     ]);
     expect(buildSoundCandidateUrls('FX_click_st.ogg', '530', '')).toEqual([
       '/sound_assets/FX_click_st.ogg',
