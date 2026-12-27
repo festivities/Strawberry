@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (Phase 4 complete & verified via gate + live Room Edit save/reload, two-player Room Party join/walk/chat bubbles, and Charlotte desktop/mobile tests; ready for Phase 5 Squares).
+Last revision: 2026-12-28 (Phase 5 complete & verified via gate + live two-player Square join/walk/public chat/private Whisper/High-Five and Charlotte desktop/mobile tests; ready for Phase 6 hardening).
 
 ---
 
@@ -107,11 +107,15 @@ Goal: Seamless real-time interaction and 100% shared progression with `.apk` / `
   - Live Room Party HUD (Host/Join/End Party, multi-floor switcher, Invite Friends, Visit Friend / Random Room, live speech-bubble chat bar with mobile `--kb-inset` support, emotes, guest Bow & Heart popup).
 - **Verification (`[V]`):** `scripts/gate.ps1` green (26/26 Vitest, Go `-race`, Linux `amd64` static build, `59.7 kB` JS + `6.8 kB` CSS gzipped); live lab verification (`Berry` + `Peach`) verified Edit Mode move+rotate+`POST /v4/room/save/new` persistence across reload, live two-player Room Party (`2 here`, Peach join toast, Peach walk & chat, Berry `"Welcome Peach!"` speech bubble round-trip over Agent 4), and clean Desktop (`1440×900`) & iPhone (`390×844`) visual screenshots in `charlotte` (including compact mobile HUD fix).
 
-### Phase 5 — Squares (`:10000` Square Agent)
-- **IDA (`NaSquareScene`, `NaWorldChatListLayer`, `SQUARE::*`) + Cherry `internal/lpn/square*.go` 1:1 reconstruction:**
-  - Square picker (all Cherry-configured Squares + seasonal map revisions), numbered 20-player room list, enter/switch/leave.
-  - Live multiplayer rendering of up to 20 avatars + pets, walking, in-world chat bubbles, whispers (`square_whisper.go`), high-fives (`square_highfive.go`), emotes/actions, player profile tap popup.
-- **Verification:** Browser player joins a Square with `.apk` player(s); movement, outfits, chat bubbles, whispers, and high-fives are mutually visible and responsive on mobile Safari + desktop.
+### Phase 5 — Squares (`:10000` Agent 7) — COMPLETE `[V]` (2026-12-28)
+- **Square Agent 7 Gateway Client & Unit Tests (`web/src/net/squareWs.ts`, `web/src/world/iso.ts`, `web/src/world/square.test.ts`, `web/src/audio/soundEngine.ts`):**
+  - Exact 1:1 `squareTileToPx`/`squarePxToTile` projection across variable map sizes (`N=120..220`, `px = 40*(N+tx-ty)`, `py = 20*(2N-1-tx-ty)`).
+  - Full `:10000` Agent 7 client (`0x31` open → `cr_login_req` `0` with bridge-injected `sessionKey`+`aid` → `rc_login_res` `131073`/`131074` → `cr_themelist_req` `1` → `cr_room_enter_req` `2` public & secret code rooms `1..9999` → `rc_room_enter_res` `6` → `cr_room_relaystart_req` `5` → `rc_room_relaystart_res` `8` + `adduser`/`deluser` `2`/`3` + `move` `6`/`9` + `chat` `8`/`11` + `action` `9`/`12` + `whisper` `10`/`13` full `eWHISPER_STEP` 0..7 + `highfive` `18`/`26`/`27` + `playerlist` `24` + follow/ride pets `AvatarInfo.pet#23` & `rc_pet_ride_res` `120`).
+  - Theme-aware Square BGM (`BGM_square_global`, `BGM_square_cafee`, `BGM_square_island`, `BGM_square_shibuya`, `BGM_square_ocean`, `BGM_square_park`) and SFX (`fx_square_entry`, `fx_square_chatsend`, `fx_square_whispersend`, `fx_square_hifive`).
+- **20-Player Isometric Square Renderer & Authentic LINE PLAY UI (`web/src/world/squareRenderer.ts`, `web/src/ui/squareView.ts`, `main.ts`, `styles.css`):**
+  - 60 FPS isometric renderer supporting variable `MapSize`, real `/world/<mapFile>.mworldpack` loading + themed LINE PLAY plaza fallback palettes, up to 20 simultaneous `.avb` skeletal avatars + pets, painter's `py` depth sorting, public & private whisper speech bubbles, emote pills, high-five `✋` badges, bounded local A* tap-to-walk, Pointer Events pan/pinch/zoom, and player tap hitboxes.
+  - Square Picker (all 20 Cherry visible Squares with live population counts + optional Code Room `1..9999`), live Square HUD (`👥 N/20` roster modal, Switch Square, Center, Leave), non-disruptive public/private chat & emotes bar (`--kb-inset` mobile keyboard aware), incoming Whisper Accept/Decline banner, active Whisper mode toggle, and Player Tap Popup (**✋ High-Five**, **💬 Whisper**, **♥ Heart**, **Garden**, **Room**).
+- **Verification (`[V]`):** `scripts/gate.ps1` green (31/31 Vitest, Go `-race`, Linux `amd64` static build, `72.9 kB` JS + `7.2 kB` CSS gzipped); live two-player lab verification (`Berry` + `Peach` in Treasure Island) verified live 20-Square picker, simultaneous two-player join (`2/20`), walking, mutual public chat bubbles, full private 1:1 Whisper handshake (`Accept` → mutual `🔒` private messages), **High-Five** (`cr 18` → `rc 27` `1/5 today` confirmed on both clients), and clean Desktop (`1440×900`) & iPhone (`390×844`, exact `scrollWidth: 390`) visual screenshots in `charlotte`.
 
 ### Phase 6 — VPS Hardening, Cross-Browser Polish & Public Auth Readiness
 - Service Worker + IndexedDB LRU asset cache (size cap + graceful recovery from iOS Safari 7-day eviction; zero upfront 293 MB dump).

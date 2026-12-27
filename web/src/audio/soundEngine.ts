@@ -21,7 +21,12 @@ export type SceneBgm =
   | 'garden'
   | 'myroom'
   | 'friendroom'
-  | 'square';
+  | 'square'
+  | 'square_city'
+  | 'square_cafe'
+  | 'square_island'
+  | 'square_shibuya'
+  | 'square_ocean';
 
 export type GameSfx =
   | 'click'
@@ -35,7 +40,11 @@ export type GameSfx =
   | 'gather'
   | 'fish_hit'
   | 'fish_get'
-  | 'reward';
+  | 'reward'
+  | 'square_entry'
+  | 'square_chat'
+  | 'square_whisper'
+  | 'square_hifive';
 
 /** Exact 1:1 `ct_sound.awd` filenames (with graceful fallback to APK-bundled OGGs). */
 export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
@@ -48,7 +57,29 @@ export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
   myroom: ['BGM_myroom_mono.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
   friendroom: ['BGM_youroom_mono.ogg', 'BGM_myroom_mono.ogg', 'BGM_create_mono.ogg'],
   square: ['BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
+  square_city: ['BGM_square_global.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
+  square_cafe: ['BGM_square_cafee.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
+  square_island: ['BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
+  square_shibuya: ['BGM_square_shibuya.ogg', 'BGM_square_global.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
+  square_ocean: ['BGM_square_ocean.ogg', 'BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
 };
+
+export function squareThemeBgm(themeId: number): SceneBgm {
+  switch (themeId) {
+    case 1:
+      return 'square_city';
+    case 3:
+      return 'square_cafe';
+    case 6:
+      return 'square_island';
+    case 8:
+      return 'square_shibuya';
+    case 24:
+      return 'square_ocean';
+    default:
+      return 'square';
+  }
+}
 
 export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   click: ['FX_click_st.ogg'],
@@ -63,6 +94,10 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   fish_hit: ['fx_gd_fishinghit.ogg', 'fx_fish_hit.ogg', 'FX_click_st.ogg'],
   fish_get: ['fx_fish_get.ogg', 'FX_quest_complete_st.ogg'],
   reward: ['FX_quest_complete_st.ogg', 'FX_buy_complete_st.ogg'],
+  square_entry: ['fx_square_entry.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
+  square_chat: ['fx_square_chatsend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
+  square_whisper: ['fx_square_whispersend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
+  square_hifive: ['fx_square_hifive.ogg', 'FX_quest_complete_st.ogg', 'FX_click_st.ogg'],
 };
 
 const MUTE_STORAGE_KEY = 'strawberry.audio.muted';

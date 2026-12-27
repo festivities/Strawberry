@@ -17,6 +17,7 @@ import { DressupController } from './ui/dressupView';
 import { GardenController } from './ui/gardenView';
 import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
+import { SquareController } from './ui/squareView';
 
 type NavTab = 'home' | 'dressup' | 'dm' | 'garden' | 'room' | 'square';
 
@@ -69,7 +70,9 @@ let dressup: DressupController | null = null;
 let social: SocialController | null = null;
 let garden: GardenController | null = null;
 let roomCtrl: RoomController | null = null;
+let squareCtrl: SquareController | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
+let pendingRoomTarget: { aid: string; name?: string } | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function installVisualViewportTracking(): void {
@@ -184,6 +187,7 @@ function initShell(): void {
       social?.reset();
       garden?.reset();
       roomCtrl?.reset();
+      squareCtrl?.reset();
       state.badges = emptyBadges();
       state.error = 'This account was signed in on another device. Please sign in again.';
       render();
@@ -220,6 +224,23 @@ function initShell(): void {
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
       void refreshBalances();
+    },
+  });
+
+  squareCtrl = new SquareController({
+    cdnHost: () => state.bootstrap?.cdnHost ?? '',
+    onBalanceChanged: () => {
+      void refreshBalances();
+    },
+    onVisitGarden: (aid, name) => {
+      pendingGardenTarget = { aid, name };
+      state.activeTab = 'garden';
+      render();
+    },
+    onVisitRoom: (aid, name) => {
+      pendingRoomTarget = { aid, name };
+      state.activeTab = 'room';
+      render();
     },
   });
 
@@ -423,6 +444,7 @@ function render(): void {
     social?.unmount();
     garden?.unmount();
     roomCtrl?.unmount();
+    squareCtrl?.unmount();
     mainEl.className = 'sb-main';
     mainEl.innerHTML = `
       <section class="lp-popup">
@@ -451,6 +473,7 @@ function render(): void {
     social?.unmount();
     garden?.unmount();
     roomCtrl?.unmount();
+    squareCtrl?.unmount();
     stage?.setAvatar(null);
     mainEl.className = 'sb-main';
     const mode = boot.authModes[0] ?? 'unknown';
@@ -506,18 +529,21 @@ function render(): void {
     social?.unmount();
     garden?.unmount();
     roomCtrl?.unmount();
+    squareCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-studio';
     dressup?.mount(mainEl, acc.aid || '0');
   } else if (state.activeTab === 'dm') {
     dressup?.unmount();
     garden?.unmount();
     roomCtrl?.unmount();
+    squareCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-social';
     social?.mount(mainEl, acc.aid || '0');
   } else if (state.activeTab === 'garden') {
     dressup?.unmount();
     social?.unmount();
     roomCtrl?.unmount();
+    squareCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-garden';
     const target = pendingGardenTarget;
     pendingGardenTarget = null;
@@ -526,13 +552,24 @@ function render(): void {
     dressup?.unmount();
     social?.unmount();
     garden?.unmount();
+    squareCtrl?.unmount();
     mainEl.className = 'sb-main sb-main-garden';
-    roomCtrl?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`);
+    const target = pendingRoomTarget;
+    pendingRoomTarget = null;
+    roomCtrl?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`, target?.aid);
+  } else if (state.activeTab === 'square') {
+    dressup?.unmount();
+    social?.unmount();
+    garden?.unmount();
+    roomCtrl?.unmount();
+    mainEl.className = 'sb-main sb-main-garden';
+    squareCtrl?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`);
   } else {
     dressup?.unmount();
     social?.unmount();
     garden?.unmount();
     roomCtrl?.unmount();
+    squareCtrl?.unmount();
     if (state.activeTab === 'home') {
       mainEl.className = 'sb-main sb-main-home';
       mainEl.innerHTML = `
@@ -714,6 +751,7 @@ async function handleLogout(): Promise<void> {
     social?.reset();
     garden?.reset();
     roomCtrl?.reset();
+    squareCtrl?.reset();
     state.badges = emptyBadges();
     await logout();
     state.account = null;

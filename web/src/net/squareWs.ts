@@ -1,0 +1,650 @@
+import { idToCode } from '../avatar/itemcode';
+import {
+  pbAllBytes,
+  pbBytes,
+  pbConcat,
+  pbFirstBigInt,
+  pbFirstBytes,
+  pbFirstNumber,
+  pbFirstString,
+  pbScan,
+  pbVarint,
+} from './proto';
+
+/**
+ * Live 20-player Square Agent 7 (:10000) gateway client over Strawberry's binary /ws/gateway bridge.
+ * Static-confirmed [S] against Cherry internal/lpn/{square,squares,square_whisper,square_highfive,square_pets}.go.
+ * Session key & aid injection on cr_login_req (msgid=0) is performed server-side by Strawberry's Go bridge.
+ */
+
+export const SQUARE_AGENT = 7;
+export const SQUARE_OPEN_BYTE1 = ((SQUARE_AGENT - 1) << 3) | 1; // 0x31
+export const SQUARE_DATA_BYTE1 = ((SQUARE_AGENT - 1) << 3) | 0; // 0x30
+
+export const SQUARE_LOGIN_OK = 131073;
+export const SQUARE_LOGIN_RESUME = 131074;
+export const SQUARE_ENTER_OK = 196609;
+export const SQUARE_ENTER_FULL = 196617;
+export const SQUARE_ENTER_UNAVAILABLE = 196630;
+export const SQUARE_RELAY_OK = 196623;
+
+export const WHISPER_STEP_NONE = 0;
+export const WHISPER_STEP_REQUEST = 1;
+export const WHISPER_STEP_CANCEL = 2;
+export const WHISPER_STEP_RECEIVE = 3;
+export const WHISPER_STEP_DECLINE = 4;
+export const WHISPER_STEP_MEETING = 5;
+export const WHISPER_STEP_CONNECT = 6;
+export const WHISPER_STEP_DISCONNECT = 7;
+
+export const WHISPER_ERR_NOT_FOUND = 458754;
+export const WHISPER_ERR_BUSY = 458755;
+export const WHISPER_ERR_NOT_PAIRED = 458756;
+
+export interface SquareThemeInfo {
+  themeId: number;
+  codeSquareEnabled: boolean;
+  iconPath: string;
+  themeIndex: number;
+  name: string;
+  listName: string;
+  enabled: boolean;
+  visible: boolean;
+  userCount: number;
+}
+
+export interface SquarePetInfo {
+  id: number;
+  ownerAid: string;
+  name: string;
+  code: string;
+  category: string;
+  rideState: number;
+}
+
+export interface SquarePlayer {
+  aid: string;
+  name: string;
+  gender: 'FEMALE' | 'MALE' | 'ANIMAL';
+  country: string;
+  skin: string;
+  badgeIcon: string;
+  itemCodes: string[];
+  pet: SquarePetInfo | null;
+  whisperStep: number;
+  px: number;
+  py: number;
+  dir: number;
+}
+
+export interface SquareEnterInfo {
+  result: number;
+  squareCode: number;
+  themeId: number;
+  mapFile: string;
+}
+
+export interface SquareChatEvent {
+  aid: string;
+  serial: number;
+  msg: string;
+  type: number;
+}
+
+export interface SquareWhisperEvent {
+  sendAid: string;
+  targetAid: string;
+  serial: number;
+  msg: string;
+  step: number;
+  result: number;
+}
+
+export interface SquareHighFiveEvent {
+  ok: boolean;
+  myAid: string;
+  targetAid: string;
+  count: number;
+}
+
+export interface SquarePlayerProfile {
+  aid: string;
+  name: string;
+  badgeIcon: string;
+}
+
+export interface SquareClientCallbacks {
+  onStatus: (status: 'disconnected' | 'connecting' | 'ready' | 'error', detail?: string) => void;
+  onThemeList: (themes: SquareThemeInfo[]) => void;
+  onEnterResult: (info: SquareEnterInfo) => void;
+  onRelayRoster: (players: SquarePlayer[]) => void;
+  onPlayerAdd: (player: SquarePlayer) => void;
+  onPlayerRemove: (aid: string) => void;
+  onPlayerMove: (aid: string, curX: number, curY: number, targetX: number, targetY: number, dir: number) => void;
+  onPlayerAction: (aid: string, actionType: number) => void;
+  onChat: (chat: SquareChatEvent) => void;
+  onWhisper: (ev: SquareWhisperEvent) => void;
+  onHighFiveTargets: (targets: string[]) => void;
+  onHighFiveAchieved: (ev: SquareHighFiveEvent) => void;
+  onPlayerList: (count: number, cap: number, profiles: SquarePlayerProfile[]) => void;
+  onPetRide?: (aid: string, petId: number, rideState: number) => void;
+}
+
+function buildSquareOpenFrame(sid: Uint8Array): Uint8Array {
+  const out = new Uint8Array(10);
+  out[0] = 0x47; // 'G'
+  out[1] = SQUARE_OPEN_BYTE1;
+  out.set(sid, 2);
+  return out;
+}
+
+export function buildSquareDataFrame(sid: Uint8Array, msgid: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + body.length);
+  out[0] = 0x47; // 'G'
+  out[1] = SQUARE_DATA_BYTE1;
+  out.set(sid, 2);
+  out[10] = (msgid >> 8) & 0xff;
+  out[11] = msgid & 0xff;
+  out.set(body, 12);
+  return out;
+}
+
+export function decodeThemeList(body: Uint8Array): SquareThemeInfo[] {
+  const themes: SquareThemeInfo[] = [];
+  for (const raw of pbAllBytes(body, 1)) {
+    const themeId = pbFirstNumber(raw, 1);
+    if (!themeId) continue;
+    const name = pbFirstString(raw, 9) || pbFirstString(raw, 17) || `Square #${themeId}`;
+    const listName = pbFirstString(raw, 17) || name;
+    themes.push({
+      themeId,
+      codeSquareEnabled: pbFirstNumber(raw, 2) !== 0,
+      iconPath: pbFirstString(raw, 7),
+      themeIndex: pbFirstNumber(raw, 8),
+      name,
+      listName,
+      enabled: pbFirstNumber(raw, 11) !== 0,
+      visible: pbFirstNumber(raw, 14) !== 0,
+      userCount: pbFirstNumber(raw, 16),
+    });
+  }
+  themes.sort((a, b) => a.themeIndex - b.themeIndex);
+  return themes;
+}
+
+export function decodeSquareEnter(body: Uint8Array): SquareEnterInfo {
+  return {
+    result: pbFirstNumber(body, 1),
+    squareCode: pbFirstNumber(body, 3),
+    themeId: pbFirstNumber(body, 4),
+    mapFile: pbFirstString(body, 6),
+  };
+}
+
+function decodePetBaseInfo(raw: Uint8Array): SquarePetInfo | null {
+  const feat = pbFirstBytes(raw, 1);
+  if (!feat) return null;
+  const id = pbFirstNumber(feat, 1);
+  const code = pbFirstString(feat, 4);
+  if (!id || !code) return null;
+  return {
+    id,
+    ownerAid: pbFirstBigInt(feat, 2).toString(),
+    name: pbFirstString(feat, 3),
+    code,
+    category: pbFirstString(feat, 5),
+    rideState: pbFirstNumber(raw, 2),
+  };
+}
+
+export function decodeSquarePlayerInfo(raw: Uint8Array): SquarePlayer | null {
+  const aidBig = pbFirstBigInt(raw, 1);
+  if (aidBig <= 0n) return null;
+  const av = pbFirstBytes(raw, 2);
+  const pos = pbFirstBytes(raw, 3);
+
+  let name = `Avatar #${aidBig.toString()}`;
+  let gender: 'FEMALE' | 'MALE' | 'ANIMAL' = 'FEMALE';
+  let country = 'US';
+  let skin = '1';
+  let badgeIcon = '';
+  let whisperStep = 0;
+  let pet: SquarePetInfo | null = null;
+  const itemCodes: string[] = [];
+
+  if (av) {
+    const parsedName = pbFirstString(av, 3);
+    if (parsedName) name = parsedName;
+    const sex = pbFirstNumber(av, 4);
+    gender = sex === 0 ? 'MALE' : sex === 2 ? 'ANIMAL' : 'FEMALE';
+    country = pbFirstString(av, 6) || 'US';
+    skin = pbFirstString(av, 10) || '1';
+    badgeIcon = pbFirstString(av, 12);
+    whisperStep = pbFirstNumber(av, 19);
+    const petRaw = pbFirstBytes(av, 23);
+    if (petRaw) {
+      pet = decodePetBaseInfo(petRaw);
+    }
+    for (const itemMsg of pbAllBytes(av, 24)) {
+      const numId = pbFirstNumber(itemMsg, 1);
+      if (numId > 0) {
+        const code = idToCode(numId);
+        if (code) itemCodes.push(code);
+      }
+    }
+  }
+
+  let px = 0;
+  let py = 0;
+  let dir = 0;
+  if (pos) {
+    const tx = pbFirstNumber(pos, 3);
+    const ty = pbFirstNumber(pos, 4);
+    px = tx || pbFirstNumber(pos, 1);
+    py = ty || pbFirstNumber(pos, 2);
+    dir = pbFirstNumber(pos, 5);
+  }
+
+  return {
+    aid: aidBig.toString(),
+    name,
+    gender,
+    country,
+    skin,
+    badgeIcon,
+    itemCodes,
+    pet,
+    whisperStep,
+    px,
+    py,
+    dir,
+  };
+}
+
+export function decodeSquareRelayRoster(body: Uint8Array): { result: number; players: SquarePlayer[] } {
+  const result = pbFirstNumber(body, 1);
+  const players: SquarePlayer[] = [];
+  for (const pRaw of pbAllBytes(body, 2)) {
+    const p = decodeSquarePlayerInfo(pRaw);
+    if (p) players.push(p);
+  }
+  return { result, players };
+}
+
+export function decodeSquareChat(body: Uint8Array): SquareChatEvent {
+  return {
+    aid: pbFirstBigInt(body, 1).toString(),
+    serial: pbFirstNumber(body, 2),
+    msg: pbFirstString(body, 3),
+    type: pbFirstNumber(body, 4),
+  };
+}
+
+export function decodeSquareWhisper(body: Uint8Array): SquareWhisperEvent {
+  return {
+    sendAid: pbFirstBigInt(body, 1).toString(),
+    targetAid: pbFirstBigInt(body, 2).toString(),
+    serial: pbFirstNumber(body, 3),
+    msg: pbFirstString(body, 4),
+    step: pbFirstNumber(body, 5),
+    result: pbFirstNumber(body, 6),
+  };
+}
+
+export function decodeHighFiveTargets(body: Uint8Array): string[] {
+  const out: string[] = [];
+  pbScan(body, (f) => {
+    if (f.fieldNum === 1 && f.wireType === 0 && f.varint > 0n) {
+      out.push(f.varint.toString());
+    }
+  });
+  return out;
+}
+
+export function decodeHighFiveAchieve(body: Uint8Array): SquareHighFiveEvent {
+  return {
+    ok: pbFirstNumber(body, 1) !== 0,
+    myAid: pbFirstBigInt(body, 2).toString(),
+    targetAid: pbFirstBigInt(body, 3).toString(),
+    count: pbFirstNumber(body, 4),
+  };
+}
+
+export function encodeSquareMove(
+  curX: number,
+  curY: number,
+  targetX: number,
+  targetY: number,
+  dir: number,
+): Uint8Array {
+  const pos = pbConcat(
+    pbVarint(1, Math.max(0, Math.round(curX))),
+    pbVarint(2, Math.max(0, Math.round(curY))),
+    pbVarint(3, Math.max(0, Math.round(targetX))),
+    pbVarint(4, Math.max(0, Math.round(targetY))),
+    pbVarint(5, Math.max(0, Math.round(dir))),
+    pbVarint(6, 1),
+  );
+  return pbBytes(1, pos);
+}
+
+export function encodeSquareWhisper(targetAid: string, step: number, msg = ''): Uint8Array {
+  let aidBig = 0n;
+  try {
+    aidBig = BigInt(targetAid);
+  } catch {
+    aidBig = 0n;
+  }
+  const parts: Uint8Array[] = [pbVarint(1, aidBig)];
+  if (msg) {
+    parts.push(pbBytes(2, new TextEncoder().encode(msg)));
+  }
+  parts.push(pbVarint(3, step));
+  return pbConcat(...parts);
+}
+
+export class SquareClient {
+  private readonly cb: SquareClientCallbacks;
+  private ws: WebSocket | null = null;
+  private sid = new Uint8Array(8);
+  private loggedIn = false;
+  private closedByUser = false;
+  private pendingEnter: { themeId: number; squareCode?: number } | null = null;
+
+  constructor(cb: SquareClientCallbacks) {
+    this.cb = cb;
+  }
+
+  connect(): void {
+    this.closedByUser = false;
+    this.loggedIn = false;
+    this.pendingEnter = null;
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+
+    this.sid = new Uint8Array(8);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(this.sid);
+    } else {
+      for (let i = 0; i < 8; i++) this.sid[i] = (i * 41 + 19) & 0xff;
+    }
+
+    this.cb.onStatus('connecting');
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws/gateway`);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+
+    ws.onopen = () => {
+      ws.send(buildSquareOpenFrame(this.sid));
+    };
+
+    ws.onmessage = (ev) => {
+      if (!(ev.data instanceof ArrayBuffer)) return;
+      this.handleFrame(new Uint8Array(ev.data));
+    };
+
+    ws.onerror = () => {
+      this.cb.onStatus('error', 'Square gateway connection error');
+    };
+
+    ws.onclose = () => {
+      this.loggedIn = false;
+      if (!this.closedByUser) {
+        this.cb.onStatus('disconnected');
+      }
+    };
+  }
+
+  disconnect(): void {
+    this.closedByUser = true;
+    this.loggedIn = false;
+    this.pendingEnter = null;
+    if (this.ws) {
+      try {
+        if (this.ws.readyState === WebSocket.OPEN) {
+          this.sendData(4, new Uint8Array(0)); // cr_room_exit_req
+        }
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+    this.cb.onStatus('disconnected');
+  }
+
+  isReady(): boolean {
+    return this.loggedIn && this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  requestThemeList(): void {
+    this.sendData(1, new Uint8Array(0));
+  }
+
+  enterSquare(themeId: number, squareCode?: number): void {
+    if (!this.loggedIn) {
+      this.pendingEnter = { themeId, squareCode };
+      if (!this.ws || this.ws.readyState > WebSocket.OPEN) {
+        this.connect();
+      }
+      return;
+    }
+    const parts: Uint8Array[] = [pbVarint(1, themeId)];
+    if (squareCode && squareCode >= 1 && squareCode <= 9999) {
+      parts.push(pbVarint(2, squareCode));
+    }
+    this.sendData(2, pbConcat(...parts));
+  }
+
+  sendRelayStart(): void {
+    this.sendData(5, new Uint8Array(0));
+  }
+
+  exitSquare(): void {
+    this.sendData(4, new Uint8Array(0));
+  }
+
+  sendMove(curX: number, curY: number, targetX: number, targetY: number, dir: number): void {
+    this.sendData(6, encodeSquareMove(curX, curY, targetX, targetY, dir));
+  }
+
+  sendChat(text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    this.sendData(8, pbBytes(1, new TextEncoder().encode(trimmed)));
+  }
+
+  sendAction(actionType: number): void {
+    this.sendData(9, pbBytes(1, pbVarint(1, actionType)));
+  }
+
+  sendWhisperStep(targetAid: string, step: number): void {
+    this.sendData(10, encodeSquareWhisper(targetAid, step));
+  }
+
+  sendWhisperChat(targetAid: string, msg: string): void {
+    const trimmed = msg.trim();
+    if (!trimmed) return;
+    this.sendData(10, encodeSquareWhisper(targetAid, WHISPER_STEP_CONNECT, trimmed));
+  }
+
+  sendHighFive(targetAid: string): void {
+    let aidBig = 0n;
+    try {
+      aidBig = BigInt(targetAid);
+    } catch {
+      return;
+    }
+    if (aidBig <= 0n) return;
+    this.sendData(18, pbVarint(1, aidBig));
+  }
+
+  requestPlayerList(): void {
+    this.sendData(24, new Uint8Array(0));
+  }
+
+  private sendData(msgid: number, body: Uint8Array): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(buildSquareDataFrame(this.sid, msgid, body));
+  }
+
+  private handleFrame(frame: Uint8Array): void {
+    if (frame.length < 10 || frame[0] !== 0x47) return;
+    const b1 = frame[1];
+    const agent = ((b1 >> 3) & 0x1f) + 1;
+    const subtype = b1 & 7;
+    if (agent !== SQUARE_AGENT) return;
+
+    // Control open ACK -> send cr_login_req (msgid=0; Go bridge stamps sessionKey + aid)
+    if (subtype === 1) {
+      this.sendData(0, new Uint8Array(0));
+      return;
+    }
+    if (subtype !== 0 || frame.length < 12) return;
+
+    const msgid = (frame[10] << 8) | frame[11];
+    const body = frame.subarray(12);
+
+    switch (msgid) {
+      case 0: {
+        // rc_login_res
+        const res = pbFirstNumber(body, 1);
+        if (res === SQUARE_LOGIN_OK || res === SQUARE_LOGIN_RESUME) {
+          this.loggedIn = true;
+          this.cb.onStatus('ready');
+          this.requestThemeList();
+          if (this.pendingEnter) {
+            const p = this.pendingEnter;
+            this.pendingEnter = null;
+            this.enterSquare(p.themeId, p.squareCode);
+          }
+        } else {
+          this.cb.onStatus('error', `Square login failed (${res})`);
+        }
+        break;
+      }
+      case 1: {
+        // rc_themelist_res
+        this.cb.onThemeList(decodeThemeList(body));
+        break;
+      }
+      case 6: {
+        // rc_room_enter_res
+        const info = decodeSquareEnter(body);
+        this.cb.onEnterResult(info);
+        if (info.result === SQUARE_ENTER_OK) {
+          this.sendRelayStart();
+        }
+        break;
+      }
+      case 8: {
+        // rc_room_relaystart_res
+        const { result, players } = decodeSquareRelayRoster(body);
+        if (result === SQUARE_RELAY_OK) {
+          this.cb.onRelayRoster(players);
+          this.requestPlayerList();
+        }
+        break;
+      }
+      case 2: {
+        // rc_room_adduser_all
+        const rawPlayer = pbFirstBytes(body, 1);
+        if (rawPlayer) {
+          const p = decodeSquarePlayerInfo(rawPlayer);
+          if (p) this.cb.onPlayerAdd(p);
+        }
+        break;
+      }
+      case 3: {
+        // rc_room_deluser_all
+        const aid = pbFirstBigInt(body, 1).toString();
+        if (aid !== '0') this.cb.onPlayerRemove(aid);
+        break;
+      }
+      case 9: {
+        // rc_player_move_all
+        const aid = pbFirstBigInt(body, 1).toString();
+        const pos = pbFirstBytes(body, 2);
+        if (aid !== '0' && pos) {
+          const curX = pbFirstNumber(pos, 1);
+          const curY = pbFirstNumber(pos, 2);
+          const targetX = pbFirstNumber(pos, 3) || curX;
+          const targetY = pbFirstNumber(pos, 4) || curY;
+          const dir = pbFirstNumber(pos, 5);
+          this.cb.onPlayerMove(aid, curX, curY, targetX, targetY, dir);
+        }
+        break;
+      }
+      case 11: {
+        // rc_common_chat_all
+        const chat = decodeSquareChat(body);
+        if (chat.aid !== '0' && chat.msg) {
+          this.cb.onChat(chat);
+        }
+        break;
+      }
+      case 12: {
+        // rc_player_action_all
+        const aid = pbFirstBigInt(body, 1).toString();
+        const act = pbFirstBytes(body, 2);
+        if (aid !== '0' && act) {
+          const actionType = pbFirstNumber(act, 1);
+          this.cb.onPlayerAction(aid, actionType);
+        }
+        break;
+      }
+      case 13: {
+        // rc_trunk_call (whisper)
+        this.cb.onWhisper(decodeSquareWhisper(body));
+        break;
+      }
+      case 24: {
+        // rc_current_player_list_res
+        const count = pbFirstNumber(body, 1);
+        const cap = pbFirstNumber(body, 2) || 20;
+        const profiles: SquarePlayerProfile[] = [];
+        for (const raw of pbAllBytes(body, 3)) {
+          const aid = pbFirstBigInt(raw, 1).toString();
+          if (aid === '0') continue;
+          profiles.push({
+            aid,
+            name: pbFirstString(raw, 2) || `Avatar #${aid}`,
+            badgeIcon: pbFirstString(raw, 3),
+          });
+        }
+        this.cb.onPlayerList(count, cap, profiles);
+        break;
+      }
+      case 26: {
+        // rc_highfive_target_list_res
+        this.cb.onHighFiveTargets(decodeHighFiveTargets(body));
+        break;
+      }
+      case 27: {
+        // rc_highfive_achieve_res
+        this.cb.onHighFiveAchieved(decodeHighFiveAchieve(body));
+        break;
+      }
+      case 120: {
+        // rc_pet_ride_res
+        const ok = pbFirstNumber(body, 1);
+        const aid = pbFirstBigInt(body, 2).toString();
+        const petId = pbFirstNumber(body, 3);
+        const rideState = pbFirstNumber(body, 4);
+        if (ok && aid !== '0') {
+          this.cb.onPetRide?.(aid, petId, rideState);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}

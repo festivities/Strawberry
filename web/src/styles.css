@@ -1851,6 +1851,235 @@ body,
   align-items: center;
 }
 
+/* Phase 5: Live 20-Player Squares */
+.sb-sq-root {
+  pointer-events: auto;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.sb-sq-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+.sb-sq-canvas:active {
+  cursor: grabbing;
+}
+
+.sb-sq-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(56px + env(safe-area-inset-top)) 12px 10px;
+}
+
+.sb-sq-picker-wrap {
+  pointer-events: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.sb-sq-picker {
+  width: min(820px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.97);
+  border: 3px solid #ffffff;
+  border-radius: 22px;
+  box-shadow: 0 18px 42px rgba(42, 32, 26, 0.22);
+  overflow: hidden;
+}
+
+.sb-sq-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+
+.sb-sq-picker-head-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sb-sq-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  background: var(--lp-surface-soft);
+  border-bottom: 1.5px solid var(--lp-border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--lp-ink-muted);
+}
+
+.sb-sq-code-input {
+  width: 112px;
+  text-align: center;
+  padding: 5px 8px;
+}
+
+.sb-sq-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.sb-sq-loading {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 28px 12px;
+  color: var(--lp-ink-muted);
+  font-weight: 600;
+}
+
+.sb-sq-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 2px solid var(--lp-border);
+  box-shadow: 0 2px 6px rgba(42, 66, 92, 0.06);
+}
+
+.sb-sq-card-thumb {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #dff5ff 0%, #fff0f8 100%);
+  border: 1.5px solid var(--lp-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sb-sq-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sb-sq-card-emoji {
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.sb-sq-card-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sb-sq-card-info strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lp-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-sq-card-pop {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lp-green-dark);
+}
+
+.sb-sq-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sb-sq-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.sb-sq-feed {
+  pointer-events: none;
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.sb-sq-feed-line {
+  max-width: 92%;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid rgba(79, 183, 230, 0.4);
+  font-size: 12px;
+  color: var(--lp-ink);
+  box-shadow: 0 2px 6px rgba(42, 66, 92, 0.08);
+  word-break: break-word;
+}
+
+.sb-sq-feed-line[data-whisper='true'] {
+  background: rgba(255, 240, 247, 0.94);
+  border-color: #f45b9a;
+  color: #8f1d51;
+}
+
+.sb-sq-whisper-banner,
+.sb-sq-whisper-active {
+  pointer-events: auto;
+  width: min(560px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: #fff0f7;
+  border: 2px solid #f45b9a;
+  color: #8f1d51;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--lp-shadow-sm);
+  flex-wrap: wrap;
+}
+
+.sb-sq-whisper-banner-btns {
+  display: flex;
+  gap: 6px;
+}
+
 .sb-tab img {
   width: 22px;
   height: 22px;

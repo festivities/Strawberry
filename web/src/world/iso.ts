@@ -21,15 +21,29 @@ export interface TileCoord {
 }
 
 export function gardenTileToPx(tx: number, ty: number): WorldPoint {
-  return {
-    px: TILE_HALF_W * (GARDEN_GRID_N + tx - ty),
-    py: TILE_HALF_H * (GARDEN_GRID_N * 2 - 1 - tx - ty),
-  };
+  return squareTileToPx(tx, ty, GARDEN_GRID_N);
 }
 
 export function gardenPxToTile(px: number, py: number): TileCoord {
-  const diff = px / TILE_HALF_W - GARDEN_GRID_N; // tx - ty
-  const sum = GARDEN_GRID_N * 2 - 1 - py / TILE_HALF_H; // tx + ty
+  return squarePxToTile(px, py, GARDEN_GRID_N);
+}
+
+/**
+ * General LINE PLAY Square / Garden isometric tile-to-pixel projection (Cocos2d Y-up).
+ * Verified [S] against Cherry internal/lpn/squares.go (Square.spawnPx):
+ *   px = 40 * (mapSize + tx - ty)
+ *   py = 20 * (2 * mapSize - 1 - tx - ty)
+ */
+export function squareTileToPx(tx: number, ty: number, mapSize: number): WorldPoint {
+  return {
+    px: TILE_HALF_W * (mapSize + tx - ty),
+    py: TILE_HALF_H * (mapSize * 2 - 1 - tx - ty),
+  };
+}
+
+export function squarePxToTile(px: number, py: number, mapSize: number): TileCoord {
+  const diff = px / TILE_HALF_W - mapSize; // tx - ty
+  const sum = mapSize * 2 - 1 - py / TILE_HALF_H; // tx + ty
   return {
     tx: 0.5 * (sum + diff),
     ty: 0.5 * (sum - diff),
