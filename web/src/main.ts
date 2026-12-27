@@ -13,6 +13,7 @@ import { SessionSocket, type PushNotification, type SessionSocketState } from '.
 import { classifyPushNotification, fetchBadgeInfos, type BadgeInfos } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
+import { GardenController } from './ui/gardenView';
 import { SocialController } from './ui/socialView';
 
 type NavTab = 'home' | 'dressup' | 'dm' | 'garden' | 'room' | 'square';
@@ -64,6 +65,8 @@ let stage: StageRenderer | null = null;
 let sessionWs: SessionSocket | null = null;
 let dressup: DressupController | null = null;
 let social: SocialController | null = null;
+let garden: GardenController | null = null;
+let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function installVisualViewportTracking(): void {
@@ -168,6 +171,7 @@ function initShell(): void {
       state.account = null;
       stage?.setAvatar(null);
       social?.reset();
+      garden?.reset();
       state.badges = emptyBadges();
       state.error = 'This account was signed in on another device. Please sign in again.';
       render();
@@ -181,6 +185,22 @@ function initShell(): void {
     },
     onBalanceChanged: () => {
       void refreshBalances();
+    },
+    onVisitGarden: (aid, name) => {
+      pendingGardenTarget = { aid, name };
+      state.activeTab = 'garden';
+      render();
+    },
+  });
+
+  garden = new GardenController({
+    cdnHost: () => state.bootstrap?.cdnHost ?? '',
+    onBalanceChanged: () => {
+      void refreshBalances();
+    },
+    onNavigateTab: (tab) => {
+      state.activeTab = tab;
+      render();
     },
   });
 
@@ -362,6 +382,8 @@ function render(): void {
 
   if (!boot) {
     dressup?.unmount();
+    social?.unmount();
+    garden?.unmount();
     mainEl.className = 'sb-main';
     mainEl.innerHTML = `
       <section class="lp-popup">
@@ -387,6 +409,8 @@ function render(): void {
 
   if (!state.account) {
     dressup?.unmount();
+    social?.unmount();
+    garden?.unmount();
     stage?.setAvatar(null);
     mainEl.className = 'sb-main';
     const mode = boot.authModes[0] ?? 'unknown';
@@ -440,15 +464,25 @@ function render(): void {
 
   if (showStudio) {
     social?.unmount();
+    garden?.unmount();
     mainEl.className = 'sb-main sb-main-studio';
     dressup?.mount(mainEl, acc.aid || '0');
   } else if (state.activeTab === 'dm') {
     dressup?.unmount();
+    garden?.unmount();
     mainEl.className = 'sb-main sb-main-social';
     social?.mount(mainEl, acc.aid || '0');
+  } else if (state.activeTab === 'garden') {
+    dressup?.unmount();
+    social?.unmount();
+    mainEl.className = 'sb-main sb-main-garden';
+    const target = pendingGardenTarget;
+    pendingGardenTarget = null;
+    garden?.mount(mainEl, acc.aid || '0', acc.name || `Avatar #${acc.aid}`, target?.aid, target?.name);
   } else {
     dressup?.unmount();
     social?.unmount();
+    garden?.unmount();
     if (state.activeTab === 'home') {
       mainEl.className = 'sb-main sb-main-home';
       mainEl.innerHTML = `
@@ -627,6 +661,7 @@ async function handleLogout(): Promise<void> {
   try {
     sessionWs?.disconnect();
     social?.reset();
+    garden?.reset();
     state.badges = emptyBadges();
     await logout();
     state.account = null;

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +18,76 @@ import (
 const (
 	maxGatewayFrame = 1 << 20 // matches Cherry maxGatewayFrameLen
 )
+
+// InjectGatewayLogin rewrites any outbound gateway agent login frame ('G', subtype=0, msgid=0)
+// to stamp the authenticated sessionKey (protobuf field 1) and aid (protobuf field 2) server-side
+// while preserving any extra fields (>= 3). This guarantees sessionKey never leaves the bridge
+// (CONTRACT.md §1.2) and prevents browser clients from spoofing another aid.
+func InjectGatewayLogin(frame []byte, sessionKey string, aid uint64) []byte {
+	if len(frame) < 12 || frame[0] != 'G' || (frame[1]&7) != 0 {
+		return frame
+	}
+	if binary.BigEndian.Uint16(frame[10:12]) != 0 {
+		return frame
+	}
+	extra := stripProtobufFields12(frame[12:])
+	body := pbAppendBytes(nil, 1, []byte(sessionKey))
+	body = pbAppendVarint(body, 2, aid)
+	body = append(body, extra...)
+
+	out := make([]byte, 12+len(body))
+	copy(out[:12], frame[:12])
+	copy(out[12:], body)
+	return out
+}
+
+// stripProtobufFields12 copies all valid protobuf fields from data except field numbers 1 and 2.
+func stripProtobufFields12(data []byte) []byte {
+	var out []byte
+	for len(data) > 0 {
+		start := data
+		key, n := binary.Uvarint(data)
+		if n <= 0 || key>>3 == 0 {
+			return out
+		}
+		fieldNum := key >> 3
+		wireType := key & 7
+		data = data[n:]
+		var valLen int
+		switch wireType {
+		case 0:
+			_, vn := binary.Uvarint(data)
+			if vn <= 0 {
+				return out
+			}
+			valLen = vn
+		case 1:
+			if len(data) < 8 {
+				return out
+			}
+			valLen = 8
+		case 2:
+			ln, lnN := binary.Uvarint(data)
+			if lnN <= 0 || ln > uint64(len(data)-lnN) {
+				return out
+			}
+			valLen = lnN + int(ln)
+		case 5:
+			if len(data) < 4 {
+				return out
+			}
+			valLen = 4
+		default:
+			return out
+		}
+		total := n + valLen
+		if fieldNum != 1 && fieldNum != 2 {
+			out = append(out, start[:total]...)
+		}
+		data = data[valLen:]
+	}
+	return out
+}
 
 // handleWSGateway bridges browser binary WebSocket frames to Cherry's :10000 TCP gateway.
 // Static-confirmed against Cherry internal/lpn/observer.go:
@@ -161,6 +233,15 @@ func (s *Server) handleWSGateway(w http.ResponseWriter, r *http.Request) {
 			}
 			if !frameLimiter.Allow("gw") {
 				continue
+			}
+			// Inject server-side sessionKey + aid on any gateway agent login request (msgid=0).
+			if len(data) >= 12 && data[0] == 'G' && (data[1]&7) == 0 && binary.BigEndian.Uint16(data[10:12]) == 0 {
+				_, skey, aidStr := sess.Credentials()
+				aidNum, err := strconv.ParseUint(strings.TrimSpace(aidStr), 10, 64)
+				if err != nil || aidNum == 0 || skey == "" {
+					continue
+				}
+				data = InjectGatewayLogin(data, skey, aidNum)
 			}
 			if err := writeTCPFrame(data); err != nil {
 				errCh <- err

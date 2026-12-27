@@ -101,6 +101,10 @@ func (s *Server) registerRoutes() {
 		"/cherry/",
 		"/lineplay/",
 		"/img/read/",
+		"/garden/",
+		"/world/",
+		"/garden01/",
+		"/craft01/",
 		"/fishing/",
 		"/butler_voice_master/",
 	} {

@@ -38,6 +38,7 @@ export interface SocialControllerDeps {
   sessionWs: SessionSocket;
   onBadgesChanged: () => void;
   onBalanceChanged: () => void;
+  onVisitGarden?: (aid: string, name: string) => void;
 }
 
 interface ActiveThread {
@@ -864,6 +865,7 @@ export class SocialController {
       p.friendStatus === REL_FRIENDS
         ? `
           <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-chat="${escapeHtml(p.avatarId)}">1:1 Chat</button>
+          <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-visit-garden="${escapeHtml(p.avatarId)}" data-visit-name="${escapeHtml(p.name)}">Visit Garden</button>
           <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-bookmark="${escapeHtml(p.avatarId)}">
             ${isStarred ? '★ Favorited' : '☆ Favorite'}
           </button>
@@ -1012,6 +1014,17 @@ export class SocialController {
       btn.addEventListener('click', () => {
         const aid = btn.dataset.sendHeart;
         if (aid) void this.handleSendHeart(aid);
+      });
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-visit-garden]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const aid = btn.dataset.visitGarden;
+        const name = btn.dataset.visitName || '';
+        if (aid) {
+          this.profileModal = null;
+          this.deps.onVisitGarden?.(aid, name);
+        }
       });
     });
 

@@ -328,3 +328,30 @@ func TestWSSessionChatReqReplyAndPush(t *testing.T) {
 		t.Fatalf("mock tcp session server error: %v", err)
 	}
 }
+
+func TestInjectGatewayLoginStripsSpoofAndKeepsExtraFields(t *testing.T) {
+	// Client attempts to send spoofed field 1 (key), field 2 (aid), plus extra field 3 ("US").
+	spoofBody := pbAppendBytes(nil, 1, []byte("spoof-key"))
+	spoofBody = pbAppendVarint(spoofBody, 2, 9999)
+	spoofBody = pbAppendBytes(spoofBody, 3, []byte("US"))
+
+	frame := []byte{'G', 0x48, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0}
+	frame = append(frame, spoofBody...)
+
+	out := InjectGatewayLogin(frame, "real-skey", 10)
+	if !bytes.Equal(out[:12], frame[:12]) {
+		t.Fatal("gateway header changed")
+	}
+	body := out[12:]
+	if bytes.Contains(body, []byte("spoof-key")) {
+		t.Fatal("spoofed sessionKey survived InjectGatewayLogin")
+	}
+	if !bytes.Contains(body, []byte("real-skey")) || !bytes.Contains(body, []byte("US")) {
+		t.Fatalf("expected real-skey and preserved field 3 in %x", body)
+	}
+	// Non-login frames (msgid != 0) must pass through untouched.
+	nonLogin := []byte{'G', 0x48, 1, 2, 3, 4, 5, 6, 7, 8, 0, 1, 0x08, 0x0a}
+	if !bytes.Equal(InjectGatewayLogin(nonLogin, "real-skey", 10), nonLogin) {
+		t.Fatal("non-login gateway frame was unexpectedly modified")
+	}
+}

@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (Phase 2 complete & verified via gate + live two-player 1:1 DM, friend request/accept, Heart TLUP, push toast, and Charlotte desktop/mobile tests; ready for Phase 3 Garden).
+Last revision: 2026-12-28 (Phase 3 complete & verified via gate + live two-player Garden presence, visits, gathering rewards, footprints, and Charlotte desktop/mobile tests; ready for Phase 4 My Room & Parties).
 
 ---
 
@@ -85,12 +85,16 @@ Goal: Seamless real-time interaction and 100% shared progression with `.apk` / `
   - Global top push notification toast banner (`FRR`/`FRA`/`HTR`/`13001`) + coral-red unread count badge (`CHAT + IFRD`) on the bottom `Chat` dock icon + mobile `--kb-inset` soft-keyboard composer tracking.
 - **Verification (`[V]`):** `scripts/gate.ps1` green (16/16 Vitest, Go `-race`, Linux `amd64` static build, 30.09 kB JS + 4.80 kB CSS gzipped); live two-player end-to-end verification against isolated Cherry `dev-fake` lab (`Berry` + `Peach` + `Mint`) verified real-time `FRR` push toast & dock badge, friend accept, live `:10000` Heart increment (`0→1`), live two-way 1:1 DM send/receive over `:10123` (`13001` push), `"Read"` receipt & history persistence across reload, Find search, and visual inspection across Desktop (`1440×900`) and iPhone (`390×844`) viewports in `charlotte`.
 
-### Phase 3 — Live Isometric World Engine: Garden (`:10000` Agent 10)
-- **IDA (`NaLogicWorldMap`, `NaGardenScene`) + Cherry `internal/lpn/garden*.go` & `internal/thumbs/landscape*.go` 1:1 reconstruction:**
-  - Exact `.mworldpack` / `.mworld` binary parser (isometric floor grid, tile dimensions, walkable collision mask, walls/sky, fences, props, depth-sort key).
-  - Smooth tile-to-tile pathfinding/walk interpolation, avatar facing flips, touch tap-to-walk + pinch-zoom/pan (mobile Safari & desktop mouse/wheel).
-  - Live Garden agent protocol (`ch_login_req`, `room_enter`, `relay_start`, `ch_player_move_req` / `hc_actor_move_push`, Garden NPCs, footprints, gathering spots, visiting friends' Gardens).
-- **Verification:** Browser player and `.apk` player visit the same Garden and watch each other walk, animate, and trigger footprints in real time.
+### Phase 3 — Live Isometric World Engine: Garden (`:10000` Agent 10) — COMPLETE `[V]` (2026-12-28)
+- **Go Bridge (`internal/bridge/ws_gateway.go`, `server.go`, `proxy.go`, `bridge_test.go`):**
+  - Added server-side `InjectGatewayLogin` on outbound gateway agent login frames (`'G'`, `subtype=0`, `msgid=0`): stamps authenticated `sessionKey` (field 1) and `aid` (field 2) server-side while preserving extra fields (`>= 3`), preventing browser spoofing and keeping `sessionKey` strictly server-side (`CONTRACT.md §1.2`) across Garden, Room Party, and Square agents.
+  - Added Cherry proxy & `Cache-Control: immutable` rules for `/garden/`, `/world/`, `/garden01/`, and `/craft01/`.
+- **1:1 Isometric World Engine & Agent 10 Client (`web/src/net/{proto,gardenWs}.ts`, `web/src/world/{iso,mworldpack,gardenRenderer,world.test}.ts`, `web/src/ui/gardenView.ts`):**
+  - Exact 1:1 `gardenPx` isometric tile projection (`N=60`, `80×40` diamonds, `px=40*(60+tx-ty)`, `py=20*(119-tx-ty)`) and bounded 8-directional A* pathfinder.
+  - Clean-room `.mworldpack` binary parser (magic `0x20190712`, Web Streams `DecompressionStream('deflate')`, 40-byte `msector_*` object records, tile PNG atlases) with sunny LINE PLAY isometric fallback terrain and lazy prop sprite loading.
+  - Shared `AvatarEngine` renders 1:1 `.avb` skeletal animations (`Idle`/`Walk`, facing flips, emotes, name pills, painter's `py` depth sorting) for both local player and live remote Garden visitors; full Pointer Events touch pan/pinch/tap and desktop drag/wheel/click controls.
+  - Live Garden Agent 10 (`0x49` open → `ch 0` login → `ch 1` enter → `ch 3` relay → `hc 3/9/12/13/28/41/43` pushes), interactive Gathering (`ch 12/11/13` Essence 2 taps / Ore 6 taps / Fish 1 HIT → `hc 41` Reward Popup + live Gem sync), Footprints (`ch 36` → `hc 42` visitor list / stamp), and Friend & Random Garden visits (`GET /v4/room/random/hostaid`, Profile modal `"Visit Garden"` jump).
+- **Verification (`[V]`):** `scripts/gate.ps1` green (20/20 Vitest, Go `-race`, Linux `amd64` static build, `43.7 kB` JS + `6.4 kB` CSS gzipped); live two-player lab verification (`Berry` + `Peach`) verified simultaneous two-avatar rendering (`2 here · 1908231803`), live Essence gathering (`Dew Essence ×1`, Gems `5,030→5,032`), Peach leaving a Footprint + Berry viewing `● Peach` in Garden Footprints, Berry visiting Peach's Garden (`Gather 5/5`, Gems `5,032→5,072`) and leaving a Footprint, and clean Desktop (`1440×900`) & iPhone (`390×844`) visual screenshots in `charlotte`.
 
 ### Phase 4 — My Room, Room Editing & Room Parties (`:10000` Agent 4)
 - **IDA (`NaMyRoomBaseScene`, `NaMyRoomEditLayer`, `NaObjectInterior`, `LPNP::*`) + Cherry `internal/room/roomdecor.go` & `internal/lpn/roomparty.go` 1:1 reconstruction:**
