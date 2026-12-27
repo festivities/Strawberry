@@ -32,6 +32,7 @@ Verified read-only `[S]` on `LINE+PLAY+-+Our+Avatar+World_10.1.0.0_APKPure.apk` 
 - **Squares & Chat:** `NaSquare*`, `NaWorldChatListLayer`, `NaWorldManager::IsInSquare`, `NaCircle*`, `NaChat*`.
 - **Networking / Queues:** `ADIManager`, `ADIRequest`, `ADIGetRequest`, `ADIPostRequest`, `ADIPutRequest`, `ADICMDThread` (FIFO = 1), `XInNetwork::*`, `TransactionGenerator::Transaction`.
 - **Android Java/DEX (`classes.dex`–`classes4.dex`, inspect via `jadx-mcp`):** `jp.naver.lineplay.android.*` (306 classes), `com.nhnarts.*` (`ArtsEditTextLayout`, `ArtsTouchLayout`, `ArtsWebViewLayout`, `PfQueueEvent` — 104 JNI symbols).
+  - **Typography `[S]`:** Neither APK nor IPA bundles a custom UI typeface (only AndroidX `roboto_medium_numbers.ttf`). All UI `.plist` layouts use `LP_SYSTEM`, `LP_SYSTEM_B`, or `Arial`. Verified in `org.cocos2dx.lib.Cocos2dxBitmap.newPaint` (L513–533) and `com.nhnarts.ArtsEditTextLayout.setTypeface` (L444–452): `LP_SYSTEM` maps directly to system sans-serif regular (`Typeface.SANS_SERIF`, style 0 = `400`, Roboto on Android / Helvetica Neue on iOS) and `LP_SYSTEM_B` to system sans-serif bold (style 1 = `700`).
 
 ---
 
