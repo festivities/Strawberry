@@ -693,7 +693,7 @@ export class SocialController {
           !this.searchPerformed
             ? `<div class="sb-social-empty">
                  <strong>Find Friends</strong>
-                 <p>Search any player on this Cherry server by nickname or Avatar Code.</p>
+                 <p>Search any player by nickname or Avatar Code.</p>
                </div>`
             : this.searchResults.length === 0
               ? `<div class="sb-social-empty">
@@ -776,7 +776,7 @@ export class SocialController {
           <div class="sb-social-empty">
             <img src="/ui_assets/UIImage_hd/home_380_icon_chat.png" alt="" onerror="this.style.display='none'" />
             <strong>Select a Talk or Friend</strong>
-            <p>1:1 chats sync live across browser, Android, and iOS clients over Cherry :10123.</p>
+            <p>1:1 chats sync live across browser, Android, and iOS.</p>
           </div>
         </section>
       `;

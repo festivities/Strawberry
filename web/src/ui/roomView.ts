@@ -407,7 +407,7 @@ export class RoomController {
       const payload = buildRoomSavePayload(this.savedLayout, this.draftLayout);
       const ok = await saveRoomLayout(payload);
       if (!ok) {
-        this.setNotice('err', 'Cherry rejected the room save (check Door/Diary or duplicate items).');
+        this.setNotice('err', 'Could not save room layout (check Door/Diary or duplicate items).');
         return;
       }
       soundEngine.playSfx('save');

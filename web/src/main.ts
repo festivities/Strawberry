@@ -470,7 +470,7 @@ function render(): void {
         </div>
         <div class="lp-popup-body">
           ${errHtml}
-          <p>Play with your shared Cherry account across browser, Android, and iOS.</p>
+          <p>Play with your shared ${escapeHtml(brandName())} account across browser, Android, and iOS.</p>
           ${
             isDevFake
               ? `<div class="sb-field">
