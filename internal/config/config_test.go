@@ -11,6 +11,7 @@ func TestLoadPrecedenceAndValidation(t *testing.T) {
 	cfgFile := filepath.Join(dir, "strawberry.json")
 	raw := `{
 		"listen": "127.0.0.1:9000",
+		"brand.name": "Custom Play",
 		"upstream.https": "https://cherry.example.org:443",
 		"upstream.session": "cherry.example.org:10123",
 		"upstream.gateway": "cherry.example.org:10000",
@@ -28,6 +29,9 @@ func TestLoadPrecedenceAndValidation(t *testing.T) {
 	}
 	if cfg.Listen != "127.0.0.1:9200" {
 		t.Fatalf("expected flag to win over env/file, got %q", cfg.Listen)
+	}
+	if cfg.BrandName != "Custom Play" {
+		t.Fatalf("expected brand.name from config, got %q", cfg.BrandName)
 	}
 	if cfg.CDNHost != "cdn.example.org" {
 		t.Fatalf("expected normalized cdn.host, got %q", cfg.CDNHost)

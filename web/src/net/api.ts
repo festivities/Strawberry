@@ -7,6 +7,7 @@ export interface AccountSummary {
 }
 
 export interface BootstrapResponse {
+  brandName?: string;
   serverName: string;
   serverVersion: string;
   contract: number;

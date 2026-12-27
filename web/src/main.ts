@@ -1,3 +1,4 @@
+import '@fontsource-variable/inter';
 import './styles.css';
 import {
   checkSession,
@@ -98,6 +99,11 @@ function updateStageBackdropAndFraming(): void {
   } else {
     stage.setFraming(0.5, 0.62);
   }
+}
+
+function brandName(): string {
+  const b = state.bootstrap?.brandName?.trim();
+  return b || 'LINE PLAY';
 }
 
 function escapeHtml(text: string): string {
@@ -260,7 +266,7 @@ function renderToast(): void {
 }
 
 function handleGlobalPush(push: PushNotification): void {
-  const c = classifyPushNotification(push);
+  const c = classifyPushNotification(push, brandName());
   if (c.badgeInfo) {
     state.badges = { ...state.badges, ...c.badgeInfo };
     renderDockBadges();
@@ -300,7 +306,7 @@ function renderTopHud(): void {
     hud.innerHTML = `
       <div class="sb-hud-cluster">
         <div class="sb-hud-capsule">
-          <span>LINE PLAY</span>
+          <span>${escapeHtml(brandName())}</span>
           ${boot ? `<span class="sb-server-sub">· ${escapeHtml(boot.serverName)}</span>` : ''}
         </div>
       </div>
@@ -360,7 +366,7 @@ function render(): void {
     mainEl.innerHTML = `
       <section class="lp-popup">
         <div class="lp-popup-head">
-          <h1>LINE PLAY</h1>
+          <h1>${escapeHtml(brandName())}</h1>
           <div class="lp-popup-sub">Connecting…</div>
         </div>
         <div class="lp-popup-body">
@@ -395,7 +401,7 @@ function render(): void {
     mainEl.innerHTML = `
       <section class="lp-popup">
         <div class="lp-popup-head">
-          <h1>LINE PLAY</h1>
+          <h1>${escapeHtml(brandName())}</h1>
           <div class="lp-popup-sub">${escapeHtml(boot.serverName)}</div>
         </div>
         <div class="lp-popup-body">
@@ -551,6 +557,7 @@ async function loadBootstrap(): Promise<void> {
 
     const boot = await fetchBootstrap();
     state.bootstrap = boot;
+    document.title = `${brandName()} — ${boot.serverName}`;
     stage?.setCdnHost(boot.cdnHost);
     state.account = boot.account;
     render();

@@ -460,7 +460,12 @@ func (a *authCoordinator) handleBootstrap(w http.ResponseWriter, r *http.Request
 	if sess != nil {
 		summary = sess.Summary()
 	}
+	brandName := strings.TrimSpace(a.server.cfg.BrandName)
+	if brandName == "" {
+		brandName = "LINE PLAY"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"brandName":     brandName,
 		"serverName":    info.Name,
 		"serverVersion": info.Server,
 		"contract":      info.Contract,

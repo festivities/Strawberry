@@ -397,7 +397,10 @@ export interface ClassifiedPush {
 }
 
 /** Classifies a Cherry :10123 op=0x1B push JSON payload into an actionable UI event. */
-export function classifyPushNotification(push: PushNotification): ClassifiedPush {
+export function classifyPushNotification(
+  push: PushNotification,
+  fallbackTitle = 'LINE PLAY',
+): ClassifiedPush {
   const params = push.params ?? {};
   const badgeInfo = params.badgeInfo;
 
@@ -449,7 +452,7 @@ export function classifyPushNotification(push: PushNotification): ClassifiedPush
 
   return {
     kind: 'other',
-    title: 'LINE PLAY',
+    title: fallbackTitle,
     text: push.content || 'New notification',
     senderAid: push.sender,
     badgeInfo,

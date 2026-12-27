@@ -25,6 +25,14 @@
   box-sizing: border-box;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  letter-spacing: inherit;
+}
+
 html,
 body,
 #app {
@@ -35,18 +43,24 @@ body,
   overflow: hidden;
   background: var(--lp-bg-sky);
   color: var(--lp-ink);
+  /* iOS San Francisco first on Apple devices; Inter Variable (SF Pro open-source twin) on Windows/Linux/Android */
   font-family:
-    'Helvetica Neue',
-    'Roboto',
     -apple-system,
     BlinkMacSystemFont,
-    Arial,
+    'SF Pro Text',
+    'SF Pro Display',
+    'Inter Variable',
+    'Inter',
     'Hiragino Sans',
     'Apple SD Gothic Neo',
     'Noto Sans Thai',
     sans-serif;
   font-weight: 400;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  letter-spacing: -0.01em;
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
 }
 

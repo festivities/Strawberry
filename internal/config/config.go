@@ -16,6 +16,7 @@ import (
 // Zero real server domains, ports, CDN hosts, or secrets are ever hard-coded.
 type Config struct {
 	Listen              string  `json:"listen"`
+	BrandName           string  `json:"brand.name"`
 	WebDir              string  `json:"web.dir"`
 	UpstreamHTTPS       string  `json:"upstream.https"`
 	UpstreamSession     string  `json:"upstream.session"`
@@ -36,6 +37,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Listen:           "127.0.0.1:8080",
+		BrandName:        "LINE PLAY",
 		WebDir:           "web/dist",
 		AuthLoopbackPort: 0,
 		ConnsPerIP:       32,
@@ -80,6 +82,7 @@ func Load(args []string) (Config, error) {
 	var dummyConfig string
 	fs.StringVar(&dummyConfig, "config", configPath, "path to JSON config file (STRAWBERRY_CONFIG)")
 	fs.StringVar(&cfg.Listen, "listen", cfg.Listen, "HTTP listen address for browser SPA & bridge (STRAWBERRY_LISTEN)")
+	fs.StringVar(&cfg.BrandName, "brand-name", cfg.BrandName, "display brand/title shown in browser UI (STRAWBERRY_BRAND_NAME)")
 	fs.StringVar(&cfg.WebDir, "web-dir", cfg.WebDir, "directory of prebuilt SPA static files (STRAWBERRY_WEB_DIR)")
 	fs.StringVar(&cfg.UpstreamHTTPS, "upstream-https", cfg.UpstreamHTTPS, "Cherry HTTPS base URL, e.g. https://cherry.example.org:443 (STRAWBERRY_UPSTREAM_HTTPS)")
 	fs.StringVar(&cfg.UpstreamSession, "upstream-session", cfg.UpstreamSession, "Cherry TCP session addr, e.g. cherry.example.org:10123 (STRAWBERRY_UPSTREAM_SESSION)")
@@ -108,6 +111,9 @@ func Load(args []string) (Config, error) {
 func applyEnv(cfg *Config) {
 	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_LISTEN")); v != "" {
 		cfg.Listen = v
+	}
+	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_BRAND_NAME")); v != "" {
+		cfg.BrandName = v
 	}
 	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_WEB_DIR")); v != "" {
 		cfg.WebDir = v
