@@ -83,6 +83,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/auth/start", s.auth.handleAuthStart)
 	s.mux.HandleFunc("/api/auth/session", s.auth.handleSessionCheck)
 	s.mux.HandleFunc("/api/auth/logout", s.auth.handleLogout)
+	s.mux.HandleFunc("/api/social/heart", s.handleSendHeart)
 
 	// WebSocket bridges
 	s.mux.HandleFunc("/ws/session", s.handleWSSession)

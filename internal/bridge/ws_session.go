@@ -15,14 +15,16 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Static-confirmed against Cherry internal/lpn/transport.go.
+// Static-confirmed against Cherry internal/lpn/transport.go & themechat.go.
 const (
-	loMagic         = 0x10
-	loOpSendInit    = 0x00
-	loOpConfigure   = 0x10
-	loOpPush        = 0x1B
-	loOpKick        = 0x1F
-	maxSessionFrame = 256 << 10
+	loMagic            = 0x10
+	loOpSendInit       = 0x00
+	loOpThemeChatReq   = 0x0A
+	loOpConfigure      = 0x10
+	loOpThemeChatReply = 0x1A
+	loOpPush           = 0x1B
+	loOpKick           = 0x1F
+	maxSessionFrame    = 256 << 10
 )
 
 var (
@@ -52,11 +54,53 @@ func ParseLOFrame(b []byte) (op byte, txn uint64, payload []byte, ok bool) {
 	return b[3], binary.BigEndian.Uint64(b[8:16]), b[16:], true
 }
 
+// BuildThemeChatPayload builds the Cherry :10123 op=0x0A binary body:
+// BE16(0) || JSON {"version":"1.0","command":cmd,"userId":aid,"country":"US","lang":"en","payload":...,"deviceType":"ANDROID"}.
+func BuildThemeChatPayload(aid string, command int, payload json.RawMessage) ([]byte, error) {
+	if len(payload) == 0 || !json.Valid(payload) {
+		payload = json.RawMessage(`{}`)
+	}
+	env, err := json.Marshal(struct {
+		Version    string          `json:"version"`
+		Command    int             `json:"command"`
+		UserID     string          `json:"userId"`
+		Country    string          `json:"country"`
+		Lang       string          `json:"lang"`
+		Payload    json.RawMessage `json:"payload"`
+		DeviceType string          `json:"deviceType"`
+	}{
+		Version:    "1.0",
+		Command:    command,
+		UserID:     aid,
+		Country:    "US",
+		Lang:       "en",
+		Payload:    payload,
+		DeviceType: "ANDROID",
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 2+len(env))
+	// BE16(0): empty routing prefix expected by Cherry parseThemeChat.
+	copy(out[2:], env)
+	return out, nil
+}
+
+// ParseThemeChatReply decodes a Cherry :10123 op=0x1A body: BE16(status) || JSON.
+func ParseThemeChatReply(body []byte) (status uint16, jsonBody []byte, ok bool) {
+	if len(body) < 2 {
+		return 0, nil, false
+	}
+	return binary.BigEndian.Uint16(body[:2]), body[2:], true
+}
+
 type wsSessionOutbound struct {
-	Type string          `json:"type"`
-	Op   byte            `json:"op,omitempty"`
-	Txn  uint64          `json:"txn,omitempty"`
-	Body json.RawMessage `json:"body,omitempty"`
+	Type    string          `json:"type"`
+	Op      byte            `json:"op,omitempty"`
+	Txn     uint64          `json:"txn,omitempty"`
+	Body    json.RawMessage `json:"body,omitempty"`
+	Command int             `json:"command,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
 func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
@@ -233,6 +277,29 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 					errCh <- err
 					return
 				}
+			case loOpThemeChatReply:
+				status, replyJSON, ok := ParseThemeChatReply(body)
+				if !ok {
+					continue
+				}
+				if err := writeWSJSON(map[string]any{
+					"type":   "chat_reply",
+					"txn":    txn,
+					"status": status,
+					"body":   json.RawMessage(safeJSONOrString(replyJSON)),
+				}); err != nil {
+					errCh <- err
+					return
+				}
+			case loOpPush:
+				if err := writeWSJSON(map[string]any{
+					"type": "push",
+					"txn":  txn,
+					"body": json.RawMessage(safeJSONOrString(body)),
+				}); err != nil {
+					errCh <- err
+					return
+				}
 			case loOpKick:
 				// CONTRACT §1.2: duplicate login kick (0x1F) — notify browser, clear credentials, stop sockets.
 				_ = writeWSJSON(map[string]any{
@@ -279,6 +346,20 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 			switch cmd.Type {
 			case "ping":
 				if err := writeTCP([]byte{0x00, 0x00, 0x00, 0x02, 'M', 'Q'}); err != nil {
+					errCh <- err
+					return
+				}
+			case "chat_req":
+				// Bridge stamps authenticated aid so browser cannot spoof another userId.
+				_, _, currentAid := sess.Credentials()
+				if currentAid == "" {
+					currentAid = aid
+				}
+				chatBody, err := BuildThemeChatPayload(currentAid, cmd.Command, cmd.Payload)
+				if err != nil {
+					continue
+				}
+				if err := writeTCP(BuildLOFrame(loOpThemeChatReq, cmd.Txn, chatBody)); err != nil {
 					errCh <- err
 					return
 				}

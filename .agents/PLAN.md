@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (Phase 1 complete & verified via gate + Charlotte desktop/mobile live avatar creation/closet/slots/faceshop/colorant smoke tests; ready for Phase 2).
+Last revision: 2026-12-28 (Phase 2 complete & verified via gate + live two-player 1:1 DM, friend request/accept, Heart TLUP, push toast, and Charlotte desktop/mobile tests; ready for Phase 3 Garden).
 
 ---
 
@@ -75,12 +75,15 @@ Goal: Seamless real-time interaction and 100% shared progression with `.apk` / `
   - Replaced dark glassmorphism with authentic bright LINE PLAY 10.1.0 game chrome & runtime `/ui_assets/*` loading (`-ui-assets-dir` / `assets.ui-assets-dir`, falling back to Cherry/CDN `/ui/*`, zero LINE PNGs in Git): real `closet_bg.png` (pastel blue striped wall + peach floor + mannequin + hatbox), `fashionshop_deco_stage.png` pink star podium, `avatar_create_bg2.png` pop-pink confetti, `main_bg_home.png` daisy meadow, `common_bg_sky.png` + `common_bg_cloud.png` + `common_bg_grass_01.png` login scene, real `common_deco_home_{gem,cash}.png` & `home_deco_icon_setting.png` HUD icons, real `fashion_deco_01..08(_on).png` Closet category icons, coral-red checkmark tiles (`fashionshop_select_on` style), glossy LINE Green/Aqua/Coral 3D buttons, and Cherry's `/cherry/menu/*.png` dock icons.
   - Visually verified on Desktop (`1440×900`) and iPhone (`390×844`) in `charlotte` (Login, Closet, and Home screens — zero clipping, zero errors).
 
-### Phase 2 — 1:1 DMs & Social Presence (`:10123` LO Channel)
-- **IDA + Cherry `internal/lpn/avatarchat.go` 1:1 reconstruction:**
-  - Exact `:10123` `sendInit` → `configure` → `noop`/`ping` lifecycle and `0x1F` duplicate-login handling.
-  - **1:1 Friend DMs:** room creation/sync, sending/receiving live messages, history fetch, unread badges, acks, banned-word masking, push notification banners.
-  - Friends list, Avatar Code search, friend requests/accept, Hearts, basic Profile view.
-- **Verification:** Live two-way 1:1 DM conversation between Strawberry (desktop + iPhone viewport) and an `.apk` client on the same isolated Cherry peer.
+### Phase 2 — 1:1 DMs & Social Presence (`:10123` LO Channel) — COMPLETE `[V]` (2026-12-28)
+- **Go Bridge (`internal/bridge/ws_session.go`, `social_heart.go`, `bridge_test.go`):**
+  - Exact `:10123` AvatarChat binary framing (`op=0x0A` `BE16(0) || JSON`, `op=0x1A` `BE16(status) || JSON`, `op=0x1B` JSON push) verified against Cherry `internal/lpn/avatarchat.go` & `themechat.go`; bridge stamps authenticated `userId` (`aid`) on every outbound `chat_req` so browser cannot spoof sender identity.
+  - `POST /api/social/heart` dispatches exact TLUP `ct_clientevent_req` `D` frame (`agent=5`, `msgid=1`, `ServiceId=102`, `Eventid=12`, `Param("youraid", targetAid)` — verified against `NaQuestManager::ReqSendHeart @0x22b32ac` & Cherry `hearts_test.go`) over `:10000` while keeping `sessionKey` strictly server-side.
+- **TypeScript Client & Authentic LINE PLAY 10.1.0 UI (`web/src/net/sessionWs.ts`, `socialApi.ts`, `socialApi.test.ts`, `web/src/ui/socialView.ts`, `main.ts`, `styles.css`):**
+  - Live 1:1 DMs (`1001` create, `1006` sync, `3003` history, `3001` send, `3004` ack + `"Read"` receipt, `1004` hide talk, live `0x1B` command `13001` push ingestion).
+  - Friends & Social (`GET /v4/sync/friends/0`, `GET /v4/chat/roomlist/sync/0/0`, `GET /v4/badge/infos/`, `POST /v4/square/friends/search` by Nickname or Avatar Code, friend apply/accept/defer/remove/bookmark, authentic `profile_bg_01..09.png` Profile Popup Modal with live **Send Heart**).
+  - Global top push notification toast banner (`FRR`/`FRA`/`HTR`/`13001`) + coral-red unread count badge (`CHAT + IFRD`) on the bottom `Chat` dock icon + mobile `--kb-inset` soft-keyboard composer tracking.
+- **Verification (`[V]`):** `scripts/gate.ps1` green (16/16 Vitest, Go `-race`, Linux `amd64` static build, 30.09 kB JS + 4.80 kB CSS gzipped); live two-player end-to-end verification against isolated Cherry `dev-fake` lab (`Berry` + `Peach` + `Mint`) verified real-time `FRR` push toast & dock badge, friend accept, live `:10000` Heart increment (`0→1`), live two-way 1:1 DM send/receive over `:10123` (`13001` push), `"Read"` receipt & history persistence across reload, Find search, and visual inspection across Desktop (`1440×900`) and iPhone (`390×844`) viewports in `charlotte`.
 
 ### Phase 3 — Live Isometric World Engine: Garden (`:10000` Agent 10)
 - **IDA (`NaLogicWorldMap`, `NaGardenScene`) + Cherry `internal/lpn/garden*.go` & `internal/thumbs/landscape*.go` 1:1 reconstruction:**

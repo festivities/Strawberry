@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -11,6 +12,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"strawberry/internal/config"
 )
@@ -151,4 +155,176 @@ func TestSessionTCPHandshakeFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
+}
+
+func TestThemeChatPayloadAndReplyRoundTrip(t *testing.T) {
+	raw, err := BuildThemeChatPayload("10", 3001, json.RawMessage(`{"roomId":"r1","msgType":1,"msg":"hi"}`))
+	if err != nil {
+		t.Fatalf("BuildThemeChatPayload error: %v", err)
+	}
+	if len(raw) < 2 || raw[0] != 0 || raw[1] != 0 {
+		t.Fatalf("expected 2-byte BE16(0) prefix, got %x", raw[:min(4, len(raw))])
+	}
+	var env map[string]any
+	if err := json.Unmarshal(raw[2:], &env); err != nil {
+		t.Fatalf("invalid json after prefix: %v", err)
+	}
+	if env["command"] != float64(3001) || env["userId"] != "10" || env["version"] != "1.0" {
+		t.Fatalf("unexpected envelope: %#v", env)
+	}
+
+	replyBytes := append([]byte{0x00, 0xC8}, []byte(`{"resultCode":0,"resultMsg":"","payload":{"msgSn":1}}`)...)
+	status, body, ok := ParseThemeChatReply(replyBytes)
+	if !ok || status != 200 || !strings.Contains(string(body), `"msgSn":1`) {
+		t.Fatalf("ParseThemeChatReply failed: ok=%v status=%d body=%q", ok, status, body)
+	}
+	if _, _, ok := ParseThemeChatReply([]byte{0x00}); ok {
+		t.Fatal("expected short reply to fail ParseThemeChatReply")
+	}
+}
+
+func TestTLUPHeartWireLayout(t *testing.T) {
+	// Exact bytes verified against libgame.so NaQuestManager::ReqSendHeart @0x22b32ac & Cherry hearts_test.go.
+	want := []byte{0x08, 0x66, 0x10, 0x0c, 0x1a, 0x0c, 0x0a, 0x07, 'y', 'o', 'u', 'r', 'a', 'i', 'd', 0x10, 0xe9, 0x07}
+	if got := BuildTLUPHeartEvent(1001); !bytes.Equal(got, want) {
+		t.Fatalf("BuildTLUPHeartEvent(1001) = %x, want %x", got, want)
+	}
+}
+
+func TestWSSessionChatReqReplyAndPush(t *testing.T) {
+	// Mock Cherry :10123 TCP session server.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	srvErr := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			srvErr <- err
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Write(cherrySessionBanner); err != nil {
+			srvErr <- err
+			return
+		}
+		hello := make([]byte, len(cherrySessionHello))
+		if _, err := io.ReadFull(conn, hello); err != nil {
+			srvErr <- err
+			return
+		}
+		// Read sendInit (0x00)
+		var lenBuf [4]byte
+		if _, err := io.ReadFull(conn, lenBuf[:]); err != nil {
+			srvErr <- err
+			return
+		}
+		initFrame := make([]byte, binary.BigEndian.Uint32(lenBuf[:]))
+		if _, err := io.ReadFull(conn, initFrame); err != nil {
+			srvErr <- err
+			return
+		}
+		op, _, _, ok := ParseLOFrame(initFrame)
+		if !ok || op != loOpSendInit {
+			srvErr <- io.ErrUnexpectedEOF
+			return
+		}
+		// Send configure (0x10)
+		if _, err := conn.Write(BuildLOFrame(loOpConfigure, 0, []byte(`{"noopSeconds":30,"pingSeconds":120}`))); err != nil {
+			srvErr <- err
+			return
+		}
+		// Read chat_req (0x0A)
+		if _, err := io.ReadFull(conn, lenBuf[:]); err != nil {
+			srvErr <- err
+			return
+		}
+		reqFrame := make([]byte, binary.BigEndian.Uint32(lenBuf[:]))
+		if _, err := io.ReadFull(conn, reqFrame); err != nil {
+			srvErr <- err
+			return
+		}
+		op, txn, payload, ok := ParseLOFrame(reqFrame)
+		if !ok || op != loOpThemeChatReq || txn != 77 || len(payload) < 2 || payload[0] != 0 || payload[1] != 0 {
+			srvErr <- io.ErrUnexpectedEOF
+			return
+		}
+		// Send chat_reply (0x1A) with BE16(200) prefix
+		reply := append([]byte{0x00, 0xC8}, []byte(`{"resultCode":0,"resultMsg":"","payload":{"roomId":"room-1"}}`)...)
+		if _, err := conn.Write(BuildLOFrame(loOpThemeChatReply, txn, reply)); err != nil {
+			srvErr <- err
+			return
+		}
+		// Send live push (0x1B)
+		push := []byte(`{"catg":"chat","msgid":"room-1-2","params":{"command":13001,"userId":"10","payload":{"msgSn":2,"sndr":"11"}}}`)
+		if _, err := conn.Write(BuildLOFrame(loOpPush, 0, push)); err != nil {
+			srvErr <- err
+			return
+		}
+		srvErr <- nil
+	}()
+
+	cfg := config.Default()
+	cfg.UpstreamSession = ln.Addr().String()
+	bridgeSrv := New(cfg, nil)
+	defer bridgeSrv.Close()
+
+	// Seed an authenticated browser session directly.
+	sess := bridgeSrv.sessions.GetOrCreate(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	sess.SetAuth("uc1", "at1", "tok", "skey", "10", "m1", "u1", "l1")
+
+	ts := httptest.NewServer(bridgeSrv)
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/session"
+	ws, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Cookie": []string{sessionCookieName + "=" + sess.ID}},
+	})
+	if err != nil {
+		t.Fatalf("ws dial failed: %v", err)
+	}
+	defer ws.CloseNow()
+
+	// 1. Expect configure
+	_, raw, err := ws.Read(ctx)
+	if err != nil {
+		t.Fatalf("read configure: %v", err)
+	}
+	if !strings.Contains(string(raw), `"type":"configure"`) {
+		t.Fatalf("expected configure frame, got %s", raw)
+	}
+
+	// 2. Send chat_req
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"chat_req","txn":77,"command":1001,"payload":{"memberList":[{"userId":"10"},{"userId":"11"}]}}`)); err != nil {
+		t.Fatalf("write chat_req: %v", err)
+	}
+
+	// 3. Expect chat_reply with status=200 & roomId
+	_, raw, err = ws.Read(ctx)
+	if err != nil {
+		t.Fatalf("read chat_reply: %v", err)
+	}
+	if !strings.Contains(string(raw), `"type":"chat_reply"`) || !strings.Contains(string(raw), `"status":200`) || !strings.Contains(string(raw), `"room-1"`) {
+		t.Fatalf("unexpected chat_reply: %s", raw)
+	}
+
+	// 4. Expect push (0x1B)
+	_, raw, err = ws.Read(ctx)
+	if err != nil {
+		t.Fatalf("read push: %v", err)
+	}
+	if !strings.Contains(string(raw), `"type":"push"`) || !strings.Contains(string(raw), `"13001"`) && !strings.Contains(string(raw), `13001`) {
+		t.Fatalf("unexpected push: %s", raw)
+	}
+
+	if err := <-srvErr; err != nil {
+		t.Fatalf("mock tcp session server error: %v", err)
+	}
 }

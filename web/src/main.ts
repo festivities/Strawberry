@@ -8,9 +8,11 @@ import {
   type BootstrapResponse,
 } from './net/api';
 import { fetchCoinBalance } from './net/avatarApi';
-import { SessionSocket, type SessionSocketState } from './net/sessionWs';
+import { SessionSocket, type PushNotification, type SessionSocketState } from './net/sessionWs';
+import { classifyPushNotification, fetchBadgeInfos, type BadgeInfos } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
+import { SocialController } from './ui/socialView';
 
 type NavTab = 'home' | 'dressup' | 'dm' | 'garden' | 'room' | 'square';
 
@@ -22,10 +24,25 @@ interface AppState {
   activeTab: NavTab;
   gems: number;
   cash: number;
+  badges: BadgeInfos;
+  toast: { title: string; text: string; roomId?: string; senderAid?: string } | null;
   busy: boolean;
   error: string | null;
   devName: string;
 }
+
+const emptyBadges = (): BadgeInfos => ({
+  NEWS: 0,
+  CHAT: 0,
+  NFRD: 0,
+  IFRD: 0,
+  GIFT: 0,
+  POSTBOX: 0,
+  CSET: 0,
+  FACE: 0,
+  ROOM: 0,
+  ALERT: 0,
+});
 
 const state: AppState = {
   bootstrap: null,
@@ -35,6 +52,8 @@ const state: AppState = {
   activeTab: 'dressup',
   gems: 0,
   cash: 0,
+  badges: emptyBadges(),
+  toast: null,
   busy: false,
   error: null,
   devName: 'strawberry',
@@ -43,6 +62,8 @@ const state: AppState = {
 let stage: StageRenderer | null = null;
 let sessionWs: SessionSocket | null = null;
 let dressup: DressupController | null = null;
+let social: SocialController | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function installVisualViewportTracking(): void {
   const vv = window.visualViewport;
@@ -96,6 +117,7 @@ function initShell(): void {
         <canvas id="sb-canvas" class="sb-stage-canvas"></canvas>
       </div>
       <header id="sb-hud-top" class="sb-hud-top"></header>
+      <div id="sb-toast-host" class="sb-toast-host" aria-live="polite"></div>
       <main id="sb-main" class="sb-main"></main>
       <nav id="sb-dock" class="sb-dock" aria-label="Game Navigation"></nav>
     </div>
@@ -119,6 +141,7 @@ function initShell(): void {
       }
       sessionWs?.connect();
       void refreshBalances();
+      void refreshBadges();
       render();
     },
   });
@@ -131,14 +154,27 @@ function initShell(): void {
       state.wsDetail = detail ?? '';
       renderTopHud();
     },
-    onFrame: () => {
-      // Phase 2 hooks 1:1 DMs and presence pushes here.
+    onFrame: () => {},
+    onPush: (push) => {
+      handleGlobalPush(push);
     },
     onKick: () => {
       state.account = null;
       stage?.setAvatar(null);
+      social?.reset();
+      state.badges = emptyBadges();
       state.error = 'This account was signed in on another device. Please sign in again.';
       render();
+    },
+  });
+
+  social = new SocialController({
+    sessionWs,
+    onBadgesChanged: () => {
+      void refreshBadges();
+    },
+    onBalanceChanged: () => {
+      void refreshBalances();
     },
   });
 
@@ -170,6 +206,85 @@ async function refreshBalances(): Promise<void> {
   } catch {
     // Keep existing counts
   }
+}
+
+async function refreshBadges(): Promise<void> {
+  if (!state.account?.hasAvatar) return;
+  try {
+    state.badges = await fetchBadgeInfos();
+    renderDockBadges();
+  } catch {
+    // Ignore transient errors
+  }
+}
+
+function showPushToast(title: string, text: string, roomId?: string, senderAid?: string): void {
+  state.toast = { title, text, roomId, senderAid };
+  renderToast();
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    state.toast = null;
+    renderToast();
+  }, 5500);
+}
+
+function renderToast(): void {
+  const host = document.getElementById('sb-toast-host');
+  if (!host) return;
+  if (!state.toast) {
+    host.innerHTML = '';
+    return;
+  }
+  const t = state.toast;
+  host.innerHTML = `
+    <button id="sb-push-toast" class="sb-push-toast" type="button">
+      <img src="/ui_assets/UIImage_hd/common_deco_notice_alarm.png" alt="" onerror="this.style.display='none'" />
+      <span>
+        <strong>${escapeHtml(t.title)}</strong>
+        <small>${escapeHtml(t.text)}</small>
+      </span>
+    </button>
+  `;
+  host.querySelector('#sb-push-toast')?.addEventListener('click', () => {
+    const clicked = state.toast;
+    state.toast = null;
+    renderToast();
+    if (state.account?.hasAvatar) {
+      state.activeTab = 'dm';
+      render();
+      if (clicked && (clicked.roomId || clicked.senderAid)) {
+        void social?.openFromPush(clicked.roomId, clicked.senderAid);
+      }
+    }
+  });
+}
+
+function handleGlobalPush(push: PushNotification): void {
+  const c = classifyPushNotification(push);
+  if (c.badgeInfo) {
+    state.badges = { ...state.badges, ...c.badgeInfo };
+    renderDockBadges();
+  } else {
+    void refreshBadges();
+  }
+  showPushToast(c.title, c.text, c.roomId, c.senderAid);
+}
+
+function renderDockBadges(): void {
+  const dmTab = document.querySelector<HTMLElement>('.sb-tab[data-tab="dm"]');
+  if (!dmTab) return;
+  const count = (state.badges.CHAT || 0) + (state.badges.IFRD || 0);
+  let pill = dmTab.querySelector<HTMLElement>('.sb-dock-badge');
+  if (count <= 0) {
+    pill?.remove();
+    return;
+  }
+  if (!pill) {
+    pill = document.createElement('span');
+    pill.className = 'sb-dock-badge';
+    dmTab.appendChild(pill);
+  }
+  pill.textContent = count > 99 ? '99+' : String(count);
 }
 
 function renderTopHud(): void {
@@ -318,10 +433,16 @@ function render(): void {
   const showStudio = state.activeTab === 'dressup' || !acc.hasAvatar;
 
   if (showStudio) {
+    social?.unmount();
     mainEl.className = 'sb-main sb-main-studio';
     dressup?.mount(mainEl, acc.aid || '0');
+  } else if (state.activeTab === 'dm') {
+    dressup?.unmount();
+    mainEl.className = 'sb-main sb-main-social';
+    social?.mount(mainEl, acc.aid || '0');
   } else {
     dressup?.unmount();
+    social?.unmount();
     if (state.activeTab === 'home') {
       mainEl.className = 'sb-main sb-main-home';
       mainEl.innerHTML = `
@@ -403,6 +524,7 @@ function render(): void {
          </button>`,
     )
     .join('');
+  renderDockBadges();
 
   dockEl.querySelectorAll<HTMLButtonElement>('.sb-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -435,6 +557,7 @@ async function loadBootstrap(): Promise<void> {
     if (boot.loggedIn && boot.account) {
       sessionWs?.connect();
       void refreshBalances();
+      void refreshBadges();
     }
   } catch (err) {
     state.error = err instanceof Error ? err.message : 'Unable to reach Strawberry bridge.';
@@ -457,6 +580,7 @@ async function handleSignIn(): Promise<void> {
       state.activeTab = 'dressup';
       sessionWs?.connect();
       void refreshBalances();
+      void refreshBadges();
     }
   } catch (err) {
     state.error = err instanceof Error ? err.message : 'Sign-in failed.';
@@ -495,6 +619,8 @@ async function handleLogout(): Promise<void> {
   render();
   try {
     sessionWs?.disconnect();
+    social?.reset();
+    state.badges = emptyBadges();
     await logout();
     state.account = null;
     stage?.setAvatar(null);
