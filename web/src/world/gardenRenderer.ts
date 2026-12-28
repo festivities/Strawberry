@@ -5,42 +5,48 @@ import {
   NPC_HOUSE,
   NPC_MAILBOX,
   NPC_WARP_STONE,
-  type FootprintPadState,
   type GardenNpc,
 } from '../net/gardenWs';
 import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
-import { IsoView, WORLD_FONT, type IsoActor, type PlacedObject } from './isoView';
+import { IsoView, type IsoActor, type PlacedObject } from './isoView';
+import type { MapPackObject } from './mworldpack';
 import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx } from './iso';
 
-export type GardenNpcKind = 'house' | 'mailbox' | 'warp' | 'footprints' | 'essence' | 'ore' | 'fish' | 'decor';
+export type GardenNpcKind = 'house' | 'mailbox' | 'warp' | 'footprints' | 'essence' | 'ore' | 'fish' | 'hole' | 'bench' | 'circle' | 'workshop' | 'events' | 'bell' | 'music' | 'decor';
 
 export interface GardenNpcLabel {
   kind: GardenNpcKind;
   title: string;
-  /** Original icon shown on the spot's button. */
+  /** Original icon of what is gathered here. */
   icon?: string;
-  /** Button colour behind a white icon. */
-  fill?: string;
-  badge?: string;
   actionType?: number;
 }
 
-export function classifyGardenNpc(npc: GardenNpc, isOwner: boolean, fp: FootprintPadState): GardenNpcLabel {
+export function classifyGardenNpc(npc: GardenNpc): GardenNpcLabel {
   switch (npc.npcIndex) {
     case NPC_HOUSE:
-      return { kind: 'house', title: 'My Room', icon: '/ui_assets/UIImage_hd/myroom_ic_myroom.png' };
+      return { kind: 'house', title: 'My Room' };
     case NPC_MAILBOX:
-      return { kind: 'mailbox', title: 'Mailbox', icon: '/ui_assets/UIImage_hd/home_380_icon_mail.png' };
+      return { kind: 'mailbox', title: 'Mailbox' };
     case NPC_WARP_STONE:
-      return { kind: 'warp', title: 'Warp Stone', icon: '/ui_assets/UIImage_hd/home_380_playsub_btn_square.png', fill: '#00b0cc' };
+      return { kind: 'warp', title: 'Warp Stone' };
     case NPC_FOOTPRINTS:
-      return {
-        kind: 'footprints',
-        title: 'Footprints',
-        icon: '/garden01/quest_symbol/004_foot_print.png',
-        badge: isOwner ? (fp.newCount > 0 ? String(fp.newCount) : undefined) : fp.viewIcon ? '!' : undefined,
-      };
+      return { kind: 'footprints', title: 'Footprints' };
+    case 0x3020004:
+      return { kind: 'hole', title: 'Warp Hole' };
+    case 0x3020006:
+      return { kind: 'bench', title: 'Bench' };
+    case 0x3020007:
+      return { kind: 'circle', title: 'Circle' };
+    case 0x3020008:
+      return { kind: 'workshop', title: 'Atelier' };
+    case 0x3020009:
+      return { kind: 'events', title: 'Event' };
+    case 0x302000d:
+      return { kind: 'bell', title: 'Neighbor Call' };
+    case 0x3020010:
+      return { kind: 'music', title: 'Music' };
   }
   if (npc.npcIndex === NPC_FISH_SPOT || npc.serial === 103 || npc.serial >= 120) {
     return { kind: 'fish', title: 'Fishing', icon: animationUrl('world_icon/fish_icon_fish.png'), actionType: 40 };
@@ -72,26 +78,14 @@ interface NpcObject extends PlacedObject {
   npc: GardenNpc;
 }
 
-const icons = new Map<string, HTMLImageElement>();
-
-function icon(url: string): HTMLImageElement | null {
-  let img = icons.get(url);
-  if (!img) {
-    img = new Image();
-    img.src = url;
-    icons.set(url, img);
-  }
-  return img.complete && img.naturalWidth > 0 ? img : null;
-}
-
 export class GardenRenderer extends IsoView {
   private readonly cb: GardenRendererCallbacks;
   private isOwner = true;
-  private footprintPad: FootprintPadState = { viewIcon: false, newCount: 0, resetUnix: 0 };
   private npcs: NpcObject[] = [];
+  /** Fishing spots by the number of the map object they belong to; they are no objects of their own. */
+  private fishSpots = new Map<number, GardenNpc>();
   private buttons: GardenButton[] = [];
   private readonly buttonArt = new Map<string, EffectSet>();
-  private npcBoxes = new Map<GardenNpc, { x: number; y: number; w: number; h: number }>();
 
   constructor(canvas: HTMLCanvasElement, cb: GardenRendererCallbacks) {
     super(canvas);
@@ -99,10 +93,11 @@ export class GardenRenderer extends IsoView {
     this.mapSize = GARDEN_GRID_N;
   }
 
-  setContext(isOwner: boolean, mapStem: string, npcs: GardenNpc[], fp: FootprintPadState): void {
+  setContext(isOwner: boolean, mapStem: string, npcs: GardenNpc[]): void {
     this.isOwner = isOwner;
-    this.footprintPad = fp;
-    this.npcs = npcs.map((npc) => {
+    const fish = (npc: GardenNpc) => classifyGardenNpc(npc).kind === 'fish';
+    this.fishSpots = new Map(npcs.filter(fish).map((npc) => [npc.hostIdx, npc]));
+    this.npcs = npcs.filter((npc) => !fish(npc)).map((npc) => {
       const t = gardenPxToTile(npc.px, npc.py);
       return { npc, code: npc.hostCode, tx: Math.round(t.tx), ty: Math.round(t.ty), dir: npc.dir };
     });
@@ -116,23 +111,20 @@ export class GardenRenderer extends IsoView {
   /** The right-hand event column of the own Garden (`NaGardenEventManager::ShowEventAniButton` 0x1f862ec). */
   private drawButtons(ctx: CanvasRenderingContext2D, now: number): void {
     if (!this.isOwner) return;
+    const pt = Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6)); // as `--pt` in the stylesheet
     this.buttons.forEach((b, i) => {
       const [file, symbol] = b.icon.includes('/') ? b.icon.split('/') : ['icon_effect', b.icon];
       let art = this.buttonArt.get(file);
       if (!art) this.buttonArt.set(file, (art = new EffectSet(this.cache, () => this.cdnHost, `${file}.aniproj`, `${file}/`)));
-      const x = this.width - 44;
-      const y = 190 + i * 84;
+      const x = this.width - 34 * pt;
+      const y = 130 + (48 + i * 58) * pt; // `L_BTN_POS_01` to `05` stand 58 points apart
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(0.5, 0.5);
+      ctx.scale(pt / 2, pt / 2);
       art.draw(ctx, symbol, now);
       ctx.restore();
-      this.addHitBox(x - 38, y - 38, 76, 76, () => this.cb.onButton(b));
+      this.addHitBox(x - 28 * pt, y - 28 * pt, 56 * pt, 56 * pt, () => this.cb.onButton(b));
     });
-  }
-
-  setFootprintPad(fp: FootprintPadState): void {
-    this.footprintPad = fp;
   }
 
   setLocalActor(aid: string, name: string, appearance: AvatarAppearance, tx: number, ty: number): void {
@@ -181,63 +173,23 @@ export class GardenRenderer extends IsoView {
   protected drawBackdrop(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#92d8e6'; // the standard sky wall's own colour
     ctx.fillRect(0, 0, this.width, this.height);
-    this.npcBoxes.clear();
   }
 
-  protected override onObjectDrawn(o: PlacedObject, x: number, y: number, w: number, h: number): void {
-    const { npc } = o as NpcObject;
-    if (npc) this.npcBoxes.set(npc, { x, y, w, h });
-  }
-
-  /** Icon buttons over the spots a player can use, in the original's white rounded style. */
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
     this.drawButtons(ctx, now);
-    const near = this.actors.get(this.localAid);
-    for (const { npc } of this.npcs) {
-      const label = classifyGardenNpc(npc, this.isOwner, this.footprintPad);
-      const box = this.npcBoxes.get(npc);
-      if (!label.title || !box || (label.kind === 'fish' && npc.serial !== 103)) continue;
-      const act = () => this.approach(npc, () => this.cb.onNpcTap(npc, label));
-      const size = near && Math.hypot(near.px - npc.px, near.py - npc.py) < 320 ? 44 : 34;
-      const cx = box.x + box.w / 2;
-      const top = Math.max(box.y - size - 4, box.y + box.h / 2 - 150) + Math.sin(now / 260 + npc.serial) * 2;
-      ctx.save();
-      ctx.shadowColor = 'rgba(40, 60, 80, 0.35)';
-      ctx.shadowBlur = 5;
-      ctx.shadowOffsetY = 2;
-      ctx.fillStyle = label.fill ?? '#ffffff';
-      ctx.beginPath();
-      ctx.roundRect(cx - size / 2, top, size, size, size * 0.32);
-      ctx.fill();
-      ctx.restore();
-      const img = label.icon ? icon(label.icon) : null;
-      if (img && label.fill) {
-        const w = img.naturalWidth; // this texture keeps its lower half free for a caption
-        ctx.drawImage(img, w * 0.2, w * 0.1, w * 0.6, w * 0.6, cx - size * 0.38, top + size * 0.12, size * 0.76, size * 0.76);
-      } else if (img) {
-        const fit = (size * 0.68) / Math.max(img.naturalWidth, img.naturalHeight);
-        const w = img.naturalWidth * fit;
-        const h = img.naturalHeight * fit;
-        ctx.drawImage(img, cx - w / 2, top + (size - h) / 2, w, h);
-      } else {
-        ctx.fillStyle = '#4a4a6a';
-        ctx.font = `700 10px ${WORLD_FONT}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label.title, cx, top + size / 2, size - 4);
-      }
-      if (label.badge) {
-        ctx.fillStyle = '#ff3b1f';
-        ctx.beginPath();
-        ctx.arc(cx + size / 2 - 3, top + 3, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `700 10px ${WORLD_FONT}`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label.badge, cx + size / 2 - 3, top + 3.5);
-      }
-      this.addHitBox(cx - size / 2, top, size, size, act);
-    }
+  }
+
+  protected override objectTap(o: PlacedObject): (() => void) | undefined {
+    const spot = this.fishSpots.get((o as MapPackObject).idx);
+    const npc = (o as NpcObject).npc ?? (spot?.hostCode === o.code ? spot : undefined);
+    return npc && classifyGardenNpc(npc).kind !== 'decor' ? () => this.use(npc) : undefined;
+  }
+
+  /** Walks to a part of the Garden and does what it is there for. */
+  use(npc: GardenNpc): void {
+    const label = classifyGardenNpc(npc);
+    const o = this.npcs.find((n) => n.npc.serial === npc.serial);
+    if (label.kind === 'bench' && o) this.sitOn(o);
+    else this.approach(npc, () => this.cb.onNpcTap(npc, label));
   }
 }

@@ -128,6 +128,7 @@ export function buildSoundCandidateUrls(
   soundVer: string,
   cdnHost: string,
 ): string[] {
+  if (filename.startsWith('/')) return [resolveAssetUrl(filename, cdnHost)]; // an item's own record
   const padded = soundVer.replace(/\D/g, '').padStart(5, '0') || '00530';
   const cherryPath = `/arts_sound_en_${padded}/${encodeURIComponent(filename)}`;
   const urls: string[] = [];
@@ -148,6 +149,8 @@ class SoundEngine {
   private currentBgmScene: SceneBgm | null = null;
   private desiredBgmScene: SceneBgm | null = null;
   private bgmLoadSeq = 0;
+  private gardenRecord = '';
+  private held = false;
 
   private readonly cache = new AssetCache(64);
   private readonly decoded = new Map<string, AudioBuffer | null>();
@@ -220,9 +223,7 @@ class SoundEngine {
       // Ignore private-mode storage errors
     }
     this.ensureUnlocked();
-    if (this.bgmGain && this.ctx) {
-      this.bgmGain.gain.setTargetAtTime(this.muted ? 0 : 0.34, this.ctx.currentTime, 0.08);
-    }
+    this.applyBgmGain();
     if (this.sfxGain && this.ctx) {
       this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime, 0.02);
     }
@@ -240,6 +241,24 @@ class SoundEngine {
     if (this.muted || !this.unlocked) return;
     if (this.currentBgmScene === scene && this.currentBgmSource) return;
     void this.startSceneBgm(scene);
+  }
+
+  /** The record of the Garden's gramophone, or '' for the usual Garden music. */
+  setGardenRecord(path: string): void {
+    if (path === this.gardenRecord) return;
+    this.gardenRecord = path;
+    if (this.currentBgmScene === 'garden' && !this.muted) void this.startSceneBgm('garden');
+  }
+
+  /** Stops or resumes the music until the scene changes; returns whether it plays. */
+  toggleBgm(): boolean {
+    this.held = !this.held;
+    this.applyBgmGain();
+    return !this.held && !this.muted;
+  }
+
+  private applyBgmGain(): void {
+    if (this.bgmGain && this.ctx) this.bgmGain.gain.setTargetAtTime(this.muted || this.held ? 0 : 0.34, this.ctx.currentTime, 0.08);
   }
 
   playSfx(sfx: GameSfx): void {
@@ -304,7 +323,11 @@ class SoundEngine {
 
   private async startSceneBgm(scene: SceneBgm): Promise<void> {
     const seq = ++this.bgmLoadSeq;
-    const tracks = SCENE_BGM_TRACKS[scene];
+    const tracks = scene === 'garden' && this.gardenRecord ? [this.gardenRecord, ...SCENE_BGM_TRACKS[scene]] : SCENE_BGM_TRACKS[scene];
+    if (this.held && scene !== this.currentBgmScene) {
+      this.held = false;
+      this.applyBgmGain();
+    }
     const buf = await this.loadFirstAvailable(tracks);
     if (seq !== this.bgmLoadSeq || !buf || !this.ctx || !this.bgmGain) return;
 

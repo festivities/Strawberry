@@ -15,6 +15,25 @@ export interface InteriorInfo {
   dirMask: number; // two bits per direction: layer 0, layer 1
   offsets: number[]; // x0[4], y0[4], x1[4], y1[4]
   anis: InteriorAni[];
+  /** The animation shows the whole object: its still picture is hidden [S] `UpdateAnimationDir` 0x29f036c. */
+  replaced: boolean;
+  /** Where one sits, from the object's own upper left corner; null when it is no chair. */
+  seat: { x: number; y: number } | null;
+  height: number;
+}
+
+/** `CInObjectStatic::st_fHeight` 0x3007840. */
+const HEIGHTS = [0, 40, 60, 120, 200, 315, 400, 550];
+
+/** World-px point of a sitting avatar on an object whose back tile centre is `(cx, cy)` [S] `CInObject::GetInteractonPosition` 0x29f1058. */
+export function interiorSeat(info: InteriorInfo, dir: number, cx: number, cy: number): { px: number; py: number } | null {
+  if (!info.seat) return null;
+  const w = (info.sizeX + info.sizeY) * 40 + 20;
+  const h = info.height + (info.sizeX + info.sizeY) * 20 + 10;
+  const corner = interiorCorner(info, cx, cy);
+  const { x, y } = info.seat.x || info.seat.y ? info.seat : { x: w / 2, y: h / 2 };
+  const turned = dir % 2 === 0 ? (info.sizeY - info.sizeX) * 40 : 0;
+  return { px: corner.left + (dir <= 1 ? w - x : x) + turned, py: corner.bottom + h - y };
 }
 
 /** A looping symbol of the item's `.aniproj` for one direction, at `(x, y)` up from the object's own corner. */
@@ -51,7 +70,7 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
     const r = at + 1 + i * 7;
     anis.push({ dir: f[r], depth: f[r + 1], x: Number(raw[r + 2]) || 0, y: Number(raw[r + 3]) || 0, symbol: `IA_${f[r + 4]}` });
   }
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis };
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, replaced: (f[40] & 1) === 1, seat: f[35] === 5 ? { x: f[36], y: f[37] } : null, height: HEIGHTS[f[6]] ?? 0 };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */

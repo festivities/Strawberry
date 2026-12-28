@@ -12,7 +12,7 @@ import type { AvatarAppearance, AvatarRenderItem } from '../avatar/avatarRendere
 import { HUMAN_SKIN_COLORS, skinNumber, type DyeTone } from '../avatar/colors';
 import { itemAssetBasePath, itemSlot } from '../avatar/itemcode';
 import { buyRows, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
-import { askBuy, coin, shopTile } from './screens/shop';
+import { askBuy, coin, findRows, onSearch, searchBox, shopTile } from './screens/shop';
 import {
   applyDyeItem,
   buyDyeItem,
@@ -60,6 +60,8 @@ const FASHION_TABS = [
 export interface DressupCallbacks {
   onPurchase: () => void;
   onRecycle: () => void;
+  /** The outfit was saved. */
+  onSaved: () => void;
   cdnHost: () => string;
   onAppearanceChange: (appearance: AvatarAppearance) => void;
   onBalanceChange: (gems: number) => void;
@@ -154,6 +156,10 @@ export class DressupController {
   fashionTab = 'TOPS';
   fashionRows: ShopRow[] = [];
   fashionShown = FASHION_PAGE;
+  /** Search text of the Fashion or Face shop, and what it found; both empty while browsing. */
+  shopQuery = '';
+  private found: ShopRow[] | null = null;
+  private foundFace: Array<{ itemCode: string; name?: string }> | null = null;
   cart: ShopRow[] = [];
 
   // Face Shop state
@@ -338,6 +344,8 @@ export class DressupController {
   }
 
   private async switchStudioTab(next: StudioMode): Promise<void> {
+    this.clearSearch();
+    this.fashionShown = FASHION_PAGE;
     this.mode = next;
     this.notice = null;
     if (next === 'fashion') {
@@ -409,14 +417,13 @@ export class DressupController {
     this.fashionTab = tab;
     this.fashionShown = FASHION_PAGE;
     this.fashionRows = [];
+    this.clearSearch();
     this.busy = true;
     this.render();
-    const gender = (this.avatar?.gender ?? 'FEMALE').toUpperCase();
     try {
-      const rows = await fashionItems((gender === 'ANIMAL' ? 'A' : gender === 'MALE' ? 'M' : 'F') + tab);
+      const rows = await this.fashionOf(tab);
       if (this.fashionTab !== tab) return;
-      const owned = new Set(this.closetItems.map((i) => i.itemCode));
-      this.fashionRows = rows.filter((r) => !owned.has(r.itemCode));
+      this.fashionRows = rows;
     } catch (err) {
       this.notice = { kind: 'err', text: errorText(err) };
     }
@@ -424,16 +431,76 @@ export class DressupController {
     this.render();
   }
 
+  /** What a Fashion tab sells and the player does not own. */
+  private async fashionOf(tab: string): Promise<ShopRow[]> {
+    const gender = (this.avatar?.gender ?? 'FEMALE').toUpperCase();
+    const rows = await fashionItems((gender === 'ANIMAL' ? 'A' : gender === 'MALE' ? 'M' : 'F') + tab);
+    const owned = new Set(this.closetItems.map((i) => i.itemCode));
+    return rows.filter((r) => !owned.has(r.itemCode));
+  }
+
+  private clearSearch(): void {
+    this.shopQuery = '';
+    this.found = null;
+    this.foundFace = null;
+  }
+
+  /** Looks through every tab of the open shop. */
+  private async search(query: string): Promise<void> {
+    this.clearSearch();
+    this.shopQuery = query;
+    this.fashionShown = FASHION_PAGE;
+    this.busy = Boolean(query);
+    this.render();
+    if (!query) return;
+    const current = () => this.shopQuery === query;
+    try {
+      if (this.mode === 'faceshop') {
+        const parts = this.getFaceShopCategoryKeys().flatMap((k) => (this.faceShop?.[k] as { items: Array<{ cd: string }> }).items);
+        const found = await findRows(parts.map((p) => ({ itemCode: p.cd })), query);
+        if (current()) this.foundFace = found;
+      } else {
+        const all = await Promise.all(FASHION_TABS.map(([id]) => this.fashionOf(id)));
+        const found = await findRows(all.flat(), query);
+        if (current()) this.found = found;
+      }
+    } catch (err) {
+      if (current()) this.notice = { kind: 'err', text: errorText(err) };
+    }
+    if (!current()) return;
+    this.busy = false;
+    this.render();
+  }
+
+  private bindShopScroll(root: HTMLElement): void {
+    const box = root.querySelector<HTMLInputElement>('#sb-shop-search');
+    if (box) onSearch(box, (query) => void this.search(query));
+    const end = root.querySelector('.lp-page-end');
+    if (!end) return;
+    const watch = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      watch.disconnect();
+      this.fashionShown += FASHION_PAGE;
+      this.render();
+    });
+    watch.observe(end);
+  }
+
+  private get shopRows(): ShopRow[] {
+    return this.shopQuery ? (this.found ?? []) : this.fashionRows;
+  }
+
   private renderFashionBody(): string {
     const picked = new Set(this.cart.map((r) => r.itemCode));
-    const rows = this.fashionRows.slice(0, this.fashionShown);
+    const rows = this.shopRows.slice(0, this.fashionShown);
     return `
-      <div class="sb-cat-strip" data-keep="cats">
+      ${searchBox(this.shopQuery, 'sb-shop-search')}
+      <div class="sb-cat-strip" data-keep="cats" ${this.shopQuery ? 'hidden' : ''}>
         ${FASHION_TABS.map(([id, label]) => `<button class="sb-cat-btn" type="button" data-fashion-tab="${id}" data-active="${this.fashionTab === id}">${label}</button>`).join('')}
       </div>
       <div class="lp-shop-grid">
-        ${rows.map((r) => shopTile(r, this.cb.cdnHost(), picked.has(r.itemCode))).join('') || `<p class="sb-empty">${this.busy ? 'Loading' : 'Empty'}</p>`}
-        ${rows.length < this.fashionRows.length ? '<i class="lp-page-end"></i>' : ''}
+        ${rows.map((r) => shopTile(r, this.cb.cdnHost(), picked.has(r.itemCode))).join('') || `<p class="sb-empty">${this.busy ? 'Loading' : this.shopQuery ? 'No results found.' : 'Empty'}</p>`}
+        ${rows.length < this.shopRows.length ? '<i class="lp-page-end"></i>' : ''}
       </div>`;
   }
 
@@ -445,8 +512,8 @@ export class DressupController {
     );
     root.querySelectorAll('.lp-shop-tile').forEach((b, i) =>
       b.addEventListener('click', () => {
-        const row = this.fashionRows[i];
-        if (this.cart.includes(row)) this.cart = this.cart.filter((r) => r !== row);
+        const row = this.shopRows[i];
+        if (this.cart.some((r) => r.itemCode === row.itemCode)) this.cart = this.cart.filter((r) => r.itemCode !== row.itemCode);
         else {
           const next = [...this.cart, row];
           const worn = this.triedOn(next); // a dress takes the place of a top in the cart as well
@@ -456,16 +523,7 @@ export class DressupController {
         this.render();
       }),
     );
-    const end = root.querySelector('.lp-page-end');
-    if (end) {
-      const watch = new IntersectionObserver((es) => {
-        if (!es.some((e) => e.isIntersecting)) return;
-        watch.disconnect();
-        this.fashionShown += FASHION_PAGE;
-        this.render();
-      });
-      watch.observe(end);
-    }
+    this.bindShopScroll(root);
     root.querySelector('#sb-btn-fashion-buy')?.addEventListener('click', () => void this.buyCart());
   }
 
@@ -540,7 +598,7 @@ export class DressupController {
     // An item without a preview picture shows its first worn part instead.
     const part = url.replace(/dp\.png$/, '0_0.png');
     return `
-      <button class="sb-item-tile" type="button" data-code="${esc(code)}" data-active="${active}" aria-pressed="${active}" aria-label="${esc(name)}">
+      <button class="sb-item-tile" type="button" data-code="${esc(code)}" data-item="${esc(code)}" data-active="${active}" aria-pressed="${active}" aria-label="${esc(name)}">
         <img src="${esc(url)}" alt="" loading="lazy" onerror="this.onerror=()=>this.remove();this.src='${esc(part)}'" />
         ${extraTag ? `<small>${esc(extraTag)}</small>` : ''}
       </button>
@@ -908,6 +966,7 @@ export class DressupController {
       this.equippedCodes = (updated.items ?? []).map((i) => i.cd);
       this.notice = null;
       this.emitAppearance();
+      this.cb.onSaved();
     } catch (err) {
       this.notice = { kind: 'err', text: errorText(err) };
     } finally {
@@ -1012,7 +1071,8 @@ export class DressupController {
   private renderFaceShopBody(): string {
     const keys = this.getFaceShopCategoryKeys();
     const cat = this.faceShop?.[this.faceShopTab] as { items?: Array<{ cd: string }> } | undefined;
-    const list = (cat?.items ?? []).slice(0, 60);
+    const all = this.shopQuery ? (this.foundFace ?? []) : (cat?.items ?? []).map((it) => ({ itemCode: it.cd, name: '' }));
+    const list = all.slice(0, this.fashionShown);
     const isAnimal = this.faceShop?.avatarType === 'A';
 
     return `
@@ -1021,7 +1081,8 @@ export class DressupController {
           ? `<div class="sb-field"><label>Skin</label>${this.renderSkinSwatches(this.facePreviewSkin, 'data-fs-skin')}</div>`
           : ''
       }
-      <div class="sb-cat-strip" data-keep="cats">
+      ${searchBox(this.shopQuery, 'sb-shop-search')}
+      <div class="sb-cat-strip" data-keep="cats" ${this.shopQuery ? 'hidden' : ''}>
         ${keys
           .map(
             (k) =>
@@ -1032,11 +1093,12 @@ export class DressupController {
       <div class="sb-item-grid">
         ${list
           .map((it) => {
-            const slot = itemSlot(it.cd);
-            const selected = this.facePreviewParts.get(slot) === it.cd || this.equippedCodes.includes(it.cd);
-            return this.renderItemTile(it.cd, selected);
+            const slot = itemSlot(it.itemCode);
+            const selected = this.facePreviewParts.get(slot) === it.itemCode || this.equippedCodes.includes(it.itemCode);
+            return this.renderItemTile(it.itemCode, selected, it.name);
           })
-          .join('')}
+          .join('') || `<p class="sb-empty">${this.busy ? 'Loading' : this.shopQuery ? 'No results found.' : 'Empty'}</p>`}
+        ${list.length < all.length ? '<i class="lp-page-end"></i>' : ''}
       </div>
     `;
   }
@@ -1053,6 +1115,7 @@ export class DressupController {
     this.container.querySelectorAll<HTMLButtonElement>('[data-fs-tab]').forEach((b) => {
       b.addEventListener('click', () => {
         this.faceShopTab = b.dataset.fsTab ?? '';
+        this.fashionShown = FASHION_PAGE;
         this.render();
       });
     });
@@ -1065,6 +1128,7 @@ export class DressupController {
         this.render();
       });
     });
+    this.bindShopScroll(this.container);
     this.container.querySelector('#sb-btn-fs-buy')?.addEventListener('click', async () => {
       this.busy = true;
       this.notice = null;

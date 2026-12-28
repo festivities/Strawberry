@@ -126,6 +126,19 @@ function detailScreen(q: Quest, kind: Kind): Screen {
   };
 }
 
+/** The Garden bell. */
+export function neighborCall(): Screen {
+  let screen: Screen | undefined;
+  return {
+    title: 'Invite',
+    look: 'lp-quest',
+    async draw(body, host) {
+      screen ??= neighborScreen(await loadQuests(asker(host)));
+      await screen.draw(body, host);
+    },
+  };
+}
+
 /** Neighbours to invite (`CommonQuestNpcList.plist`): the first calls of a day are free. */
 function neighborScreen(book: QuestBook): Screen {
   let again = false;

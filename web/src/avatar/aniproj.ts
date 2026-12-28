@@ -241,6 +241,7 @@ function collectDraws(
     let moveP: AnProc | undefined;
     let scaleP: AnProc | undefined;
     let rotP: AnProc | undefined;
+    let skewP: AnProc | undefined;
     let colP: AnProc | undefined;
     for (const pr of ly.procs) {
       if (pr.key === 0) symProc = pr;
@@ -248,6 +249,7 @@ function collectDraws(
       else if (pr.key === 3) moveP = pr;
       else if (pr.key === 4) scaleP = pr;
       else if (pr.key === 5) rotP = pr;
+      else if (pr.key === 6) skewP = pr;
       else if (pr.key === 7) colP = pr;
     }
     if (!symProc) continue;
@@ -263,6 +265,7 @@ function collectDraws(
     const mVec = moveP ? sampleTrack(moveP.props, t, (p) => [p.px, p.py], true) : null;
     const sVec = scaleP ? sampleTrack(scaleP.props, t, (p) => [p.px, p.py], false) : null;
     const rVec = rotP ? sampleTrack(rotP.props, t, (p) => [p.rot], false) : null;
+    const kVec = skewP ? sampleTrack(skewP.props, t, (p) => [p.px, p.py], false) : null;
     const cVec = colP ? sampleTrack(colP.props, t, (p) => [p.ca], false) : null;
 
     const ax = aVec ? aVec[0] : 0;
@@ -279,6 +282,11 @@ function collectDraws(
     const cs = Math.cos(rad);
     const sn = Math.sin(rad);
     let lm = mulMat(m, [cs * sx, -sn * sy, px + ax, sn * sx, cs * sy, -py - ay]);
+    if (kVec) {
+      // `CAnProcessSkew::UpdateProcess` 0x298d2f0 sets the node's skew: degrees, applied before scale and rotation.
+      const [kx, ky] = kVec.map((deg) => Math.tan((deg * Math.PI) / 180));
+      lm = mulMat(lm, [1, -kx, 0, -ky, 1, 0]);
+    }
     lm = mulMat(lm, [1, 0, -ax, 0, 1, ay]);
 
     if (key.sym.toLowerCase().endsWith('.png')) {

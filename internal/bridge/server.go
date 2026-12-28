@@ -25,6 +25,7 @@ type Server struct {
 	loginLimiter  *RateLimiter
 	connLimiter   *ConnLimiter
 	mux           *http.ServeMux
+	names         itemNames
 	stopSaving    chan struct{}
 }
 
@@ -136,6 +137,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/auth/session", s.limited(s.apiLimiter, s.auth.handleSessionCheck))
 	s.mux.HandleFunc("/api/auth/logout", s.limited(s.apiLimiter, s.auth.handleLogout))
 	s.mux.HandleFunc("/api/social/heart", s.handleSendHeart)
+	s.mux.HandleFunc("/api/item-names", s.limited(s.apiLimiter, s.handleItemNames))
+	s.mux.HandleFunc("/api/profile/picture", s.limited(s.apiLimiter, s.handleProfilePicture))
 
 	// WebSocket bridges
 	s.mux.HandleFunc("/ws/session", s.handleWSSession)

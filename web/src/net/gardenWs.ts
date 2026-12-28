@@ -55,7 +55,8 @@ export interface GardenNpc {
   hostCode: string;
   px: number;
   py: number;
-  itemSeq: number;
+  /** Number of the map object a fishing spot belongs to. */
+  hostIdx: number;
   dir: number; // 0 fr, 1 br, 2 bl, 3 fl
 }
 
@@ -154,9 +155,9 @@ export function decodeNpcList(listBytes: Uint8Array | null): GardenNpc[] {
     const pos = pbFirstBytes(npcBytes, 3);
     const px = pos ? pbFirstNumber(pos, 1, 0) : 0;
     const py = pos ? pbFirstNumber(pos, 2, 0) : 0;
-    const itemSeq = pbFirstNumber(npcBytes, 8, 0);
+    const hostIdx = interior ? pbFirstNumber(interior, 2, 0) : 0;
     if (serial > 0) {
-      out.push({ serial, npcIndex, hostCode, px, py, itemSeq, dir });
+      out.push({ serial, npcIndex, hostCode, px, py, hostIdx, dir });
     }
   }
   return out;

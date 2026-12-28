@@ -3,7 +3,7 @@ import { skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
 import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
-import { IsoView, uiImage, type IsoActor } from './isoView';
+import { IsoView, uiImage, type IsoActor, type PlacedObject } from './isoView';
 import { dir4, tileKey, type Dir4, type WorldPoint } from './iso';
 
 // Map edge length by theme, used until the pack itself says so.
@@ -152,6 +152,13 @@ export class SquareRenderer extends IsoView {
     });
   }
 
+  protected override objectTap(o: PlacedObject): (() => void) | undefined {
+    if (!this.cb.onNpc || this.actors.get(this.localAid)?.pose) return undefined;
+    const at = this.tilePx(o.tx, o.ty);
+    const npc = this.npcs.find((n) => n.kind === NPC_FISHING_SPOT && Math.abs(n.px - at.px) < 45 && Math.abs(n.py - at.py) < 28);
+    return npc && (() => this.approach(npc));
+  }
+
   protected override drawOnFloor(ctx: CanvasRenderingContext2D, now: number): void {
     for (const f of this.floats.values()) {
       const p = this.toScreen(f.at.px, f.at.py);
@@ -166,12 +173,12 @@ export class SquareRenderer extends IsoView {
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
     const size = 36;
     for (const n of this.npcs) {
-      if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_FISHING_SPOT && n.kind !== NPC_EXCHANGE) continue;
+      if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_EXCHANGE) continue; // these two have no figure on the map
       const img = n.kind === NPC_EXCHANGE ? uiImage('fishing_exchangeoffice_fishcoin_m') : marker();
       const p = this.toScreen(n.px, n.py);
       if (!img || p.x < -size || p.x > this.width + size || p.y < 0 || p.y > this.height + 80) continue;
       if (this.actors.get(this.localAid)?.pose) continue;
-      const y = p.y - 34 - (n.kind === NPC_FISHING_SPOT ? 4 : 14) * (1 + Math.sin(now / 320) * 0.2);
+      const y = p.y - 34 - 14 * (1 + Math.sin(now / 320) * 0.2);
       ctx.drawImage(img, p.x - size / 2, y - size / 2, size, size);
       this.addHitBox(p.x - 24, y - 24, 48, 48, () => this.approach(n));
     }

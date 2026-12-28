@@ -55,12 +55,10 @@ button {
   padding: 0;
   border: 0;
   background: none;
-  cursor: pointer;
 }
 
 button:disabled {
   opacity: 0.5;
-  cursor: default;
 }
 
 :focus-visible {
@@ -745,11 +743,29 @@ p {
   gap: 6px;
 }
 
+/* Sizes in points of the original's 320 x 480 screen (HomeNew.plist), which grows with the display. */
+.lp-garden-top {
+  --pt: clamp(1.15px, min(100vw / 320, 100dvh / 480), 1.6px);
+  align-items: center;
+}
+
 .lp-news img {
   display: block;
-  width: 38px;
-  height: 38px;
-  object-fit: contain;
+  width: calc(34 * var(--pt));
+  height: calc(38 * var(--pt));
+  object-fit: cover;
+  object-position: bottom; /* the texture's top is empty */
+}
+
+.lp-garden-top .lp-top {
+  min-height: calc(30 * var(--pt));
+  padding: 0 calc(9 * var(--pt));
+  font-size: calc(10 * var(--pt));
+}
+
+.lp-garden-top .lp-ic {
+  width: calc(17 * var(--pt));
+  height: calc(17 * var(--pt));
 }
 
 .sb-garden-toast {
@@ -1554,6 +1570,8 @@ p {
 }
 
 .lp-screens[hidden],
+.sb-cat-strip[hidden],
+.sb-subtabs[hidden],
 .sb-panel-footer[hidden] {
   display: none;
 }
@@ -4090,4 +4108,264 @@ button.lp-row {
   border-radius: 0;
   clip-path: inset(14% 26% 38% 25% round 7px);
   transform: scale(2.04) translate(0.5%, 12%);
+}
+
+/* Diary header: Diary2Main_profile.plist with the default skin's colours (DiarySkin/00001). */
+.lp-diary-top {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 40px 16px;
+  color: #fff;
+  background: #00d095;
+  text-align: center;
+}
+
+.lp-diary-top .sb-ava-circle {
+  width: 82px;
+  height: 82px;
+  margin-bottom: 8px;
+  border: 4px solid #fff;
+}
+
+.lp-diary-top h3 {
+  margin: 0;
+  max-width: 100%;
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.lp-diary-top p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.lp-diary-top small {
+  margin-top: 14px;
+  color: #006b47;
+  font-size: 13px;
+  white-space: pre;
+}
+
+.lp-diary-set {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+
+.lp-diary-set img {
+  width: 27px;
+}
+
+.lp-diary-tabs {
+  display: flex;
+  flex: none;
+  justify-content: space-around;
+  border-bottom: 1px solid #e4e4e4;
+  background: #fff;
+}
+
+.lp-diary-tabs button {
+  flex: 1;
+  min-height: 44px;
+  color: #b4b4b4;
+}
+
+.lp-diary-tabs button[aria-pressed='true'] {
+  color: #00b380;
+  box-shadow: inset 0 -3px 0 #00d095;
+}
+
+.lp-diary-tabs .lp-ic {
+  width: 80px;
+  height: 42px;
+}
+
+.lp-album {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+}
+
+.lp-album button {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 1;
+  background: #e9e9ec;
+}
+
+.lp-album button > img:not([src*='default']) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lp-aboutme h3 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.lp-aboutme div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.lp-aboutme .lp-ic {
+  width: 14px;
+  color: #00b380;
+}
+
+/* Shop search, and an item's name while the mouse is on its tile. */
+.lp-shop-search {
+  flex: none;
+  width: calc(100% - 20px);
+  margin: 10px 10px 0;
+}
+
+.sb-studio-scroll > .lp-shop-search {
+  width: 100%;
+  margin: 0;
+}
+
+.lp-shop-tile {
+  position: relative;
+}
+
+[data-item][data-name]:is(:hover, :focus-visible)::after {
+  content: attr(data-name);
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 0;
+  padding: 4px 5px;
+  background: rgba(45, 30, 32, 0.88);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/* Take profile picture: profile_avatar_background.plist */
+.lp-picture {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 18px;
+  background: #fff;
+}
+
+.lp-picture img {
+  width: 150px;
+  height: 150px;
+}
+
+.lp-picture-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  width: min(100%, 420px);
+  margin: 0 auto;
+}
+
+.lp-picture-list button {
+  position: relative;
+}
+
+.lp-picture-list img {
+  display: block;
+  width: 100%;
+}
+
+.lp-picture-list [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/ui_assets/UIImage_hd/setting_profile_bg_select_on.png') center no-repeat;
+}
+
+.lp-picture-ok {
+  align-self: center;
+  margin: 14px auto;
+  min-width: 200px;
+}
+
+/* The game's own pointer: an arrow, and a pointing hand over anything that can be used. */
+html {
+  --cur: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M5 4.5 24.5 13c1.6.7 1.5 2.9-.1 3.4l-7.6 2.4-3 7.2c-.7 1.6-2.9 1.5-3.4-.1L3 7C2.4 5.400 3.500 3.900 5 4.500z' fill='%23fff' stroke='%23f85f53' stroke-width='2.400' stroke-linejoin='round'/%3E%3C/svg%3E") 3 3, default;
+  --cur-hot: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M8.4 6.100a2.7 2.7 0 0 1 5.4 0v5.9c1-1.2 4-1 4.5.8 1.1-1 3.7-.6 4.1 1 1.4-.8 3.8 0 3.8 2.400v4.4c0 5-3 8.2-7.6 8.200h-2.2c-2.7 0-4.7-1.1-6.3-3.300l-5-6.8c-1.6-2.3 1.1-4.8 3.3-3.100z' fill='%23fff' stroke='%23f85f53' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M18.3 13.500v3.200M22.4 14.500v2.6' stroke='%23f85f53' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M23 1.500l1.4 3.1 3.1 1.4-3.1 1.400L23 10.500l-1.4-3.100L18.5 6l3.1-1.400z' fill='%23ffd23e' stroke='%23f0a800' stroke-width='.8' stroke-linejoin='round'/%3E%3C/svg%3E") 11 3, pointer;
+  cursor: var(--cur);
+}
+
+button,
+a,
+label:has(input),
+select,
+summary,
+canvas[data-hot] {
+  cursor: var(--cur-hot);
+}
+
+button:disabled {
+  cursor: var(--cur);
+}
+
+/* Square list: name, key and GO (WorldThemePopupCell.plist). */
+.sb-sq-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  height: 100%;
+  text-align: left;
+}
+
+.sb-sq-key {
+  flex: none;
+  width: 44px;
+  height: 42px;
+  margin-right: -8px;
+  background: url('/ui_assets/UIImage_hd/world_btn_theme_secret.png') center / 42px 40px no-repeat;
+}
+
+.sb-sq-key:active {
+  background-image: url('/ui_assets/UIImage_hd/world_btn_theme_secret_02.png');
+}
+
+.lp-square-code h3 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.lp-square-code small {
+  color: var(--muted);
+}
+
+/* One field over the four number boxes of the original. */
+.lp-square-code input {
+  --box: 56px;
+  width: calc(4 * var(--box));
+  height: 66px;
+  margin: 14px auto;
+  padding: 0 0 0 calc((var(--box) - 1ch) / 2);
+  overflow: hidden;
+  border: 0;
+  background: url('/ui_assets/UIImage_hd/world_deco_number_bg.png') 0 50% / var(--box) auto repeat-x;
+  font: 700 30px / 66px ui-monospace, Consolas, Menlo, monospace;
+  letter-spacing: calc(var(--box) - 1ch);
 }

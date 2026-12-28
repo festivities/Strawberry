@@ -264,6 +264,24 @@ type Page<T> = { items: T[]; lastData: boolean };
 
 export const diaryPosts = (aid: string, before = '-1') =>
   api<Page<DiaryPost>>(`/v4/diary2/ext/unfold/${aid}?lastSeq=${before}&size=20`);
+/** The entries with a photo, newest first. */
+export const diaryAlbum = (aid: string, before = '-1') =>
+  api<Page<DiaryPost>>(`/v4/diary2/ext/unfold/photo/${aid}?lastSeq=${before}&size=21`);
+
+/** The Diary's header. The server counts the visit when it is asked for. */
+export interface DiaryIntro {
+  diaryName: string;
+  introduce: string;
+  diaryCount: number;
+  totalVisitor: number;
+  todayVisitor: number;
+  obsProfileImagePath: string;
+}
+export const diaryIntro = (aid: string) => api<DiaryIntro>(`/v4/diary2/intro/${aid}`);
+/** The save replaces every field of the intro, so the others go back as they came. */
+export const saveDiaryIntro = async (aid: string, diaryName: string, introduce: string) =>
+  api('/v4/diary2/intro', { ...(await diaryIntro(aid)), diaryName, introduce });
+
 export const diaryComments = (p: DiaryPost) =>
   api<Page<DiaryComment>>(`/v4/diary2/comment/search/${p.avatarId}/${p.diaryNo}?lastSeq=-1&size=50`);
 export const writeDiary = (aid: string, content: string, openState: string, imageUrl: string) =>
@@ -413,6 +431,20 @@ export interface About {
 
 export const loadAbout = (aid: string) => api<About>(`/v4/diary/profile/${aid}`);
 export const saveAbout = (a: About) => api('/v4/profile/intro/', a);
+
+export const PICTURE_BACKGROUNDS = 9;
+/** The picture as it would be saved. */
+export const picturePreview = (background: number): string => `/api/profile/picture?background=${background}`;
+/** The bridge makes the picture from the server's drawing of the avatar and saves it. */
+export async function takePicture(background: number): Promise<void> {
+  const resp = await fetch('/api/profile/picture', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ background }),
+  });
+  if (!resp.ok) throw new ApiError(`http ${resp.status}`);
+}
 
 export interface Badge {
   inventorySeq: string;

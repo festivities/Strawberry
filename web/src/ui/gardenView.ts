@@ -16,9 +16,17 @@ import {
   type GatherRewardEvent,
   type GatherStatusInfo,
 } from '../net/gardenWs';
+import { itemAssetBasePath } from '../avatar/itemcode';
 import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
 import { art, errorText, esc, icon, keepFocus } from './dom';
-import { GardenRenderer, classifyGardenNpc, type GardenNpcLabel } from '../world/gardenRenderer';
+import { GardenRenderer, classifyGardenNpc, type GardenNpcKind, type GardenNpcLabel } from '../world/gardenRenderer';
+
+/** Garden parts that open a screen of the MENU. */
+const LINKS: Partial<Record<GardenNpcKind, string>> = {
+  circle: 'goSomewhere(circle)',
+  workshop: 'goSomewhere(factory)',
+  events: 'goSomewhere(subMoreEvent)',
+};
 
 export interface GardenControllerDeps {
   /** The connection fell; the shell enters again. */
@@ -32,6 +40,7 @@ export interface GardenControllerDeps {
   onButler: () => void;
   onNews: () => void;
   onQuest: () => void;
+  onNeighborCall: () => void;
 }
 
 interface ActiveGatherGame {
@@ -143,6 +152,7 @@ export class GardenController {
           }
           this.mapStem = info.mapStem;
           this.npcs = info.npcs;
+          this.gardenMusic();
           this.remotePlayers = [];
           this.butler = null;
           this.gatherGame = null;
@@ -151,7 +161,7 @@ export class GardenController {
           const isOwner = this.ownerAid === this.selfAid;
           const spawnX = isOwner ? 30 : 34;
           const spawnY = isOwner ? 39 : 36;
-          this.renderer?.setContext(isOwner, this.mapStem, this.npcs, this.footprintPad);
+          this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
           this.renderOverlay();
         },
@@ -161,13 +171,14 @@ export class GardenController {
         onRelay: (relay) => {
           if (relay.npcs.length > 0) {
             this.npcs = relay.npcs;
+            this.gardenMusic();
           }
           this.remotePlayers = relay.players;
           this.butler = relay.butler ?? this.butler;
           this.gatherInfos = relay.gatherInfos;
           this.footprintPad = relay.footprint;
           const isOwner = this.ownerAid === this.selfAid;
-          this.renderer?.setContext(isOwner, this.mapStem, this.npcs, this.footprintPad);
+          this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.syncRemoteActors(
             [...relay.players, ...(this.butler ? [this.butler] : [])].map((p) => ({
               aid: p.aid,
@@ -197,7 +208,6 @@ export class GardenController {
         },
         onFootprintUpdate: (pad) => {
           this.footprintPad = pad;
-          this.renderer?.setFootprintPad(pad);
           this.renderOverlay();
         },
         onBalanceRefresh: () => {
@@ -305,9 +315,21 @@ export class GardenController {
       await this.handleFootprintAction();
       return;
     }
-    if (label.actionType) {
-      await this.startGather(npc, label);
-    }
+    if (label.kind === 'hole') void this.handleRandomVisit();
+    else if (label.kind === 'bell') {
+      if (this.ownerAid === this.selfAid) this.deps.onNeighborCall();
+      else this.setNotice('err', 'You can call Neighbors from My Garden!');
+    } else if (label.kind === 'music') {
+      this.setNotice('ok', soundEngine.toggleBgm() ? 'Music on' : 'Music off');
+    } else if (LINKS[label.kind]) this.deps.onLink(LINKS[label.kind]!, '');
+    else if (label.actionType) await this.startGather(npc, label);
+  }
+
+  /** While a gramophone stands in the Garden, its own record is the music (`NaGardenScene::PlayInteriorBGM` 0x1f963f0). */
+  private gardenMusic(): void {
+    const player = this.npcs.find((n) => classifyGardenNpc(n).kind === 'music');
+    const base = player && itemAssetBasePath(player.hostCode);
+    soundEngine.setGardenRecord(base ? `${base}/BGM.ogg` : '');
   }
 
   private async handleFootprintAction(): Promise<void> {
@@ -315,7 +337,6 @@ export class GardenController {
     try {
       const res = await this.client.interactFootprints(this.ownerAid);
       this.footprintPad = res.pad;
-      this.renderer?.setFootprintPad(res.pad);
       if (this.ownerAid === this.selfAid) {
         this.footprintModalRows = res.list;
         this.renderOverlay();
@@ -450,12 +471,15 @@ export class GardenController {
 
     const gatherSpotsByKind = new Map<string, { npc: GardenNpc; label: GardenNpcLabel }>();
     for (const npc of this.npcs) {
-      const label = classifyGardenNpc(npc, isOwner, this.footprintPad);
+      const label = classifyGardenNpc(npc);
       if (label.actionType && !gatherSpotsByKind.has(label.kind)) {
         gatherSpotsByKind.set(label.kind, { npc, label });
       }
     }
     const gatherSpots = [...gatherSpotsByKind.values()];
+    const otherSpots = this.npcs
+      .map((npc) => ({ npc, label: classifyGardenNpc(npc) }))
+      .filter(({ label }) => label.title && !label.actionType && label.kind !== 'mailbox' && label.kind !== 'footprints');
 
     const fpNpc = this.npcs.find((n) => n.npcIndex === NPC_FOOTPRINTS);
 
@@ -467,8 +491,8 @@ export class GardenController {
           <strong>${esc(title)}</strong>
           ${this.wsStatus === 'ready' ? '' : `<span>${this.wsStatus === 'error' ? 'Cannot connect to server.' : 'Connecting to the server...'}</span>`}
         </div>
-        <div class="sb-garden-top-actions">
-          ${isOwner ? `<button id="garden-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}</button><button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button>` : ''}
+        <div class="sb-garden-top-actions lp-garden-top">
+          ${isOwner ? `<button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button><button id="garden-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}</button>` : ''}
           ${isOwner ? '' : `<button id="garden-btn-home" class="lp-top" type="button">${icon('myroom_ic_home')}To Garden</button>`}
           <button id="garden-btn-visit" class="lp-top" type="button">${icon('myroom_ic_frdgarden')}Visit Gardens</button>
         </div>
@@ -482,6 +506,7 @@ export class GardenController {
         ${gatherSpots
           .map((s) => `<button type="button" data-gather-serial="${s.npc.serial}">${esc(s.label.title)}</button>`)
           .join('')}
+        ${otherSpots.map((s) => `<button type="button" data-spot="${s.npc.serial}">${esc(s.label.title)}</button>`).join('')}
       </div>
 
       ${
@@ -631,6 +656,10 @@ export class GardenController {
         }
       });
     });
+
+    host.querySelectorAll<HTMLElement>('[data-spot]').forEach((b) =>
+      b.addEventListener('click', () => this.renderer?.use(otherSpots.find((s) => String(s.npc.serial) === b.dataset.spot)!.npc)),
+    );
 
     host.querySelector('#gather-btn-tap')?.addEventListener('click', () => {
       void this.handleGatherTap();

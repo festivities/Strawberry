@@ -2,7 +2,9 @@ import {
   bestPosts,
   canShare,
   commentDiary,
+  diaryAlbum,
   diaryComments,
+  diaryIntro,
   diaryPosts,
   eraseComment,
   eraseDiary,
@@ -10,18 +12,21 @@ import {
   eraseReply,
   guestbook,
   likeDiary,
+  loadAbout,
   replyGuestbook,
+  saveDiaryIntro,
   shareDiary,
   uploadDiaryPhoto,
   writeDiary,
   writeGuestbook,
+  type DiaryIntro,
   type DiaryPost,
 } from '../../net/gameApi';
-import { formatChatTime, resolveProfilePhotoUrl } from '../../net/socialApi';
+import { fetchProfile, formatChatTime, resolveProfilePhotoUrl } from '../../net/socialApi';
 import { sendReport, type Subject } from '../../net/safety';
 import { art, ask, errorText, esc, icon, tell } from '../dom';
 import { reportAvatar } from '../report';
-import { tabs, type Screen, type ScreenHost } from './host';
+import { type Screen, type ScreenHost } from './host';
 
 export const when = (ms: string): string => formatChatTime(Math.floor(Number(ms) / 1000));
 const photo = (path: string): string => (/^https?:/.test(path) ? path : `/${path.replace(/^\//, '')}`);
@@ -61,34 +66,148 @@ function postCard(p: DiaryPost, me: string): string {
     </article>`;
 }
 
-/** A player's Diary: entries and guestbook. */
+const uiArt = (name: string): string => art(`/ui_assets/UIImage_hd/${name}.png`);
+
+const DIARY_TABS = [
+  ['list', 'Diary'],
+  ['thumbnail', 'Photo'],
+  ['guestbook', 'Guestbook'],
+  ['profile', 'Profile'],
+] as const;
+
+/** The original's counter line (`NaDiaryIntroduceData::RefreshDiaryPostInfo`; strings 3031, 3047, 3046). */
+export const counters = (d: Pick<DiaryIntro, 'diaryCount' | 'totalVisitor' | 'todayVisitor'>): string =>
+  `Posts ${d.diaryCount}   Total ${d.totalVisitor}   Today ${d.todayVisitor}`;
+
+/** A player's Diary: picture, title, introduction and counters over the four tabs (`Diary2Main_profile`, `Diary2Main_cell2_tab`). */
 export function diaryScreen(aid: string, name: string): Screen {
+  let tab: string = DIARY_TABS[0][0];
   return {
     title: 'Diary',
-    draw(body, host) {
-      body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-diary"></div>';
-      const [bar, page] = [...body.children] as HTMLElement[];
-      tabs(
-        bar,
-        [
-          ['diary', `${name}’s diary`],
-          ['guest', 'Guestbook'],
-        ],
-        (id) => void (id === 'diary' ? entries(page, host, aid) : guests(page, host, aid)),
-      );
+    async draw(body, host) {
+      const own = aid === host.game.aid();
+      const [intro, player] = await Promise.all([diaryIntro(aid), fetchProfile(aid)]);
+      const pic = resolveProfilePhotoUrl(player.obsProfileImagePath, player.profileImageUrl);
+      body.innerHTML = `
+        <header class="lp-diary-top">
+          <span class="sb-ava-circle">${pic ? art(pic) : ''}</span>
+          ${own ? `<button class="lp-diary-set" type="button" aria-label="Diary Intro Settings">${uiArt('btn_setting01')}</button>` : ''}
+          <h3>${esc(intro.diaryName || name)}</h3>
+          ${intro.introduce ? `<p>${esc(intro.introduce)}</p>` : ''}
+          <small>${counters(intro)}</small>
+        </header>
+        <nav class="lp-diary-tabs">${DIARY_TABS.map(([id, label]) => `<button type="button" data-id="${id}" aria-label="${label}">${icon(`btn_tab_${id}`)}</button>`).join('')}</nav>
+        <div class="lp-diary"></div>`;
+      body.querySelector('.lp-diary-set')?.addEventListener('click', () => host.open(introScreen(intro)));
+      const erased = () => {
+        intro.diaryCount--;
+        body.querySelector('.lp-diary-top small')!.textContent = counters(intro);
+      };
+      const buttons = body.querySelectorAll<HTMLElement>('.lp-diary-tabs button');
+      const pick = (id: string) => {
+        tab = id;
+        buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+        const page = document.createElement('div'); // a late answer for another tab must not land here
+        page.className = 'lp-diary';
+        body.querySelector('.lp-diary')!.replaceWith(page);
+        if (id === 'list') void entries(page, host, aid, { erased });
+        else if (id === 'thumbnail') void album(page, host, aid);
+        else if (id === 'guestbook') void guests(page, host, aid);
+        else void about(page, aid, player);
+      };
+      buttons.forEach((b) => b.addEventListener('click', () => pick(b.dataset.id!)));
+      pick(tab);
     },
   };
 }
 
-async function entries(page: HTMLElement, host: ScreenHost, aid: string): Promise<void> {
-  const me = host.game.aid();
+/** Diary Title and Self-Introduction (`Diary2setting_introduction`). */
+const introScreen = (intro: DiaryIntro): Screen => ({
+  title: 'Diary Intro Settings',
+  draw(body, host) {
+    body.innerHTML = `
+      <form class="lp-form">
+        <label class="sb-field">Diary Title<input class="sb-input" name="title" maxlength="64" required value="${esc(intro.diaryName)}" /></label>
+        <label class="sb-field">Self-Introduction<textarea class="sb-input" name="intro" rows="6" maxlength="200">${esc(intro.introduce)}</textarea></label>
+        <p class="sb-hint">Exchange of LINE IDs or other personal information is forbidden. Users who violate this rule will face punitive measures.</p>
+        <button class="lp-btn lp-btn-coral" type="submit">SAVE</button>
+      </form>`;
+    const form = body.querySelector('form')!;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      const title = String(data.get('title')).trim();
+      if (!title) await tell('Please enter a title.');
+      else if (await attempt(() => saveDiaryIntro(host.game.aid(), title, String(data.get('intro')).trim()))) host.back();
+    });
+  },
+});
+
+async function album(page: HTMLElement, host: ScreenHost, aid: string): Promise<void> {
   page.innerHTML = '<div class="sb-empty">Loading</div>';
   let posts: DiaryPost[] = [];
   let last = true;
-  if (!(await attempt(async () => ({ items: posts, lastData: last } = await diaryPosts(aid))))) return;
+  const more = () =>
+    attempt(async () => {
+      const next = await diaryAlbum(aid, posts[posts.length - 1]?.diaryNo);
+      posts = [...posts, ...next.items];
+      last = next.lastData;
+    });
+  const draw = () => {
+    page.innerHTML = posts.length
+      ? `<div class="lp-album">${posts
+          .map((p, i) => {
+            const image = p.blind ? '' : p.images[0]?.imageUrl || p.diaryScrap?.imageUrl || '';
+            return `<button type="button" data-i="${i}" aria-label="Diary Entry">${image ? art(photo(image)) : uiArt('diary_photo_default_small')}</button>`;
+          })
+          .join('')}</div>${last ? '' : '<button class="lp-btn lp-btn-white" type="button" data-more>More</button>'}`
+      : '<div class="sb-empty">No entries.</div>';
+  };
+  if (!(await more()) || !page.isConnected) return;
+  draw();
+  page.onclick = async (e) => {
+    const btn = (e.target as Element).closest<HTMLElement>('button');
+    if (btn?.dataset.i) host.open(entryScreen(posts[Number(btn.dataset.i)]));
+    else if (btn && (await more())) draw();
+  };
+}
+
+const entryScreen = (post: DiaryPost): Screen => ({
+  title: 'Diary',
+  draw(body, host) {
+    body.innerHTML = '<div class="lp-diary"></div>';
+    void entries(body.firstElementChild as HTMLElement, host, post.avatarId, { only: post, erased: () => host.back() });
+  },
+});
+
+/** What the player tells about themselves (`Diary2_ProfileCell_info`); fields marked private come empty from the server. */
+async function about(page: HTMLElement, aid: string, player: { name: string; intro?: string }): Promise<void> {
+  page.innerHTML = '<div class="sb-empty">Loading</div>';
+  await attempt(async () => {
+    const a = await loadAbout(aid);
+    const rows = [
+      ['location', 'Location', a.location],
+      ['gender', 'Gender', a.sex],
+      ['birthday', 'Birthday', a.birthDay],
+      ['blood', 'Blood Type', a.bloodType],
+      ['occupation', 'Occupation', a.job],
+    ].filter((r) => r[2]);
+    page.innerHTML = `<div class="lp-post lp-aboutme"><h3>${esc(player.name)}</h3>${player.intro ? `<p>${esc(player.intro)}</p>` : ''}${rows
+      .map(([key, label, value]) => `<div title="${label}">${icon(`diary_profile_icon_${key}`)}<span>${esc(value)}</span></div>`)
+      .join('')}</div>`;
+  });
+}
+
+/** The entries of a Diary, or `only` one of them. */
+async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only, erased }: { only?: DiaryPost; erased: () => void }): Promise<void> {
+  const me = host.game.aid();
+  page.innerHTML = '<div class="sb-empty">Loading</div>';
+  let posts: DiaryPost[] = only ? [only] : [];
+  let last = true;
+  if (!only && !(await attempt(async () => ({ items: posts, lastData: last } = await diaryPosts(aid))))) return;
   const draw = () => {
     page.innerHTML = `
-      ${aid === me ? `<button class="lp-btn lp-btn-coral lp-write" type="button" data-act="write">Diary Entry</button>` : ''}
+      ${aid === me && !only ? `<button class="lp-btn lp-btn-coral lp-write" type="button" data-act="write">Diary Entry</button>` : ''}
       ${posts.length ? posts.map((p) => postCard(p, me)).join('') : '<div class="sb-empty">No entries.</div>'}
       ${last ? '' : '<button class="lp-btn lp-btn-white" type="button" data-act="more">More</button>'}`;
   };
@@ -123,6 +242,7 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string): Promis
       if (!(await attempt(() => eraseDiary(post)))) return;
       posts = posts.filter((p) => p !== post);
       draw();
+      erased();
     }
   };
 }

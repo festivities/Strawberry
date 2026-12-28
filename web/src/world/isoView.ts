@@ -9,6 +9,7 @@ import {
   interiorFootprint,
   interiorCorner,
   interiorOrigin,
+  interiorSeat,
   type InteriorSprite,
 } from './interior';
 import {
@@ -51,7 +52,9 @@ export interface IsoActor {
   bubble: { text: string; until: number; whisper: boolean } | null;
   action: { clip: string; start: number } | null;
   /** A clip held until it is changed, such as fishing; the avatar does not walk meanwhile. */
-  pose?: { clip: string; start: number } | null;
+  pose?: { clip: string; start: number; /** Follows once the clip has played. */ then?: string } | null;
+  /** Sitting: where the avatar stands up again, and its chair. */
+  seat?: { up: WorldPoint; on: PlacedObject };
 }
 
 export interface PlacedObject {
@@ -79,6 +82,8 @@ interface HitBox {
   w: number;
   h: number;
   hit: () => void;
+  /** Narrows the box to what is visible of it. */
+  solid?: (x: number, y: number) => boolean;
 }
 
 const uiImages = new Map<string, HTMLImageElement>();
@@ -120,6 +125,29 @@ export function nineSlice(
       }
     }
   }
+}
+
+interface DrawnLayer {
+  img: HTMLImageElement;
+  flip: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+let probe: CanvasRenderingContext2D | null = null;
+
+/** Whether a picture has something to touch within a few pixels of a point. */
+function opaqueNear(d: DrawnLayer, x: number, y: number): boolean {
+  const reach = 5;
+  const size = 2 * reach + 1;
+  probe ??= Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d', { willReadFrequently: true })!;
+  probe.setTransform(1, 0, 0, 1, 0, 0);
+  probe.clearRect(0, 0, size, size);
+  if (d.flip) probe.setTransform(-1, 0, 0, 1, 2 * (d.x - x + reach) + d.w, 0);
+  probe.drawImage(d.img, d.x - x + reach, d.y - y + reach, d.w, d.h);
+  return probe.getImageData(0, 0, size, size).data.some((v, i) => i % 4 === 3 && v > 60);
 }
 
 /**
@@ -207,6 +235,10 @@ export abstract class IsoView {
     return false;
   }
   protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number): void {}
+  /** What a tap on this object does; undefined for scenery. */
+  protected objectTap(_o: PlacedObject): (() => void) | undefined {
+    return undefined;
+  }
   /** Drawn on the bare ground, under every object. */
   protected drawUnderlay(_ctx: CanvasRenderingContext2D): void {}
   /** Drawn on the floor art (which may be water), under everything that stands. */
@@ -398,7 +430,11 @@ export abstract class IsoView {
 
   walkTo(target: WorldPoint, onArrive?: () => void): void {
     const local = this.actors.get(this.localAid);
-    if (!local || local.pose) return;
+    if (!local) return;
+    if (local.seat) {
+      Object.assign(local, local.seat.up, { pose: null, seat: undefined });
+    }
+    if (local.pose) return;
     const blocked = this.blockedNow();
     const start = this.pxTile(local.px, local.py);
     const last = this.mapSize - 1;
@@ -467,6 +503,9 @@ export abstract class IsoView {
       a.animation = actor.action?.clip ?? 'idle';
       a.animationStart = actor.action?.start ?? 0;
     } else {
+      const { pose } = actor;
+      const seconds = pose?.then && this.avatars.clipDuration(a.animal, pose.clip);
+      if (seconds && now - pose.start > seconds * 1000) actor.pose = { clip: pose.then!, start: now };
       a.animation = actor.pose?.clip ?? 'idle';
       a.animationStart = actor.pose?.start ?? 0;
     }
@@ -543,7 +582,11 @@ export abstract class IsoView {
     this.canvas.addEventListener(
       'pointermove',
       (e) => {
-        if (!this.pointers.has(e.pointerId)) return;
+        if (!this.pointers.has(e.pointerId)) {
+          const p = at(e);
+          if (e.pointerType === 'mouse') this.canvas.toggleAttribute('data-hot', this.hitAt(p.x, p.y) !== undefined);
+          return;
+        }
         const p = at(e);
         this.pointers.set(e.pointerId, p);
         if (this.pinch && this.pointers.size === 2) {
@@ -584,19 +627,37 @@ export abstract class IsoView {
   }
 
   private tap(x: number, y: number): void {
-    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
-      const b = this.hitBoxes[i];
-      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-        b.hit();
-        return;
-      }
-    }
+    const hit = this.hitAt(x, y);
+    if (hit) return hit();
     const world = this.toWorld(x, y);
     if (!this.onGroundTap(world)) this.walkTo(world);
   }
 
-  protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void): void {
-    this.hitBoxes.push({ x, y, w, h, hit });
+  protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void, solid?: HitBox['solid']): void {
+    this.hitBoxes.push({ x, y, w, h, hit, solid });
+  }
+
+  /** The action of the topmost thing at a point. */
+  private hitAt(x: number, y: number): (() => void) | undefined {
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const b = this.hitBoxes[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (b.solid?.(x, y) ?? true)) return b.hit;
+    }
+    return undefined;
+  }
+
+  /** Walks to a chair and sits down on it; the next walk stands up again. */
+  protected sitOn(o: PlacedObject): void {
+    const info = this.sprites.get(o.code, o.dir)?.info;
+    const c = this.tilePx(o.tx, o.ty);
+    const seat = info && interiorSeat(info, o.dir, c.px, c.py);
+    if (!seat) return;
+    this.walkTo(seat, () => {
+      const me = this.actors.get(this.localAid);
+      if (!me) return;
+      me.seat = { up: { px: me.px, py: me.py }, on: o };
+      Object.assign(me, seat, { dir: o.dir, action: null, pose: { clip: 'sit_chair', start: performance.now(), then: 'sit_chair_idle' } });
+    });
   }
 
   // ---- drawing ----
@@ -705,6 +766,9 @@ export abstract class IsoView {
     let y0 = Infinity;
     let x1 = -Infinity;
     let y1 = -Infinity;
+    // Until its animation is loaded, the still picture stands in.
+    const replaced = sprite.info.replaced && sprite.info.anis.some((a) => a.dir === o.dir && sprite.effects?.duration(a.symbol));
+    const drawn: DrawnLayer[] = [];
     for (const layer of sprite.layers) {
       const at = interiorOrigin(sprite.info, o.dir, layer.layer, c.px, c.py);
       const w = layer.img.naturalWidth * this.scale;
@@ -714,13 +778,17 @@ export abstract class IsoView {
       y0 = Math.min(y0, p.y - h);
       x1 = Math.max(x1, p.x + w);
       y1 = Math.max(y1, p.y);
-      if (p.x > this.width || p.x + w < 0 || p.y < 0 || p.y - h > this.height) continue;
+      drawn.push({ img: layer.img, flip: layer.flip, x: p.x, y: p.y - h, w, h });
+      if (replaced || p.x > this.width || p.x + w < 0 || p.y < 0 || p.y - h > this.height) continue;
       if (layer.layer === 1) between();
       this.blit(ctx, layer.img, layer.flip, p.x, p.y - h, w, h);
     }
     between();
     animate(2);
-    if (x1 > 0 && x0 < this.width && y1 > 0 && y0 < this.height) this.onObjectDrawn(o, x0, y0, x1 - x0, y1 - y0);
+    if (x1 <= 0 || x0 >= this.width || y1 <= 0 || y0 >= this.height) return;
+    this.onObjectDrawn(o, x0, y0, x1 - x0, y1 - y0);
+    const tap = this.objectTap(o);
+    if (tap) this.addHitBox(x0, y0, x1 - x0, y1 - y0, tap, (x, y) => drawn.some((d) => opaqueNear(d, x, y)));
   }
 
   protected blit(
@@ -761,13 +829,14 @@ export abstract class IsoView {
     this.drawMarker(ctx, now);
 
     const shown = this.showActors ? [...this.actors.values()].sort((a, b) => b.py - a.py) : [];
-    const actors: Array<{ px: number; py: number; draw: () => void }> = [];
+    const actors: Array<{ px: number; py: number; on?: PlacedObject; draw: () => void }> = [];
     for (const a of shown) {
       const pet = this.followers.get(a.aid);
       if (pet && !pet.riding) actors.push({ px: pet.px, py: pet.py, draw: () => this.drawPet(ctx, pet, now) });
       actors.push({
         px: a.px,
         py: a.py,
+        on: a.seat?.on,
         draw: () => {
           if (pet?.riding) this.drawPet(ctx, pet, now, (lift) => this.drawActor(ctx, a, now, lift, pet.code));
           else this.drawActor(ctx, a, now);
@@ -778,14 +847,17 @@ export abstract class IsoView {
     const tiles = new Map(actors.map((a) => [a, this.pxTile(a.px, a.py)]));
     for (const { o, s } of solid) {
       const f = interiorFootprint(s.info, o.dir);
+      const isOn = (on?: PlacedObject) => on?.code === o.code && on.tx === o.tx && on.ty === o.ty;
       for (let i = 0; i < actors.length; ) {
         const t = tiles.get(actors[i])!;
         const behind =
           t.tx < o.tx + f.w - 0.5 && t.ty < o.ty + f.h - 0.5 && (t.tx < o.tx - 0.5 || t.ty < o.ty - 0.5);
-        if (behind) actors.splice(i, 1)[0].draw();
+        if (behind && !actors[i].on) actors.splice(i, 1)[0].draw();
         else i++;
       }
       this.drawSprite(ctx, s, o);
+      const sitter = actors.findIndex((a) => isOn(a.on));
+      if (sitter >= 0) actors.splice(sitter, 1)[0].draw();
     }
     for (const a of actors) a.draw();
     // Labels stay readable above scenery, as the original's bubble layer does.

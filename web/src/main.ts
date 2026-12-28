@@ -25,12 +25,13 @@ import { ScreenHost } from './ui/screens/host';
 import { diaryScreen } from './ui/screens/diary';
 import { butlerScreen } from './ui/screens/garden';
 import { mailbox, mainMenu, news } from './ui/screens/menu';
-import { editProfile, wishScreen, wornScreen } from './ui/screens/profile';
+import { nameTiles } from './net/itemNames';
+import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens/profile';
 import { sellScreen } from './ui/screens/sell';
 import { CherryIntro } from './ui/intro';
 import { openLink, showPopups } from './ui/screens/menu';
 import { loadVersions } from './net/versions';
-import { attendanceScreen, attendToday, questScreen } from './ui/screens/quest';
+import { attendanceScreen, attendToday, neighborCall, questScreen } from './ui/screens/quest';
 import { GardenController } from './ui/gardenView';
 import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
@@ -173,6 +174,7 @@ function initShell(): void {
       renderTopHud();
     },
     onPurchase: () => void refreshBalances(),
+    onSaved: () => void offerPicture(),
     onRecycle: () => screens?.open(sellScreen('closet', () => void dressup?.refreshCloset())),
     onAvatarCreated: (aid, name) => {
       if (state.account) {
@@ -187,6 +189,8 @@ function initShell(): void {
     },
   });
 
+  document.addEventListener('pointerover', nameTiles);
+  document.addEventListener('focusin', nameTiles);
   window.addEventListener('resize', updateStageBackdropAndFraming);
 
   sessionWs = new SessionSocket({
@@ -223,7 +227,7 @@ function initShell(): void {
           if (state.account) state.account = { ...state.account, name };
           renderTopHud();
           void refreshPhoto();
-        }),
+        }, () => void refreshPhoto()),
       ),
     onVisitGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
@@ -247,6 +251,7 @@ function initShell(): void {
     onButler: () => screens?.open(butlerScreen),
     onNews: () => screens?.open(news),
     onQuest: () => screens?.open(questScreen),
+    onNeighborCall: () => screens?.open(neighborCall()),
     onProfile: (aid) => {
       state.activeTab = 'dm';
       render();
@@ -383,6 +388,12 @@ async function greet(): Promise<void> {
   if (!state.account) return;
   await showPopups(screens!).catch(() => undefined);
   if ((await attendToday().catch(() => false)) && !screens?.isOpen) screens?.open(attendanceScreen);
+}
+
+/** The original's question after a save (`NaProfileSaveAndDiarySharePopup`). */
+async function offerPicture(): Promise<void> {
+  void refreshPhoto(); // without a photo the server draws the new outfit
+  if (await ask('Saved!\nWhat next?', 'Take profile picture', 'Close')) screens?.open(pictureScreen(() => void refreshPhoto()));
 }
 
 async function refreshPhoto(): Promise<void> {

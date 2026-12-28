@@ -1,19 +1,22 @@
 import {
+  PICTURE_BACKGROUNDS,
   badgeList,
   buyRows,
   loadAbout,
+  picturePreview,
   removeAvatar,
   removeCode,
   saveAbout,
   saveProfile,
   saveWishes,
+  takePicture,
   wishList,
   wornItems,
   type About,
 } from '../../net/gameApi';
 import { fetchProfile } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
-import { art, ask, esc, tell } from '../dom';
+import { art, ask, errorText, esc, tell } from '../dom';
 import { guard } from './garden';
 import type { Screen } from './host';
 import { askBuy, itemArt, shopTile } from './shop';
@@ -32,8 +35,41 @@ const FIELDS = [
   ['job', 'Job'],
 ] as const;
 
+/** The avatar's head on one of the nine backgrounds (`profile_avatar_background`). */
+export const pictureScreen = (taken: () => void): Screen => ({
+  title: 'Select background',
+  draw(body, host) {
+    let picked = 1;
+    body.innerHTML = `
+      <div class="lp-picture"><img alt="Profile picture" /></div>
+      <div class="lp-picture-list">${Array.from({ length: PICTURE_BACKGROUNDS }, (_, i) => `<button type="button" data-bg="${i + 1}" aria-label="Background ${i + 1}">${art(`/ui_assets/UIImage_hd/settings_img_profile_bg_0${i + 1}.png`)}</button>`).join('')}</div>
+      <button class="lp-btn lp-btn-coral lp-picture-ok" type="button">OK</button>`;
+    const tiles = body.querySelectorAll<HTMLElement>('[data-bg]');
+    const pick = (n: number) => {
+      picked = n;
+      body.querySelector<HTMLImageElement>('.lp-picture img')!.src = picturePreview(n);
+      tiles.forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.bg === String(n))));
+    };
+    tiles.forEach((t) => t.addEventListener('click', () => pick(Number(t.dataset.bg))));
+    pick(picked);
+    const ok = body.querySelector<HTMLButtonElement>('.lp-picture-ok')!;
+    ok.addEventListener('click', async () => {
+      ok.disabled = true;
+      try {
+        await takePicture(picked);
+        taken();
+        await tell('Saved.');
+        host.back();
+      } catch (err) {
+        await tell(errorText(err));
+        ok.disabled = false;
+      }
+    });
+  },
+});
+
 /** Name, Status Message and badge, then the Diary profile with its secret marks (`NaDiaryProfileEditView`). */
-export const editProfile = (saved: (name: string) => void): Screen => ({
+export const editProfile = (saved: (name: string) => void, pictureTaken: () => void): Screen => ({
   title: 'Edit Profile',
   async draw(body, host) {
     const aid = host.game.aid();
@@ -49,6 +85,7 @@ export const editProfile = (saved: (name: string) => void): Screen => ({
     };
     body.innerHTML = `
       <form class="lp-form">
+        <button class="lp-btn lp-btn-blue" type="button" data-picture>Take profile picture</button>
         <label class="sb-field">Avatar Name<input class="sb-input" name="name" maxlength="20" required value="${esc(p.name)}" /></label>
         <label class="sb-field">Status Message<input class="sb-input" name="intro" maxlength="50" value="${esc(p.intro ?? '')}" /></label>
         ${
@@ -64,6 +101,7 @@ export const editProfile = (saved: (name: string) => void): Screen => ({
         ${FIELDS.map(field).join('')}
         <button class="lp-btn lp-btn-coral" type="submit">SAVE</button>
       </form>`;
+    body.querySelector('[data-picture]')!.addEventListener('click', () => host.open(pictureScreen(pictureTaken)));
     const form = body.querySelector('form')!;
     form.addEventListener('submit', (e) => {
       e.preventDefault();

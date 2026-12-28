@@ -64,6 +64,32 @@ function squareIconUrl(path: string, cdn: string): string {
   return resolveAssetUrl(ani ? animationUrl(ani[1]) : `/${rel}`, cdn);
 }
 
+/** The key beside GO: a private copy of one Square for everyone with the same four digits (`WorldSecretSquare.plist`). */
+function askSquareCode(square: string): Promise<number> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-popup lp-ask';
+  box.innerHTML = `
+    <form method="dialog" class="lp-popup-body lp-square-code">
+      <h3>${esc(square)}</h3>
+      <small>Meet avatars who have entered the same Square code.</small>
+      <input name="code" type="text" inputmode="numeric" autocomplete="off" pattern="(?!0000)[0-9]{4}" maxlength="4" required autofocus aria-label="Enter Square Code" title="Enter the 4-digit code" />
+      <div class="sb-btn-row"><button class="lp-btn lp-btn-white" type="button">CANCEL</button><button class="lp-btn lp-btn-green" type="submit">GO</button></div>
+    </form>`;
+  document.body.append(box);
+  box.showModal();
+  const input = box.querySelector('input')!;
+  input.addEventListener('input', () => (input.value = input.value.replace(/\D/g, '')));
+  return new Promise((resolve) => {
+    let code = 0;
+    box.querySelector('form')!.addEventListener('submit', () => (code = Number(input.value)));
+    box.querySelector('[type="button"]')!.addEventListener('click', () => box.close());
+    box.addEventListener('close', () => {
+      box.remove();
+      resolve(code);
+    });
+  });
+}
+
 export class SquareController {
   private readonly deps: SquareControllerDeps;
   private container: HTMLElement | null = null;
@@ -86,7 +112,6 @@ export class SquareController {
   private bossOpen = false;
   private readonly ask: SquareAsk = (m, b, r) => (this.client ? this.client.ask(m, b, r) : Promise.reject(new Error('closed')));
   private pickerOpen = true;
-  private codeInput = '';
 
   private players = new Map<string, SquarePlayer>();
   private roomCap = 20;
@@ -661,14 +686,16 @@ export class SquareController {
               .map((t) => {
                 const thumb = t.iconPath ? art(squareIconUrl(t.iconPath, cdn)) : '';
                 return `
-                  <button class="lp-cell sb-sq-go-btn" data-theme="${t.themeId}" type="button">
-                    <span class="lp-cell-thumb">${art('/ui_assets/UIImage_hd/world_deco_theme_img_default.png')}${thumb}</span>
+                  <div class="lp-cell">
+                    <button class="sb-sq-name" data-theme="${t.themeId}" type="button"><span class="lp-cell-thumb">${art('/ui_assets/UIImage_hd/world_deco_theme_img_default.png')}${thumb}</span>
                     <span class="lp-cell-main">
                       <strong>${esc(t.listName)}</strong>
                       <small>${art('/ui_assets/UIImage_hd/world_deco_avatar.png')}${t.userCount.toLocaleString()}</small>
                     </span>
-                    <span class="lp-go">GO</span>
-                  </button>
+                    </button>
+                    <button class="sb-sq-key" data-key="${t.themeId}" type="button" aria-label="Enter Square Code: ${esc(t.listName)}"></button>
+                    <button class="lp-go" data-theme="${t.themeId}" type="button" tabindex="-1" aria-hidden="true">GO</button>
+                  </div>
                 `;
               })
               .join('');
@@ -686,10 +713,6 @@ export class SquareController {
               <button id="sq-refresh-list" class="lp-head-btn lp-head-right" type="button" aria-label="Refresh">${icon('myroom_ic_random')}</button>
             </header>
             ${noticeHtml}
-            <div class="lp-search">
-              <input id="sq-code-input" class="sb-input" type="text" inputmode="numeric" maxlength="4" placeholder="Enter Square Code" aria-label="Enter Square Code" value="${esc(this.codeInput)}" />
-              <small>Meet avatars who have entered the same Square code.</small>
-            </div>
             <div class="sb-sq-grid">
               ${cardsHtml}
             </div>
@@ -708,18 +731,18 @@ export class SquareController {
         this.pickerOpen = false;
         this.renderOverlay();
       });
-      const codeEl = overlay.querySelector<HTMLInputElement>('#sq-code-input');
-      codeEl?.addEventListener('input', () => {
-        this.codeInput = codeEl.value.replace(/\D/g, '').slice(0, 4);
-        codeEl.value = this.codeInput;
-      });
-      overlay.querySelectorAll<HTMLButtonElement>('.sb-sq-go-btn').forEach((btn) => {
+      const themeOf = (id?: string) => this.themes.find((x) => String(x.themeId) === id);
+      overlay.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          const tid = Number(btn.dataset.theme);
-          const theme = this.themes.find((x) => x.themeId === tid);
-          if (!theme) return;
-          const codeNum = this.codeInput ? Number.parseInt(this.codeInput, 10) : 0;
-          this.enterTheme(theme, codeNum > 0 ? codeNum : undefined);
+          const theme = themeOf(btn.dataset.theme);
+          if (theme) this.enterTheme(theme);
+        });
+      });
+      overlay.querySelectorAll<HTMLButtonElement>('[data-key]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const theme = themeOf(btn.dataset.key);
+          const code = theme && (await askSquareCode(theme.listName));
+          if (code) this.enterTheme(theme, code);
         });
       });
       return;

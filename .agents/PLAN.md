@@ -104,7 +104,15 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 - Recycle (Closet > Recycle, `ui/screens/sell.ts`), Minipet Book (Shop > Pets), Delete Avatar (Settings), Boss Coin exchange on Treasure Island. Avatar Birthday gift: built, not tested (no lab avatar is a year old).
 - The bridge pings browsers every 15 s (`ws_watch.go`): a phone that vanished leaves its room within half a minute. A Room Party is joined again after a lost connection.
 
-**Open decision:** profile and room pictures are not uploaded from Strawberry yet; how to do it is with the owner. Until then a player without a photo is shown by Cherry's own drawing (`wholeProfile`).
+**Diary header (after `cbbc4e4`) `[V]`:** picture, title, introduction, "Posts / Total / Today", the four tabs (list, photos, guestbook, profile) and Diary Intro Settings. Diary skins other than the default are not drawn yet.
+
+**Profile pictures `[V]` (owner's decision 2026-12-28: done in Strawberry, not in Cherry):** `/api/profile/picture` (`internal/bridge/profile_picture.go`). The browser names only the background; the bridge makes both pictures from Cherry's drawing. Offered after a Closet save and in Edit Profile. Room thumbnails are not uploaded.
+
+**Shops `[V]`:** search over all tabs of the Interior, Pets, Sets, Gifts, Colorant Base, Fashion and Face shops, and names on hover. Most rows come without a name, so the bridge looks them up and keeps them an hour for all players (`/api/item-names`). The Face Shop no longer stops at 60 parts.
+
+**Garden and Squares `[V]`:** no bubbles over NPCs; the figure itself is tapped and the mouse pointer turns into a hand over it. Fishing shop and coin office on Treasure Island keep their sign: they have no figure on the map. Bench, Circle sign, workshop, event balloons, bell, Warp Hole and gramophone work. The Square Code is the key button beside GO.
+
+**Not done:** chairs in My Room and Squares, "Share to Diary" after a save, Diary skins.
 
 **What Cherry offers and this client does not use yet:** Riding Pet race and Ride Points (LINE City), LINE Stadium soccer, sending Square invitations, butler memories and special orders, Avatar Pic frames, Style Magazine, who sent hearts, chat stickers and photos. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
 

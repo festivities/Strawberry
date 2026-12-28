@@ -17,6 +17,7 @@ import {
   type GachaReward,
   type ShopRow,
 } from '../../net/gameApi';
+import { itemName, loadItemNames, searchRows } from '../../net/itemNames';
 import { REL_FRIENDS, fetchFriendsSync } from '../../net/socialApi';
 import { art, ask, errorText, esc, tell } from '../dom';
 import { pagedGrid, tabs, type Screen, type ScreenHost } from './host';
@@ -38,7 +39,7 @@ export function shopTile(row: ShopRow, cdnHost: string, picked = false): string 
   const was = cost < row.price ? `<s>${row.price}</s> ` : '';
   const code = row.petSkinCode || row.elementItemCodes?.[0] || row.itemCode;
   return `
-    <button class="lp-shop-tile" type="button" data-active="${picked}" ${row.soldout ? 'disabled' : ''} aria-label="${esc(row.name || 'Item')}, ${cost} ${row.paymentType === 'CASH' ? 'Cash' : 'Gems'}">
+    <button class="lp-shop-tile" type="button" data-item="${esc(row.itemCode)}" ${row.name ? `data-name="${esc(row.name)}"` : ''} data-active="${picked}" ${row.soldout ? 'disabled' : ''} aria-label="${esc(row.name || 'Item')}, ${cost} ${row.paymentType === 'CASH' ? 'Cash' : 'Gems'}">
       <span class="lp-shop-art">${itemArt(code, cdnHost)}
         ${row.sellingIconType === 'SALE' ? '<em>SALE</em>' : row.sellingIconType === 'RARE' ? '<em class="lp-rare">RARE</em>' : ''}
       </span>
@@ -69,7 +70,28 @@ async function purchase(host: ScreenHost, rows: ShopRow[], buy: () => Promise<un
   return true;
 }
 
-/** A shop with tabs of tiles that are bought one at a time. */
+export const searchBox = (value = '', id = ''): string =>
+  `<input class="sb-input lp-shop-search" ${id && `id="${id}"`} type="search" enterkeyhint="search" maxlength="60" placeholder="Search" aria-label="Search" value="${esc(value)}" />`;
+
+/** Calls `run` with the text once typing pauses; a word still being composed waits. */
+export function onSearch(input: HTMLInputElement, run: (query: string) => void): void {
+  let timer = 0;
+  input.addEventListener('input', (e) => {
+    clearTimeout(timer);
+    if (!(e as InputEvent).isComposing) timer = window.setTimeout(() => run(input.value.trim()), 300);
+  });
+  input.addEventListener('compositionend', () => input.dispatchEvent(new Event('input')));
+}
+
+/** The rows that match, with their names filled in. */
+export async function findRows<T extends { itemCode: string; name?: string }>(rows: T[], query: string): Promise<T[]> {
+  await loadItemNames(rows.filter((r) => !r.name).map((r) => r.itemCode));
+  const found = searchRows(rows, query);
+  for (const r of found) r.name = itemName(r);
+  return found;
+}
+
+/** A shop with tabs of tiles that are bought one at a time; the search looks through every tab. */
 function tileShop(
   title: string,
   tabList: ReadonlyArray<readonly [string, string]>,
@@ -79,22 +101,30 @@ function tileShop(
   return {
     title,
     async draw(body, host) {
-      body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>';
-      const [bar, grid] = [...body.children] as HTMLElement[];
-      let current = '';
-      const show = async (tab: string) => {
-        current = tab;
+      body.innerHTML = `${searchBox()}<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>`;
+      const [box, bar, grid] = [...body.children] as [HTMLInputElement, HTMLElement, HTMLElement];
+      let turn = 0;
+      const fill = async (rows: () => Promise<ShopRow[]>, empty?: string) => {
+        const mine = ++turn;
         grid.innerHTML = '<div class="sb-empty">Loading</div>';
         try {
-          const rows = await load(tab);
-          if (current !== tab) return;
-          pagedGrid(grid, rows, (r) => shopTile(r, host.game.cdnHost()), (r) => void onTap(r, host));
+          const list = await rows();
+          if (mine === turn) pagedGrid(grid, list, (r) => shopTile(r, host.game.cdnHost()), (r) => void onTap(r, host), empty);
         } catch (err) {
-          if (current === tab) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+          if (mine === turn) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
         }
       };
+      let tab = '';
+      tabs(bar, tabList, (id) => {
+        tab = id;
+        void fill(() => load(id));
+      });
       bar.hidden = tabList.length < 2;
-      tabs(bar, tabList, (id) => void show(id));
+      onSearch(box, (query) => {
+        bar.hidden = Boolean(query) || tabList.length < 2;
+        if (!query) void fill(() => load(tab));
+        else void fill(async () => findRows((await Promise.all(tabList.map(([id]) => load(id)))).flat(), query), 'No results found.');
+      });
     },
   };
 }
