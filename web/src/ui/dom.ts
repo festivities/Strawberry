@@ -121,4 +121,19 @@ export const askToDismount = (): Promise<boolean> => ask('Want to do some activi
 export const NOT_MAIN_PET = 'You can only ride a pet set as Main Pet.';
 export const NO_EMOTE_RIDING = 'You cannot send stickers while riding on the pet.';
 
+/** `ScheduleErrPopup.plist`. It cannot be waved away; a page cannot close itself, so its button starts the game anew. */
+export function showMaintenance({ reason, duration }: { reason: string; duration: string }): Promise<void> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-maint';
+  box.innerHTML = `
+    ${art('/ui_assets/UIImage_hd/common_popup_cherry.png')}
+    <h2>Maintenance in progress.</h2>
+    <dl><dt>Reason</dt><dd>${esc(reason)}</dd><dt>Duration</dt><dd>${esc(duration)}</dd></dl>
+    <button type="button" autofocus>OK</button>`;
+  document.body.append(box);
+  box.addEventListener('cancel', (e) => e.preventDefault());
+  box.showModal();
+  return new Promise((resolve) => box.querySelector('button')!.addEventListener('click', () => resolve()));
+}
+
 export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);

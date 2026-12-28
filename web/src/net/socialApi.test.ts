@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyPushNotification,
+  maintenanceOf,
   mergeMessages,
   resolveProfilePhotoUrl,
   type DirectMessage,
@@ -49,6 +50,13 @@ describe('socialApi helpers', () => {
     expect(
       classifyPushNotification({ catg: 'heart', sender: '12', params: { pType: 'HTR' } }).kind,
     ).toBe('heart');
+  });
+
+  it('reads the maintenance popup of the staff', () => {
+    const at = (h: number, m: number) => String(new Date(2026, 11, 29, h, m).getTime());
+    const params = { displayType: 'POPUP', start: at(0, 5), end: at(12, 30), message: { en: 'New items' } };
+    expect(maintenanceOf({ catg: 'maint', params })).toEqual({ reason: 'New items', duration: '26. 12. 29. 0:05 AM ~\n26. 12. 29. 12:30 PM' });
+    expect(maintenanceOf({ catg: 'postbox', content: 'Hi', params: { pType: 'PBO' } })).toBeNull();
   });
 
   it('resolves safe relative photo URLs', () => {

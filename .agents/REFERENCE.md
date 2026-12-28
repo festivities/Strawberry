@@ -115,6 +115,8 @@ Pack magics 0x20140207, 0x20161125, 0x20170728 and 0x20190712 share this layout 
 
 **Names and badges `[S]` `[V]`.** Only Squares, Circle rooms and Room Parties name the avatars (`AddAvatarName` 0x20ebe90, 0x24c12e4, 0x1f0a228): `LP_SYSTEM_B` 10 pt of fixed size on the screen, 20 px under the feet, black shadow 1 pt down, own name (170, 255, 50), others white, cut at 65 pt with "...". The worn badge, 15 pt, 2 pt left of the name and a little higher, moves the name 4 pt right. Badge path: Square and party `AvatarInfo` 12, Circle 10. Newcomers get `world_potal/05_w_shadow_star` three times; a whisper partner has `world_icon/06_chat_noti` overhead.
 
+**Banner and maintenance `[S]` `[V]`** (`main.ts` `showPushToast`, `dom.ts` `showMaintenance`). `ShowPushBannerPopup` 0x2121450: a push with `content` shows the bar of `PushAlarm.plist` (320 x 29 pt; `ShowPushMessage` 0x1c897b0: 0.2 s in, 2 s, 0.2 s out) and plays sound 31, `push`; without `content` nothing. Announcements (`postbox`/PBO, `treasure_world`/IPC, sender 0) open nothing. Catg `maint` with `displayType` POPUP: `ScheduleErrPopup.plist`, times in ms. Its "Close App" is "OK" here and loads the page again.
+
 **Circle interests `[S]`** `NaCircleDataManager::InitData` 0x24e1228: 101 Occasionally, 102 Every day, 103 Pretty often (one answer); 201-206 Age; 301-306 Language; 401-404 Purpose (at least one each). Its string numbers are one too high; `InitUI` 0x2501f98 subtracts it. Cherry's comment has them unshifted.
 
 **Type `[S]`.** Layouts name `LP_SYSTEM`, `LP_SYSTEM_B` or `Arial`. Android: `Cocos2dxBitmap.newPaint` turns the first two into `Typeface.create("sans", 0 or 1)`, so Roboto 400 and 700. iOS: the same names beside `systemFontOfSize:` `[I]` San Francisco.

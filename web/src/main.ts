@@ -13,6 +13,7 @@ import { fetchCoinBalance } from './net/avatarApi';
 import { SessionSocket, type PushNotification, type SessionSocketState } from './net/sessionWs';
 import {
   classifyPushNotification,
+  maintenanceOf,
   fetchBadgeInfos,
   fetchProfile,
   resolveProfilePhotoUrl,
@@ -20,7 +21,7 @@ import {
 } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
-import { PHONE_QUERY, ask, choose, errorText, esc, icon, isPhone } from './ui/dom';
+import { PHONE_QUERY, ask, choose, errorText, esc, icon, isPhone, showMaintenance } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { picToDiary } from './ui/screens/avatarPic';
 import { diaryScreen } from './ui/screens/diary';
@@ -58,7 +59,7 @@ interface AppState {
   footprints: number;
   badges: BadgeInfos;
   questBadge: boolean;
-  toast: { title: string; text: string; roomId?: string; senderAid?: string } | null;
+  toast: { text: string; opens: boolean; roomId?: string; senderAid?: string } | null;
   busy: boolean;
   error: string | null;
   devName: string;
@@ -534,14 +535,15 @@ async function refreshQuestBadge(): Promise<void> {
   }
 }
 
-function showPushToast(title: string, text: string, roomId?: string, senderAid?: string): void {
-  state.toast = { title, text, roomId, senderAid };
+/** The original's banner: in, 2 seconds, out [S] `ShowPushMessage` 0x1c897b0, `PushAlarm.plist`. */
+function showPushToast(text: string, opens: boolean, roomId?: string, senderAid?: string): void {
+  state.toast = { text, opens, roomId, senderAid };
   renderToast();
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     state.toast = null;
     renderToast();
-  }, 5500);
+  }, 2400);
 }
 
 function renderToast(): void {
@@ -554,18 +556,15 @@ function renderToast(): void {
   const t = state.toast;
   host.innerHTML = `
     <button id="sb-push-toast" class="sb-push-toast" type="button">
-      <img src="/ui_assets/UIImage_hd/common_deco_notice_alarm.png" alt="" onerror="this.style.display='none'" />
-      <span>
-        <strong>${esc(t.title)}</strong>
-        <small>${esc(t.text)}</small>
-      </span>
+      <img src="/ui_assets/UIImage_hd/common_deco_notice_alarm2.png" alt="" onerror="this.style.display='none'" />
+      <span>${esc(t.text)}</span>
     </button>
   `;
   host.querySelector('#sb-push-toast')?.addEventListener('click', () => {
     const clicked = state.toast;
     state.toast = null;
     renderToast();
-    if (state.account?.hasAvatar) {
+    if (state.account?.hasAvatar && clicked?.opens) {
       profilePopup?.close();
       screens?.close();
       state.activeTab = 'dm';
@@ -579,8 +578,14 @@ function renderToast(): void {
 
 function handleGlobalPush(push: PushNotification): void {
   if (push.catg === 'tchat') return; // Lounge Chat: its room listens itself
-  const c = classifyPushNotification(push, brandName());
-  soundEngine.playSfx(c.kind === 'chat_dm' ? 'chat' : 'push');
+  const maintenance = maintenanceOf(push);
+  if (maintenance) {
+    void showMaintenance(maintenance).then(() => location.reload());
+    return;
+  }
+  const c = classifyPushNotification(push);
+  if (push.content) soundEngine.playSfx('push');
+  else if (c.kind === 'chat_dm') soundEngine.playSfx('chat');
   if (c.badgeInfo) {
     state.badges = { ...state.badges, ...c.badgeInfo };
     renderDockBadges();
@@ -592,7 +597,8 @@ function handleGlobalPush(push: PushNotification): void {
     void answerInvite(push.sender, c.text, push.params?.pType === 'SIR');
     return;
   }
-  showPushToast(c.title, c.text, c.roomId, c.senderAid);
+  // Without words the original shows no banner; an announcement (`other`) opens nothing.
+  if (push.content) showPushToast(push.content, c.kind !== 'other', c.roomId, c.senderAid);
 }
 
 async function answerInvite(aid: string, text: string, raid: boolean): Promise<void> {

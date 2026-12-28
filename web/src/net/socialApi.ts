@@ -430,6 +430,25 @@ export interface ClassifiedPush {
   badgeInfo?: Record<string, number>;
 }
 
+export interface Maintenance {
+  reason: string;
+  duration: string;
+}
+
+/** The staff's maintenance popup (`lpn.BroadcastMaintPopup`), or null for any other push. */
+export function maintenanceOf(push: PushNotification): Maintenance | null {
+  const p = push.params as { displayType?: string; start?: string; end?: string; message?: { en?: string } } | undefined;
+  if (push.catg !== 'maint' || p?.displayType !== 'POPUP') return null;
+  return { reason: p.message?.en ?? '', duration: [p.start, p.end].map((ms) => clock(new Date(Number(ms)))).join(' ~\n') };
+}
+
+/** As `NaScheduleErrPopup::SetDuration` 0x200d638 writes it: noon is 12 PM, midnight 0 AM. */
+function clock(d: Date): string {
+  const h = d.getHours();
+  const time = `${h > 12 ? h - 12 : h}:${String(d.getMinutes()).padStart(2, '0')} ${h > 11 ? 'PM' : 'AM'}`;
+  return `${d.getFullYear() % 100}. ${d.getMonth() + 1}. ${d.getDate()}. ${time}`;
+}
+
 /** Classifies a Cherry :10123 op=0x1B push JSON payload into an actionable UI event. */
 export function classifyPushNotification(
   push: PushNotification,

@@ -121,7 +121,7 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   save: ['FX_buy_complete_st.ogg', 'FX_click_st.ogg'],
   dye: ['fx_dyeing.ogg', 'FX_buy_complete_st.ogg', 'FX_click_st.ogg'],
   chat: ['FX_chat.ogg', 'FX_click_st.ogg'],
-  push: ['FX_push_online_st.ogg', 'push_aos.ogg'],
+  push: ['push.ogg'], // number 31, for every banner [S] `ShowPushBannerPopup` 0x2121450
   heart: ['heart_1.ogg', 'FX_click_st.ogg'],
   visit: ['FX_visit_random_st.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   gather: ['fx_gd_essence.ogg', 'FX_click_st.ogg'],
