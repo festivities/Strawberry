@@ -19,6 +19,7 @@ type Config struct {
 	BrandName           string  `json:"brand.name"`
 	WebDir              string  `json:"web.dir"`
 	UpstreamHTTPS       string  `json:"upstream.https"`
+	UpstreamPublicHTTPS string  `json:"upstream.public-https"`
 	UpstreamSession     string  `json:"upstream.session"`
 	UpstreamGateway     string  `json:"upstream.gateway"`
 	UpstreamInsecureTLS bool    `json:"upstream.insecure-tls"`
@@ -87,6 +88,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.BrandName, "brand-name", cfg.BrandName, "display brand/title shown in browser UI (STRAWBERRY_BRAND_NAME)")
 	fs.StringVar(&cfg.WebDir, "web-dir", cfg.WebDir, "directory of prebuilt SPA static files (STRAWBERRY_WEB_DIR)")
 	fs.StringVar(&cfg.UpstreamHTTPS, "upstream-https", cfg.UpstreamHTTPS, "Cherry HTTPS base URL, e.g. https://cherry.example.org:443 (STRAWBERRY_UPSTREAM_HTTPS)")
+	fs.StringVar(&cfg.UpstreamPublicHTTPS, "upstream-public-https", cfg.UpstreamPublicHTTPS, "Cherry HTTPS base URL as players' browsers reach it; turns on Discord sign-in for a public site, with Cherry's auth.discord.redirect set to this site's /auth/v1/discord/callback; empty = sign-in from this computer only (STRAWBERRY_UPSTREAM_PUBLIC_HTTPS)")
 	fs.StringVar(&cfg.UpstreamSession, "upstream-session", cfg.UpstreamSession, "Cherry TCP session addr, e.g. cherry.example.org:10123 (STRAWBERRY_UPSTREAM_SESSION)")
 	fs.StringVar(&cfg.UpstreamGateway, "upstream-gateway", cfg.UpstreamGateway, "Cherry TCP gateway addr, e.g. cherry.example.org:10000 (STRAWBERRY_UPSTREAM_GATEWAY)")
 	fs.BoolVar(&cfg.UpstreamInsecureTLS, "upstream-insecure-tls", cfg.UpstreamInsecureTLS, "skip TLS cert verification for local self-signed Cherry labs only (STRAWBERRY_UPSTREAM_INSECURE_TLS)")
@@ -124,6 +126,9 @@ func applyEnv(cfg *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_UPSTREAM_HTTPS")); v != "" {
 		cfg.UpstreamHTTPS = v
+	}
+	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_UPSTREAM_PUBLIC_HTTPS")); v != "" {
+		cfg.UpstreamPublicHTTPS = v
 	}
 	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_UPSTREAM_SESSION")); v != "" {
 		cfg.UpstreamSession = v
@@ -209,6 +214,7 @@ func parseEnvFloat(key string) (float64, bool) {
 func (c *Config) Validate() error {
 	c.Listen = strings.TrimSpace(c.Listen)
 	c.UpstreamHTTPS = strings.TrimRight(strings.TrimSpace(c.UpstreamHTTPS), "/")
+	c.UpstreamPublicHTTPS = strings.TrimRight(strings.TrimSpace(c.UpstreamPublicHTTPS), "/")
 	c.UpstreamSession = strings.TrimSpace(c.UpstreamSession)
 	c.UpstreamGateway = strings.TrimSpace(c.UpstreamGateway)
 	c.CDNHost = strings.TrimSpace(c.CDNHost)
@@ -224,6 +230,11 @@ func (c *Config) Validate() error {
 	u, err := url.Parse(c.UpstreamHTTPS)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return fmt.Errorf("config: upstream.https %q must be a valid http(s) URL", c.UpstreamHTTPS)
+	}
+	if c.UpstreamPublicHTTPS != "" {
+		if u, err := url.Parse(c.UpstreamPublicHTTPS); err != nil || u.Host == "" || c.UpstreamPublicHTTPS != "https://"+u.Host {
+			return fmt.Errorf("config: upstream.public-https %q must be https://host[:port] and nothing more", c.UpstreamPublicHTTPS)
+		}
 	}
 	if c.AuthLoopbackPort != 0 && (c.AuthLoopbackPort < 1024 || c.AuthLoopbackPort > 65535) {
 		return fmt.Errorf("config: auth.loopback-port %d must be 0 or in 1024..65535", c.AuthLoopbackPort)

@@ -134,6 +134,7 @@ func (s *Server) registerRoutes() {
 	})
 	s.mux.HandleFunc("/api/bootstrap", s.limited(s.apiLimiter, s.auth.handleBootstrap))
 	s.mux.HandleFunc("/api/auth/start", s.limited(s.loginLimiter, s.auth.handleAuthStart))
+	s.mux.HandleFunc("/auth/v1/discord/callback", s.limited(s.apiLimiter, s.auth.handleDiscordCallback))
 	s.mux.HandleFunc("/api/auth/session", s.limited(s.apiLimiter, s.auth.handleSessionCheck))
 	s.mux.HandleFunc("/api/auth/logout", s.limited(s.apiLimiter, s.auth.handleLogout))
 	s.mux.HandleFunc("/api/social/heart", s.handleSendHeart)

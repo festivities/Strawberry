@@ -41,6 +41,19 @@ func TestLoadPrecedenceAndValidation(t *testing.T) {
 	}
 }
 
+func TestPublicUpstreamIsAPlainHTTPSOrigin(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"": true, "https://cherry.example.org": true, "https://cherry.example.org:8443/": true,
+		"http://cherry.example.org": false, "https://cherry.example.org/x": false, "https://cherry.example.org?x=1": false, "https://u@cherry.example.org": false,
+	} {
+		cfg := Default()
+		cfg.UpstreamHTTPS, cfg.UpstreamPublicHTTPS = "https://127.0.0.1:443", raw
+		if err := cfg.Validate(); (err == nil) != ok {
+			t.Errorf("upstream.public-https %q: err = %v, want ok = %v", raw, err, ok)
+		}
+	}
+}
+
 func TestValidateRejectsMissingUpstream(t *testing.T) {
 	cfg := Default()
 	if err := cfg.Validate(); err == nil {

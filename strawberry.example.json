@@ -3,6 +3,7 @@
   "brand.name": "LINE PLAY",
   "web.dir": "web/dist",
   "upstream.https": "https://cherry.example.org:443",
+  "upstream.public-https": "",
   "upstream.session": "cherry.example.org:10123",
   "upstream.gateway": "cherry.example.org:10000",
   "upstream.insecure-tls": false,

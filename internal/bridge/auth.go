@@ -26,6 +26,10 @@ import (
 // Static-confirmed in Cherry internal/web/http.go (`guestSecret`) and libgame.so.
 const guestSecret = "vocky7dkd722i1u8ak84o"
 
+// webReturn is the return address of a sign-in on a public site. Cherry accepts only the app or a loopback address, and
+// no browser ever opens this one: handleDiscordCallback reads Cherry's answer itself.
+const webReturn = "http://127.0.0.1:1024/raspberry/cb"
+
 var validDevName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,24}$`)
 
 type CherryInfo struct {
@@ -173,6 +177,87 @@ func (a *authCoordinator) takePending(state string) *oauthPending {
 		return nil
 	}
 	return p
+}
+
+// handleDiscordCallback is where Discord sends every sign-in when upstream.public-https is set: Cherry's
+// auth.discord.redirect then names this site. App players are sent straight on to Cherry. For a browser with a sign-in
+// open here, the bridge makes the visit to Cherry and keeps the ticket.
+func (a *authCoordinator) handleDiscordCallback(w http.ResponseWriter, r *http.Request) {
+	public := a.server.cfg.UpstreamPublicHTTPS
+	if public == "" || r.Method != http.MethodGet {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	const failed = "/?auth_error=expired"
+	target := r.URL.Path + "?" + r.URL.RawQuery
+	sess := a.server.sessions.Get(r)
+	if sess == nil || !a.hasPending(sess.ID) {
+		http.Redirect(w, r, public+target, http.StatusFound)
+		return
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.server.cfg.UpstreamHTTPS+target, nil)
+	if err != nil {
+		http.Redirect(w, r, failed, http.StatusFound)
+		return
+	}
+	req.Header.Set("User-Agent", r.UserAgent())
+	client := &http.Client{
+		Transport:     a.server.httpTransport,
+		Timeout:       25 * time.Second, // Cherry makes up to three calls to Discord, 5 seconds each
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		a.server.logger.Printf("strawberry: discord callback: cherry unreachable")
+		http.Redirect(w, r, failed, http.StatusFound)
+		return
+	}
+	defer resp.Body.Close()
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || resp.StatusCode >= http.StatusBadRequest {
+		http.Redirect(w, r, failed, http.StatusFound)
+		return
+	}
+	if a.pendingFor(loc.Query().Get("state"), sess.ID) {
+		r2 := r.Clone(r.Context())
+		r2.URL = loc
+		a.handleLoopbackCallback(w, r2)
+		return
+	}
+	if strings.HasPrefix(loc.String(), webReturn) {
+		// Another browser began this sign-in. Finishing it would sign that browser in to this player's account.
+		http.Redirect(w, r, failed, http.StatusFound)
+		return
+	}
+	// The app, on a phone whose browser also has a sign-in open here: hand over Cherry's answer unchanged.
+	for _, h := range []string{"Location", "Content-Type", "Content-Security-Policy", "X-Content-Type-Options"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 64<<10))
+}
+
+func (a *authCoordinator) hasPending(sessionID string) bool {
+	a.cbMu.Lock()
+	defer a.cbMu.Unlock()
+	for _, p := range a.pending {
+		if p.sessionID == sessionID && time.Since(p.created) <= 10*time.Minute {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *authCoordinator) pendingFor(state, sessionID string) bool {
+	a.cbMu.Lock()
+	defer a.cbMu.Unlock()
+	p := a.pending[state]
+	return p != nil && p.sessionID == sessionID
 }
 
 func (a *authCoordinator) handleLoopbackCallback(w http.ResponseWriter, r *http.Request) {
@@ -534,18 +619,22 @@ func (a *authCoordinator) handleAuthStart(w http.ResponseWriter, r *http.Request
 			"account":  sess.Summary(),
 		})
 	case "discord":
-		port, err := a.ensureLoopback()
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
 		verifier, challenge, state := a.newPKCE()
-		retURL := fmt.Sprintf("http://127.0.0.1:%d/raspberry/cb", port)
-		scheme := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			scheme = "https"
+		cherryURL, retURL, originURL := a.server.cfg.UpstreamPublicHTTPS, webReturn, "/"
+		if cherryURL == "" { // the player's browser runs on this computer
+			port, err := a.ensureLoopback()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+				return
+			}
+			scheme := "http"
+			if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+				scheme = "https"
+			}
+			cherryURL = a.server.cfg.UpstreamHTTPS
+			retURL = fmt.Sprintf("http://127.0.0.1:%d/raspberry/cb", port)
+			originURL = fmt.Sprintf("%s://%s/", scheme, r.Host)
 		}
-		originURL := fmt.Sprintf("%s://%s/", scheme, r.Host)
 		a.storePending(&oauthPending{
 			sessionID: sess.ID,
 			verifier:  verifier,
@@ -555,7 +644,7 @@ func (a *authCoordinator) handleAuthStart(w http.ResponseWriter, r *http.Request
 			created:   time.Now(),
 		})
 		authURL := fmt.Sprintf("%s/auth/v1/discord/start?challenge=%s&return=%s&state=%s",
-			a.server.cfg.UpstreamHTTPS,
+			cherryURL,
 			url.QueryEscape(challenge),
 			url.QueryEscape(retURL),
 			url.QueryEscape(state),
