@@ -93,6 +93,7 @@ describe('Room Party Agent 4 protobuf codecs', () => {
       pbString(4, 'FEMALE'),
       pbBytes(5, pbString(1, 'CUHA0003L')),
       pbString(10, '2'),
+      pbString(12, 'cherry/badge/star.png'),
     );
     const p = pbConcat(pbVarint(1, 11), pbBytes(2, av), pbBytes(3, mvBytes));
     expect(decodePartyPlayer(p)).toEqual({
@@ -100,6 +101,7 @@ describe('Room Party Agent 4 protobuf codecs', () => {
       name: 'Peach',
       gender: 'FEMALE',
       skin: '2',
+      badgeIcon: 'cherry/badge/star.png',
       itemCodes: ['CUHA0003L'],
       move: { curX: 640, curY: 220, targetX: 680, targetY: 200, dir: 1, action: 2 },
     });

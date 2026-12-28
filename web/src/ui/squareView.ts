@@ -38,7 +38,8 @@ import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { raceScreen, rideShop } from './screens/ride';
 import { ChatBar } from './chatBar';
-import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask as question, askToDismount, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
+import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask as question, askToDismount, backButton, badge, errorText, esc, icon, keepFocus, tell } from './dom';
+import { petInfo } from './petPopups';
 import { transition } from './transition';
 import { reportAvatar } from './report';
 import { SquareRenderer } from '../world/squareRenderer';
@@ -198,6 +199,7 @@ export class SquareController {
       },
       onKick: (ball, at, dir) => this.client?.sendData(31, encodeKick(ball, at, kickDegrees(dir))),
       onRide: (petId, on) => this.client?.sendPetRide(petId, on),
+      onPetTap: (petId) => void petInfo(petId, { cdn: this.deps.cdnHost(), own: false }),
       onRideBlocked: (petId) => void askToDismount().then((yes) => yes && this.client?.sendPetRide(petId, false)),
     });
     this.renderer.setCdnHost(this.deps.cdnHost());
@@ -247,7 +249,6 @@ export class SquareController {
         onWhisper: (ev) => this.handleWhisper(ev),
         onHighFiveTargets: (targets) => {
           this.highFiveTargets = new Set(targets);
-          this.renderer?.setHighFiveTargets(this.highFiveTargets);
           this.renderOverlay();
         },
         onHighFiveAchieved: (ev) => this.handleHighFiveAchieved(ev),
@@ -276,7 +277,6 @@ export class SquareController {
         this.renderer.loadSquareMap(this.activeEnter.themeId, this.activeEnter.mapFile);
         this.renderer.setNpcs(this.activeEnter.npcs);
         this.renderer.setRoster([...this.players.values()]);
-        this.renderer.setHighFiveTargets(this.highFiveTargets);
         this.renderer.setWhisperPartner(this.whisperPartnerAid);
       }
     }
@@ -551,7 +551,6 @@ export class SquareController {
     this.players.delete(aid);
     this.highFiveTargets.delete(aid);
     this.renderer?.removePlayer(aid);
-    this.renderer?.setHighFiveTargets(this.highFiveTargets);
     if (this.whisperPartnerAid === aid || this.whisperPendingOutAid === aid) {
       this.showNotice('ok', `${this.whisperPartnerName || 'Avatar'} left the Square.`);
       this.resetWhisperLocal();
@@ -666,7 +665,6 @@ export class SquareController {
     }
     const otherAid = ev.myAid === this.selfAid ? ev.targetAid : ev.myAid;
     this.highFiveTargets.delete(otherAid);
-    this.renderer?.setHighFiveTargets(this.highFiveTargets);
     this.renderer?.playAction(ev.myAid, 89);
     this.renderer?.playAction(ev.targetAid, 89);
     soundEngine.playSfx('square_hifive');
@@ -894,7 +892,7 @@ export class SquareController {
           <div class="lp-mini-card" role="dialog" aria-label="${esc(a.name)}">
             <div class="lp-mini-top">
               <button id="sq-modal-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/profile_mini_popup_x_2.png')}</button>
-              <strong>${esc(a.name)}</strong>
+              <strong>${badge(a.badge)}${esc(a.name)}</strong>
               <button id="sq-act-profile" class="lp-mini-face" type="button" aria-label="Profile"><canvas width="132" height="132"></canvas></button>
               <button id="sq-act-heart" class="lp-mini-heart" type="button" aria-label="Give Hearts">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button>
               ${pet ? `<small>${esc(pet.name)}</small>` : ''}
@@ -909,7 +907,7 @@ export class SquareController {
       `;
     } else if (this.rosterModalOpen) {
       const cells = [...this.players.values()]
-        .map((p) => `<button class="sb-sq-pick-actor" data-aid="${esc(p.aid)}" type="button" ${p.aid === this.selfAid ? 'disabled' : ''}><canvas width="150" height="150"></canvas><span>${esc(p.name)}</span></button>`)
+        .map((p) => `<button class="sb-sq-pick-actor" data-aid="${esc(p.aid)}" type="button" ${p.aid === this.selfAid ? 'disabled' : ''}><canvas width="150" height="150"></canvas><span>${badge(p.badgeIcon)}${esc(p.name)}</span></button>`)
         .join('');
       modalHtml = `
         <section class="lp-roster" aria-label="Members">

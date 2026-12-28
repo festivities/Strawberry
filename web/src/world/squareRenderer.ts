@@ -31,6 +31,7 @@ export interface SquareRendererCallbacks {
   onKick?: (ball: number, at: WorldPoint, dir: Dir4) => void;
   /** The player taps their own riding pet. */
   onRide?: (petId: string, on: boolean) => void;
+  onPetTap?: (petId: string) => void;
   /** The player wants to sit or fish, but is on a pet. */
   onRideBlocked?: (petId: string) => void;
 }
@@ -69,7 +70,6 @@ function marker(): HTMLImageElement | null {
 export class SquareRenderer extends IsoView {
   private readonly cb: SquareRendererCallbacks;
   private readonly petInfo = new Map<string, SquarePetInfo>();
-  private highFive = new Set<string>();
   private whisperPartner = '';
   private npcs: SquareNpc[] = [];
   private readonly floats = new Map<string, Float>();
@@ -88,10 +88,6 @@ export class SquareRenderer extends IsoView {
 
   setLocalAid(aid: string): void {
     this.localAid = aid;
-  }
-
-  setHighFiveTargets(targets: Iterable<string>): void {
-    this.highFive = new Set(targets);
   }
 
   setWhisperPartner(aid: string): void {
@@ -349,6 +345,16 @@ export class SquareRenderer extends IsoView {
       const r = 60 * this.scale;
       this.addHitBox(p.x - r, p.y - r, 2 * r, 2 * r, () => this.approach(n));
     }
+    // Over the one the player whispers with [S] `NaWorldChatLayer::AddWhisperingAnimation` 0x1afda40.
+    const partner = this.actors.get(this.whisperPartner);
+    if (partner) {
+      const p = this.toScreen(partner.px, partner.py + (partner.appearance.animal ? 185 : 230));
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      this.signs.draw(ctx, '06_chat_noti', now);
+      ctx.restore();
+    }
     const size = 36;
     for (const n of this.npcs) {
       if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_EXCHANGE) continue; // these two have no figure on the map
@@ -382,6 +388,7 @@ export class SquareRenderer extends IsoView {
     const isNew = !this.actors.has(p.aid);
     const actor = this.putActor(p.aid, p.name, appearance, p);
     if (isNew) actor.dir = (p.dir & 3) as Dir4;
+    actor.badge = p.badgeIcon;
     if (p.pet) this.petInfo.set(p.aid, p.pet);
     else this.petInfo.delete(p.aid);
     this.showPet(p.aid);
@@ -424,6 +431,10 @@ export class SquareRenderer extends IsoView {
     this.cb.onRide?.(pet.id, on);
   }
 
+  protected override onPetTap(pet: PetLook): void {
+    this.cb.onPetTap?.(pet.id);
+  }
+
   protected override onRideBlocked(pet: PetLook): void {
     this.cb.onRideBlocked?.(pet.id);
   }
@@ -436,10 +447,8 @@ export class SquareRenderer extends IsoView {
     this.cb.onActorTap(actor);
   }
 
-  protected override nameStyle(actor: IsoActor): { fill: string } {
-    if (actor.isLocal) return { fill: '#fff36b' };
-    if (actor.aid === this.whisperPartner) return { fill: '#ff9ec4' };
-    return { fill: this.highFive.has(actor.aid) ? '#ffc94d' : '#ffffff' };
+  protected override get named(): boolean {
+    return true;
   }
 
   protected fallbackTile(tx: number, ty: number): string | null {

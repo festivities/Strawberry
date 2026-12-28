@@ -1,17 +1,21 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
+import { EffectSet } from '../avatar/effects';
 import { itemAssetBasePath } from '../avatar/itemcode';
+import type { RoomPet } from '../net/gameApi';
 import type { RoomDir, RoomLayoutData, RoomPlacedItem } from '../net/roomApi';
 import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo, type PartyPetMove } from '../net/roomPartyWs';
 import type { PetLook, PetScene } from './petPack';
 import { resolveAssetUrl } from '../net/urls';
 import { INTERIOR_DIRS, decodePng, type InteriorSprite } from './interior';
 import { soundEngine } from '../audio/soundEngine';
-import { IsoView, type IsoActor, type PlacedObject } from './isoView';
+import { IsoView, nineSlice, uiImage, type IsoActor, type PlacedObject } from './isoView';
 import type { Dir4, WorldPoint } from './iso';
 
 /** World px per wall row: a wall is seven rows, and a wall item's `z` is its top row (z 3 = a door on the floor). */
 const WALL_ROW = 45;
 const WALL_HEIGHT = 7 * WALL_ROW;
+/** How long the friendship gauge stands over a petted pet: the medal's animation. */
+const PET_GAUGE_MS = 2080;
 
 export interface RoomRendererCallbacks {
   /** The player leaves by the door. */
@@ -24,6 +28,12 @@ export interface RoomRendererCallbacks {
   onPetPose: (id: string, clip: number, dir: number) => void;
   onRide: (petId: string, on: boolean) => void;
   onRideBlocked: (petId: string) => void;
+  /** The button over a pet: it is petted, or gets a heart. */
+  onPetTouch: (pet: RoomPet, heart: boolean) => void;
+  /** The button over a pet's furniture while the pet is out. */
+  onPetCall: (pet: RoomPet) => void;
+  /** A tap on somebody else's pet. */
+  onPetTap: (petId: string) => void;
   onActorTap: (actor: IsoActor) => void;
 }
 
@@ -72,6 +82,11 @@ export class RoomRenderer extends IsoView {
   private items: RoomObject[] = [];
   private wallItems: RoomObject[] = [];
   private editMode = false;
+  /** Several people, whose names stand under them. */
+  private party = false;
+  private petRows: Array<{ row: RoomPet; host: string; busy: boolean }> = [];
+  private petCheer: { host: string; id: string; start: number; from: number; to: number; own: boolean } | null = null;
+  private readonly petSigns = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
   private selectedSeq: string | null = null;
   private openDoor: RoomObject | null = null;
   private readonly surfaces = new Map<string, HTMLImageElement | null>();
@@ -121,10 +136,97 @@ export class RoomRenderer extends IsoView {
   }
 
   /** Pets that live in the room, and the player's Main Pet; a party brings its own. */
-  setPets(host: string, rows: ReadonlyArray<{ petId: string; skinCode: string }>, mine: { petId: string; skinCode: string } | null): void {
-    this.pets.only(() => false);
-    for (const p of rows) this.pets.put({ id: p.petId, owner: host, code: p.skinCode, home: true });
+  setPets(host: string, rows: readonly RoomPet[], mine: { petId: string; skinCode: string } | null): void {
+    this.petRows = rows.map((row) => ({ row, host, busy: false }));
+    const here = rows.filter((p) => p.exposureYn);
+    this.pets.only((p) => (p.owner === host && here.some((h) => h.petId === p.id)) || (p.owner === this.localAid && p.id === mine?.petId));
+    for (const p of here) this.pets.put({ id: p.petId, owner: host, code: p.skinCode, home: true, at: this.before(p.itemCode) });
     if (mine) this.pets.put({ id: mine.petId, owner: this.localAid, code: mine.skinCode });
+  }
+
+  /** The spot before a piece of furniture. */
+  private before(code: string): WorldPoint | null {
+    const o = this.items.find((i) => i.code === code);
+    if (!o) return null;
+    const c = this.tilePx(o.tx, o.ty);
+    return { px: c.px, py: c.py - 40 };
+  }
+
+  /** A pet has been petted or given a heart; `gauge` shows its friendship grow, in parts of the whole. */
+  cheerPet(id: string, heart: boolean, gauge?: { from: number; to: number; own: boolean }): void {
+    const pet = this.petRows.find((p) => p.row.petId === id);
+    if (!pet) return;
+    pet.busy = true; // one time each; the next list tells more
+    this.pets.please(pet.host, id, heart);
+    const me = this.actors.get(this.localAid);
+    if (!heart && me) {
+      me.dir = me.dir === 1 || me.dir === 2 ? 0 : me.dir;
+      this.playClip(me, 'pet_pat');
+    }
+    if (gauge) this.petCheer = { host: pet.host, id, start: performance.now(), ...gauge };
+  }
+
+  /** The server did not answer, or said no: its button comes back. */
+  freePet(id: string): void {
+    const pet = this.petRows.find((p) => p.row.petId === id);
+    if (pet) pet.busy = false;
+  }
+
+  /** The round buttons over pets and their furniture [S] `NaPetStrokeMgr`: 601 call, 602 wait, 603 pat, 604 heart. */
+  private drawPetButtons(ctx: CanvasRenderingContext2D, now: number): void {
+    for (const pet of this.petRows) {
+      const { row, host } = pet;
+      const own = host === this.localAid;
+      const there = row.exposureYn ? this.pets.find(host, row.petId) : null;
+      const item = !row.exposureYn && own && this.items.find((i) => i.code === row.itemCode);
+      if (pet.busy) continue;
+      let symbol = '';
+      let at: WorldPoint | null = null;
+      if (there) {
+        symbol = own && row.petTouchableYn ? '29_pet_pat_r' : row.finalLevelYn ? '40_pet_heart_give_r' : '';
+        at = { px: there.px, py: there.py + there.tall };
+      } else if (item) {
+        symbol = row.defaultCallYn ? '30_pet_call_r' : '31_pet_wait_r';
+        const top = this.markOver(item);
+        at = { px: top.px, py: top.py + 40 };
+      }
+      if (!symbol || !at) continue;
+      const p = this.toScreen(at.px, at.py);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      this.petSigns.draw(ctx, symbol, now);
+      ctx.restore();
+      const r = Math.max(24, 45 * this.scale);
+      this.addHitBox(p.x - r, p.y - r, 2 * r, 2 * r, () => {
+        soundEngine.playSfx('click');
+        pet.busy = true;
+        if (symbol.startsWith('31')) pet.busy = false;
+        if (there) this.cb.onPetTouch(row, symbol.startsWith('40'));
+        else this.cb.onPetCall(row);
+      });
+    }
+    const c = this.petCheer;
+    const pet = c && this.pets.find(c.host, c.id);
+    if (!c || !pet) return;
+    const ms = now - c.start;
+    const p = this.toScreen(pet.px, pet.py + pet.tall);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.scale(this.scale, this.scale);
+    this.petSigns.draw(ctx, c.own && ms > PET_GAUGE_MS ? '000_my_pet_enter' : '000_pet_get_medal', c.own && ms > PET_GAUGE_MS ? ms - PET_GAUGE_MS : ms, false);
+    const [bg, bar] = [uiImage('img_minipet_roomeff_gaugebg'), uiImage('img_minipet_roomeff_gauge_bar')];
+    if (ms < PET_GAUGE_MS && bg) {
+      ctx.drawImage(bg, -50, -26, 100, 52);
+      const full = c.from + (c.to - c.from) * Math.min(1, ms / 1000);
+      if (bar && full > 0) nineSlice(ctx, bar, -40, -8, Math.max(12, 80 * full), 16, 6);
+    }
+    ctx.restore();
+    if (ms > 2 * PET_GAUGE_MS) this.petCheer = null;
+  }
+
+  protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    if (!this.editMode && !this.party) this.drawPetButtons(ctx, now);
   }
 
   protected override petScene(): Partial<PetScene> {
@@ -136,6 +238,10 @@ export class RoomRenderer extends IsoView {
 
   protected override onRide(pet: PetLook, on: boolean): void {
     this.cb.onRide(pet.id, on);
+  }
+
+  protected override onPetTap(pet: PetLook): void {
+    this.cb.onPetTap(pet.id);
   }
 
   protected override onRideBlocked(pet: PetLook): void {
@@ -160,9 +266,10 @@ export class RoomRenderer extends IsoView {
   }
 
   syncPartyRoster(
-    members: Array<{ aid: string; name: string; appearance: AvatarAppearance; move: PartyMoveState }>,
+    members: Array<{ aid: string; name: string; badgeIcon: string; appearance: AvatarAppearance; move: PartyMoveState }>,
     pets: PartyPetInfo[],
   ): void {
+    this.party = true;
     this.pets.only(() => false);
     const keep = new Set([this.localAid, ...members.map((m) => m.aid)]);
     for (const aid of [...this.actors.keys()]) if (!keep.has(aid)) this.actors.delete(aid);
@@ -174,25 +281,37 @@ export class RoomRenderer extends IsoView {
       } else {
         this.putActor(m.aid, m.name, m.appearance, at);
       }
+      this.wear(m);
     }
     for (const p of pets) this.putPartyPet(p);
   }
 
   upsertPartyMember(
-    m: { aid: string; name: string; appearance: AvatarAppearance; move: PartyMoveState },
+    m: { aid: string; name: string; badgeIcon: string; appearance: AvatarAppearance; move: PartyMoveState },
     extraPets: PartyPetInfo[],
   ): void {
     if (m.aid !== this.localAid) {
       this.putActor(m.aid, m.name, m.appearance, { px: m.move.curX, py: m.move.curY }, true);
     }
+    this.wear(m);
     for (const p of extraPets) this.putPartyPet(p);
+  }
+
+  private wear(m: { aid: string; badgeIcon: string }): void {
+    const actor = this.actors.get(m.aid);
+    if (actor) actor.badge = m.badgeIcon;
   }
 
   removePartyMember(aid: string): void {
     if (aid !== this.localAid) this.actors.delete(aid);
   }
 
+  protected override get named(): boolean {
+    return this.party;
+  }
+
   clearRemoteMembers(): void {
+    this.party = false;
     for (const aid of [...this.actors.keys()]) this.removePartyMember(aid);
   }
 

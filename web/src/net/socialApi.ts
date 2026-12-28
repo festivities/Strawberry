@@ -296,6 +296,8 @@ export async function sendHeart(targetAid: string): Promise<void> {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(body.error ?? `Heart failed (HTTP ${res.status})`);
   }
+  // One a day for each player: the server says when it did not count.
+  if (!((await res.json()) as { sent?: boolean }).sent) throw new Error('Already gave a heart to this avatar.');
 }
 
 // ---------------------------------------------------------------------------

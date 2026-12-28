@@ -53,6 +53,8 @@ export interface PartyMemberInfo {
   name: string;
   gender: 'FEMALE' | 'MALE' | 'ANIMAL';
   skin: string;
+  /** Path of the worn badge's picture; empty without one. */
+  badgeIcon: string;
   itemCodes: string[];
   move: PartyMoveState;
 }
@@ -169,7 +171,7 @@ export function decodePartyPlayer(buf: Uint8Array): PartyMemberInfo | null {
     }
   }
   const move = decodePartyMove(pbFirstBytes(buf, 3));
-  return { aid, name, gender, skin, itemCodes, move };
+  return { aid, name, gender, skin, badgeIcon: av ? pbFirstString(av, 12) : '', itemCodes, move };
 }
 
 export function decodePartyPets(listBytes: Uint8Array[]): PartyPetInfo[] {

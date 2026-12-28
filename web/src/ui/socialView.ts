@@ -30,7 +30,7 @@ import {
 
 import { officialAccounts, pinList, type Official, type Pin } from '../net/gameApi';
 import { sendReport, unblockAvatar } from '../net/safety';
-import { errorText, esc, icon, keepFocus } from './dom';
+import { badge, errorText, esc, icon, keepFocus } from './dom';
 import { reportAvatar } from './report';
 
 type SocialSubTab = 'talks' | 'friends' | 'find';
@@ -201,7 +201,7 @@ export class SocialController {
     }
   }
 
-  private peerInfo(aid: string): { name: string; photo: string | null; online: boolean } {
+  private peerInfo(aid: string): { name: string; photo: string | null; online: boolean; badgeIcon?: string } {
     const u = this.roomUsers.get(aid);
     const b = this.buddies.find((x) => String(x.avatarNo) === aid);
     const name = u?.name || b?.avatarName || 'Avatar';
@@ -212,6 +212,7 @@ export class SocialController {
     return {
       name,
       photo,
+      badgeIcon: b?.badgeIcon,
       online: Boolean(u?.online),
     };
   }
@@ -516,7 +517,7 @@ export class SocialController {
                 ${this.renderAvatarCircle(info.name, info.photo, info.online)}
                 <span class="sb-talk-meta">
                   <span class="sb-talk-top">
-                    <strong>${esc(info.name)}</strong>
+                    <strong>${badge(info.badgeIcon)}${esc(info.name)}</strong>
                     <span class="sb-talk-time">${esc(formatChatTime(r.lastMsgTimeSec))}</span>
                   </span>
                   <span class="sb-talk-preview">
@@ -544,7 +545,7 @@ export class SocialController {
                       <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                         ${this.renderAvatarCircle(b.avatarName, photo)}
                         <span class="sb-friend-info">
-                          <strong>${esc(b.avatarName)}</strong>
+                          <strong>${badge(b.badgeIcon)}${esc(b.avatarName)}</strong>
                           
                         </span>
                       </button>
@@ -574,7 +575,7 @@ export class SocialController {
                       <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                         ${this.renderAvatarCircle(b.avatarName, photo)}
                         <span class="sb-friend-info">
-                          <strong>${esc(b.avatarName)}</strong>
+                          <strong>${badge(b.badgeIcon)}${esc(b.avatarName)}</strong>
                           <span>Waiting</span>
                         </span>
                       </button>
@@ -608,7 +609,7 @@ export class SocialController {
                       <button class="sb-friend-main" type="button" data-profile="${esc(aid)}">
                         ${this.renderAvatarCircle(b.avatarName, info.photo, info.online)}
                         <span class="sb-friend-info">
-                          <strong>${esc(b.avatarName)}</strong>${starred ? '<em class="lp-new">Favorite</em>' : ''}
+                          <strong>${badge(b.badgeIcon)}${esc(b.avatarName)}</strong>${starred ? '<em class="lp-new">Favorite</em>' : ''}
                         </span>
                       </button>
                       <div class="sb-friend-actions">
@@ -621,15 +622,15 @@ export class SocialController {
             </div>
           `;
 
-      const plain = (title: string, rows: Array<{ aid: string; name: string; photo: string | null; action?: string }>) =>
+      const plain = (title: string, rows: Array<{ aid: string; name: string; photo: string | null; badgeIcon?: string; action?: string }>) =>
         rows.length === 0
           ? ''
           : `<div class="sb-list-heading">${title} ${rows.length}</div><div class="sb-social-list">${rows
               .map(
-                (r) => `<div class="sb-friend-row"><button class="sb-friend-main" type="button" data-profile="${esc(r.aid)}">${this.renderAvatarCircle(r.name, r.photo)}<span class="sb-friend-info"><strong>${esc(r.name)}</strong></span></button><div class="sb-friend-actions">${r.action ?? ''}</div></div>`,
+                (r) => `<div class="sb-friend-row"><button class="sb-friend-main" type="button" data-profile="${esc(r.aid)}">${this.renderAvatarCircle(r.name, r.photo)}<span class="sb-friend-info"><strong>${badge(r.badgeIcon)}${esc(r.name)}</strong></span></button><div class="sb-friend-actions">${r.action ?? ''}</div></div>`,
               )
               .join('')}</div>`;
-      const pinSection = plain('My Pins', [...this.pins.values()].map((p) => ({ aid: p.avatarNo, name: p.avatarName, photo: resolveProfilePhotoUrl(p.obsProfileImageUrl) })));
+      const pinSection = plain('My Pins', [...this.pins.values()].map((p) => ({ aid: p.avatarNo, name: p.avatarName, badgeIcon: p.badgeIcon, photo: resolveProfilePhotoUrl(p.obsProfileImageUrl) })));
       const blockedSection = plain(
         'Blocked',
         this.buddies

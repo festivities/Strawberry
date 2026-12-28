@@ -10,6 +10,7 @@ import {
   giftItems,
   interiorItems,
   petBook,
+  petGifts,
   petItems,
   playGacha,
   priceOf,
@@ -19,12 +20,14 @@ import {
   setMainPet,
   type GachaReward,
   type GachaRow,
+  type PetGift,
   type PetSpecies,
   type ShopRow,
 } from '../../net/gameApi';
 import { itemName, loadItemNames, searchRows } from '../../net/itemNames';
 import { REL_FRIENDS, fetchFriendsSync } from '../../net/socialApi';
 import { art, ask, errorText, esc, tell } from '../dom';
+import { petInfo, remainText } from '../petPopups';
 import { guard } from './garden';
 import { pagedGrid, tabs, type Screen, type ScreenHost } from './host';
 
@@ -189,10 +192,18 @@ export const petShop: Screen = {
   },
 };
 
+/** Tabs with the pictures of `Minipet_petbook_category_cell.plist`. */
+function petTabs(bar: HTMLElement, list: ReadonlyArray<readonly [string, string, string]>, onPick: (id: string) => void): void {
+  tabs(bar, list.map(([id, label]) => [id, label] as const), onPick);
+  [...bar.children].forEach((b, i) =>
+    b.insertAdjacentHTML('afterbegin', art(`${UI}img_minipet_cate_${list[i][2]}_on.png`, 'lp-on') + art(`${UI}img_minipet_cate_${list[i][2]}_off.png`, 'lp-off')),
+  );
+}
+
 /** The pet book: every species, and which of them live here. */
 export const petBookScreen: Screen = {
   title: 'Minipet Book',
-  look: 'lp-theme-navy',
+  look: 'lp-theme-petbook',
   draw(body, host) {
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-petbook"></div>';
     const [bar, grid] = [...body.children] as HTMLElement[];
@@ -209,15 +220,26 @@ export const petBookScreen: Screen = {
               .map((p, i) => {
                 const name = p.petName || p.raceNm;
                 return `<figure class="lp-petcard" data-locked="${!own(p) && !p.interiorOwnYn}">
-                  ${own(p) ? art(`${UI}img_minipet_book_mypet_badge_s.png`, 'lp-petcard-badge') : ''}
+                  ${p.level > 0 ? art(`${UI}img_minipet_book_mypet_badge_s.png`, 'lp-petcard-badge') : ''}
                   ${p.representYn ? art(`${UI}img_minipet_flag_inuse.png`, 'lp-petcard-used') : ''}
                   <span class="lp-shop-art">${itemArt(p.skinCode, host.game.cdnHost())}</span><b>${esc(name)}</b>
                   <span class="lp-petcard-gauge" data-empty="${p.exp <= 0}" style="--v:${p.maxExp > 0 ? Math.min(1, p.exp / p.maxExp) : 0}"><b>${p.exp}</b>/${p.maxExp}</span>
-                  ${own(p) ? `<button type="button" data-i="${i}" aria-pressed="${p.representYn}" aria-label="Main Pet: ${esc(name)}">${art(`${UI}minipet_btn_fav_${p.representYn ? 'on' : 'off'}.png`)}</button>` : ''}
+                  ${Number(p.defaultCallRemainTimestamp) > 0 ? `<span class="lp-petcard-timer">${art(`${UI}img_minipet_book_card_timericon.png`)}${remainText(Number(p.defaultCallRemainTimestamp))}</span>` : ''}
+                  ${p.defaultCallYn && !p.finalLevelYn ? art(`${UI}img_minipet_book_card_call.png`, 'lp-petcard-call') : ''}
+                  <button class="${own(p) ? 'lp-petcard-more' : 'lp-petcard-shop'}" type="button" ${own(p) ? `data-more="${i}">Details` : 'data-shop>SHOP'}</button>
+                  ${own(p) && p.level > 0 ? `<button class="lp-petcard-fav" type="button" data-i="${i}" aria-pressed="${p.representYn}" aria-label="Main Pet: ${esc(name)}">${art(`${UI}minipet_btn_fav_${p.representYn ? 'on' : 'off'}.png`)}</button>` : ''}
                 </figure>`;
               })
               .join('')
           : `<div class="lp-petcard-none">${art(`${UI}img_minipet_petbook_nomypet.png`)}You don't have any Personal Pets yet.</div>`;
+        grid.querySelectorAll('[data-shop]').forEach((el) => el.addEventListener('click', () => host.open(petShop)));
+        grid.querySelectorAll<HTMLElement>('[data-more]').forEach((el) =>
+          el.addEventListener('click', guard(async () => {
+            if (!(await petInfo(rows[Number(el.dataset.more)].petId, { cdn: host.game.cdnHost(), own: true }))) return;
+            host.game.refreshBalances();
+            await show(kind);
+          })),
+        );
         grid.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
           el.addEventListener('click', guard(async () => {
             const p = rows[Number(el.dataset.i)];
@@ -229,7 +251,48 @@ export const petBookScreen: Screen = {
         if (current === kind) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
       }
     };
-    tabs(bar, [['MYPET', 'My Pets'], ['UDOG', 'Dog'], ['UCAT', 'Cat'], ['URIDE', 'Ride']], (id) => void show(id));
+    petTabs(bar, [['MYPET', 'My Pet', '00'], ['UDOG', 'Dogs', '01'], ['UCAT', 'Cats', '02'], ['UTOY', 'Toys', '03'], ['URIDE', 'Ride', '04']], (id) => void show(id));
+    bar.insertAdjacentHTML('beforeend', `<button class="lp-petbook-gifts" type="button" aria-label="Gift Collection">${art(`${UI}btn_minipet_book_gift.png`)}</button>`);
+    bar.lastElementChild!.addEventListener('click', () => host.open(petGiftScreen));
+  },
+};
+
+/** `Minipet_collection.plist`: the present of every kind of pet, and which are here. */
+const petGiftScreen: Screen = {
+  title: 'Gift Collection',
+  look: 'lp-theme-petbook lp-theme-petgifts',
+  draw(body, host) {
+    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-petgifts lp-grow"></div><p class="sb-hint">Select the item for a closer look.</p>';
+    const [bar, grid] = [...body.children] as HTMLElement[];
+    const cdn = host.game.cdnHost();
+    let current = '';
+    const show = async (kind: string) => {
+      current = kind;
+      grid.innerHTML = '';
+      let rows: PetGift[];
+      try {
+        rows = await petGifts(kind);
+      } catch (err) {
+        if (current === kind) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+        return;
+      }
+      if (current !== kind) return;
+      grid.innerHTML =
+        rows
+          .map((g, i) =>
+            g.gatherYn && g.giftItemCode
+              ? `<button type="button" data-i="${i}" aria-label="${esc(g.itemName)}">${itemArt(g.giftItemCode, cdn)}${g.itemGradeCode === 'RARE' ? art(`${UI}img_minipet_giftcollection_list_rare.png`, 'lp-petgift-rare') : ''}</button>`
+              : '<span></span>',
+          )
+          .join('') || '<div class="sb-empty">Empty</div>';
+      grid.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
+        el.addEventListener('click', () => {
+          const g = rows[Number(el.dataset.i)];
+          void tell(`${g.itemName}\nPresent from your pet ${g.petName}`, itemArt(g.giftItemCode, cdn));
+        }),
+      );
+    };
+    petTabs(bar, [['UDOG', 'Dogs', '01'], ['UCAT', 'Cats', '02'], ['UTOY', 'Toys', '03'], ['URIDE', 'Ride', '04']], (id) => void show(id));
   },
 };
 

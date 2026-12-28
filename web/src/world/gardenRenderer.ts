@@ -78,6 +78,8 @@ export interface GardenRendererCallbacks {
   onButton: (button: GardenButton) => void;
   onNpcTap: (npc: GardenNpc, label: GardenNpcLabel) => void;
   onActorTap: (actor: IsoActor) => void;
+  /** A tap on somebody else's pet. */
+  onPetTap: (petId: string) => void;
 }
 
 interface NpcObject extends PlacedObject {
@@ -324,6 +326,10 @@ export class GardenRenderer extends IsoView {
 
   protected override isSolid(o: PlacedObject): boolean {
     return (o as Partial<NpcObject>).npc?.npcIndex !== NPC_FOOTPRINTS; // the pad is stepped on, so it lies under the avatar
+  }
+
+  protected override onPetTap(pet: { id: string }): void {
+    this.cb.onPetTap(pet.id);
   }
 
   protected override onActorTap(actor: IsoActor): void {

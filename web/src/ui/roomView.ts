@@ -1,5 +1,5 @@
 import { roomReport } from '../net/safety';
-import { mainPet, roomPets } from '../net/gameApi';
+import { callPet, mainPet, roomPets, touchPet, type RoomPet } from '../net/gameApi';
 import { reportAvatar } from './report';
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
@@ -36,7 +36,8 @@ import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../ne
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
 import { ChatBar } from './chatBar';
-import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
+import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, badge, errorText, esc, icon, keepFocus, tell } from './dom';
+import { petAdopted, petInfo, petWaiting } from './petPopups';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
@@ -168,6 +169,9 @@ export class RoomController {
         onPetWalk: (move) => this.party?.sendPetMove(move),
         onPetPose: (id, clip, dir) => this.party?.sendPetPose(id, clip, dir),
         onRide: (petId, on) => this.party?.sendPetRide(petId, on),
+        onPetTap: (petId) => void petInfo(petId, { cdn: this.deps.cdnHost(), own: false, inRoom: true }),
+        onPetTouch: (pet, heart) => void this.touchPet(pet, heart),
+        onPetCall: (pet) => void this.callPet(pet),
         onRideBlocked: (petId) => void askToDismount().then((yes) => yes && this.party?.sendPetRide(petId, false)),
         onActorTap: (actor) => {
           this.actorPopup = actor;
@@ -554,6 +558,7 @@ export class RoomController {
             members.map((m) => ({
               aid: m.aid,
               name: m.name,
+              badgeIcon: m.badgeIcon,
               appearance: memberToAppearance(m),
               move: m.move,
             })),
@@ -569,6 +574,7 @@ export class RoomController {
             {
               aid: member.aid,
               name: member.name,
+              badgeIcon: member.badgeIcon,
               appearance: memberToAppearance(member),
               move: member.move,
             },
@@ -643,6 +649,41 @@ export class RoomController {
     if (!aid) return;
     const [pets, mine] = await Promise.all([roomPets(aid, floor).catch(() => []), mainPet(this.selfAid).catch(() => null)]);
     if (aid === this.hostAid && floor === this.currentFloor && this.partyStatus !== 'live') this.renderer?.setPets(aid, pets, mine);
+  }
+
+  private async callPet(pet: RoomPet): Promise<void> {
+    try {
+      if (pet.defaultCallYn) await callPet(pet.petId);
+      else if (await petWaiting(pet.petId, this.deps.cdnHost())) this.deps.onBalanceChanged();
+      else return;
+      soundEngine.playSfx('visit');
+      await this.loadPets();
+    } catch (err) {
+      this.renderer?.freePet(pet.petId);
+      await tell(errorText(err));
+    }
+  }
+
+  private async touchPet(pet: RoomPet, heart: boolean): Promise<void> {
+    const answer = await touchPet(pet.petId, heart).catch(() => null);
+    if (!answer) {
+      this.renderer?.freePet(pet.petId);
+      return void (await tell('Please try again later.'));
+    }
+    if (heart) {
+      soundEngine.playSfx('heart');
+      this.renderer?.cheerPet(pet.petId, true);
+      this.deps.onBalanceChanged();
+      return;
+    }
+    soundEngine.playClipSound(78);
+    const [exp, max, gained] = [Number(answer.exp), Number(answer.maxExp) || 1, Number(answer.gainedExp)];
+    const own = Number(answer.levelUp) > 0;
+    this.renderer?.cheerPet(pet.petId, false, { from: Math.max(0, exp - gained) / max, to: exp / max, own });
+    if (!own) return;
+    await new Promise((r) => setTimeout(r, 4200)); // the gauge, then the medal
+    await petAdopted(answer, this.deps.cdnHost());
+    await this.loadPets();
   }
 
   private handleEndParty(): void {
@@ -988,7 +1029,7 @@ export class RoomController {
           ? `
         <div class="sb-modal-backdrop" id="room-actor-backdrop">
           <div class="sb-garden-modal">
-            <h3>${esc(this.actorPopup.name)}</h3>
+            <h3>${badge(this.actorPopup.badge)}${esc(this.actorPopup.name)}</h3>
             <div class="sb-btn-row">
               <button id="room-actor-bow" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Hello</button>
               <button id="room-actor-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Give Hearts</button>

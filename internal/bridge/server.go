@@ -129,6 +129,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/auth/session", s.limited(s.apiLimiter, s.auth.handleSessionCheck))
 	s.mux.HandleFunc("/api/auth/logout", s.limited(s.apiLimiter, s.auth.handleLogout))
 	s.mux.HandleFunc("/api/social/heart", s.handleSendHeart)
+	s.mux.HandleFunc("/api/social/pet", s.handlePetTouch)
 	s.mux.HandleFunc("/api/item-names", s.limited(s.apiLimiter, s.handleItemNames))
 	s.mux.HandleFunc("/api/profile/picture", s.limited(s.apiLimiter, s.handleProfilePicture))
 

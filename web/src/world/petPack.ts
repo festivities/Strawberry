@@ -142,6 +142,21 @@ export class PetPack {
     return this.scene.isMe(pet.owner) && pet.rideable ? pet : null;
   }
 
+  /** Petted or given a heart: it rejoices at once [S] `SetPetStrokeAction` 0x2114208, `SetPetHeartAction` 0x21145d8. */
+  please(owner: string, id: string, heart: boolean): void {
+    const pet = this.pets.get(keyOf(owner, id));
+    if (!pet) return;
+    if (heart) pet.props.recvheart = true;
+    else pet.props.strokeaid = -1;
+    pet.brain?.reset();
+  }
+
+  /** Where a pet is, and how tall. */
+  find(owner: string, id: string): (WorldPoint & { tall: number }) | null {
+    const pet = this.pets.get(keyOf(owner, id));
+    return pet ? { px: pet.px, py: pet.py, tall: this.tall(pet) } : null;
+  }
+
   /** Word from the owner's game. Clips go by their place in the skeleton's own list [S] `SbActor::GetAniIndexFromName` 0x2b1dac0. */
   led(owner: string, id: string, clip: number, move?: { to: WorldPoint; speed: number }, dir?: number): void {
     const pet = this.pets.get(keyOf(owner, id));

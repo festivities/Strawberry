@@ -34,6 +34,9 @@ export function art(url: string, className = '', fallback = ''): string {
 export const face = (path?: string | null): string =>
   `<span class="sb-ava-circle">${art(path?.startsWith('/') ? path : '/ui_assets/UIImage_hd/avatar_40.png', '', '/ui_assets/UIImage_hd/avatar_40.png')}</span>`;
 
+/** The badge a player wears, before their name; `path` as Cherry sends it. */
+export const badge = (path?: string | null): string => (path ? art(`/${path.replace(/^\//, '')}`, 'lp-badge') : '');
+
 /** The original's wording for a failure; transport details never reach the player. */
 export function errorText(err: unknown, fallback = 'An error has occurred. Please try again.'): string {
   const text = err instanceof Error ? err.message : '';

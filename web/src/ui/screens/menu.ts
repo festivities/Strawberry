@@ -3,7 +3,7 @@ import { birthday, claimBirthday, eventList, fashionContests, heartSenders, load
 import { fetchRandomRoom } from '../../net/roomApi';
 import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
-import { art, errorText, esc, face, icon, tell } from '../dom';
+import { art, badge, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
 import { diaryScreen, openProfiles, todaysBest, when } from './diary';
 import { atelierScreen, bagScreen, butlerScreen, gardenEditScreen } from './garden';
@@ -111,7 +111,7 @@ export const news: Screen = {
     const rows = (await newsList()).filter((n) => NEWS[n.type]);
     body.innerHTML = rows.length
       ? `<div class="lp-list lp-news-list">${rows
-          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.photo)}</button><b>${esc(n.name)}</b><p>${esc(NEWS[n.type](n.name))}</p>${n.type === 'SQUARE_INVITE_RECEIVE' ? `<button class="lp-go" type="button" data-join="${esc(n.avatarId)}">GO</button>` : ''}<time>${esc(when(n.regDate))}</time></div>`)
+          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.photo)}</button><b>${badge(n.badgeIcon)}${esc(n.name)}</b><p>${esc(NEWS[n.type](n.name))}</p>${n.type === 'SQUARE_INVITE_RECEIVE' ? `<button class="lp-go" type="button" data-join="${esc(n.avatarId)}">GO</button>` : ''}<time>${esc(when(n.regDate))}</time></div>`)
           .join('')}</div>`
       : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>You have no notifications.</span></div>`;
     openProfiles(body, host);

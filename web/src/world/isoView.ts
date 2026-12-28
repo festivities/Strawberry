@@ -50,6 +50,10 @@ export interface IsoActor {
   py: number;
   dir: Dir4;
   appearance: AvatarAppearance;
+  /** Address of the worn badge's picture, if any. */
+  badge?: string;
+  /** Since when others see it arrive. */
+  came?: number;
   /** Straight segments still to walk. */
   route: WorldPoint[];
   /** World px a second instead of the walking pace. */
@@ -219,6 +223,7 @@ export abstract class IsoView {
   /** The camera was placed by hand and no longer follows the local avatar. */
   protected panned = false;
   private readonly marks = new EffectSet(this.cache, () => this.cdnHost, 'move_arrow.aniproj', 'move_arrow/');
+  private readonly badges = new Map<string, HTMLImageElement | null>();
   private readonly gem = new EffectSet(this.cache, () => this.cdnHost, 'world_potal.aniproj', 'world_potal/');
   /** The last ground tap, the thing the avatar walks to, and the gem's sparkle. */
   private tapped: Mark | null = null;
@@ -299,8 +304,12 @@ export abstract class IsoView {
   /** Drawn on the floor art (which may be water), under everything that stands. */
   protected drawOnFloor(_ctx: CanvasRenderingContext2D, _now: number): void {}
   protected drawOverlay(_ctx: CanvasRenderingContext2D, _now: number): void {}
-  protected nameStyle(actor: IsoActor): { fill: string; prefix?: string } {
-    return { fill: actor.isLocal ? '#fff36b' : '#ffffff' };
+  /**
+   * Avatars have their names under them in Squares, Circle rooms and Room Parties, and nowhere else [S] callers of
+   * `NaWorldBaseUILayer::AddAvatarName` 0x20ebe90, `NaRoomPartyLayer` 0x1f0a228 and `NaCircleRoomManager` 0x24c12e4.
+   */
+  protected get named(): boolean {
+    return false;
   }
 
   // ---- map ----
@@ -374,6 +383,7 @@ export abstract class IsoView {
       bubble: null,
       action: null,
       phase: Math.random() * 1e4,
+      came: aid === this.localAid ? undefined : performance.now(),
     };
     this.actors.set(aid, actor);
     return actor;
@@ -401,6 +411,11 @@ export abstract class IsoView {
     const actor = this.actors.get(aid);
     const clip = ACTION_CLIPS[state];
     if (actor && clip) actor.action = { clip, start: performance.now(), then: FOLLOW_UP[clip] };
+  }
+
+  /** Plays a clip once by its name. */
+  protected playClip(actor: IsoActor, clip: string): void {
+    actor.action = { clip, start: performance.now() };
   }
 
   /** The clip's own sounds; only the player's own avatar is heard. */
@@ -452,7 +467,11 @@ export abstract class IsoView {
     const pet = this.pets.touch(tapped);
     const me = this.actors.get(this.localAid);
     if (pet && me && !me.pose) this.onRide(pet, !pet.riding);
+    else if (tapped.owner !== this.localAid) this.onPetTap(tapped);
   }
+
+  /** A tap on somebody else's pet [S] `NaPetStrokeMgr::OnEndPetTouchHandler` 0x20b156c. */
+  protected onPetTap(_pet: PetLook): void {}
 
   /** The player taps their own riding pet, to get on or off. */
   protected onRide(_pet: PetLook, _on: boolean): void {}
@@ -996,7 +1015,7 @@ export abstract class IsoView {
     }
     for (const a of actors) a.draw();
     // Labels stay readable above scenery, as the original's bubble layer does.
-    for (const a of shown) this.drawLabels(ctx, a);
+    for (const a of shown) this.drawLabels(ctx, a, now);
   }
 
   /** `NaNonameManager::ShowArrow` 0x1943a00 and 0x19437d4: a hand taps the ground once, or a mark bounces over the thing. */
@@ -1012,7 +1031,7 @@ export abstract class IsoView {
     if (this.tapped) show(this.marks, 'arrow_01', this.tapped, this.tapped.start, false);
     if (this.goal) show(this.marks, 'arrow_02_roop', this.goal, this.goal.start, true);
     if (now < this.busyUntil) {
-      const pt = Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6));
+      const { pt } = this;
       ctx.save();
       ctx.translate(this.width / 2, this.height / 2);
       ctx.scale(pt / 2, pt / 2);
@@ -1093,20 +1112,60 @@ export abstract class IsoView {
     ctx.stroke();
   }
 
-  private drawLabels(ctx: CanvasRenderingContext2D, actor: IsoActor): void {
+  /** CSS px to a point of the original's 320 x 480 screen. */
+  private get pt(): number {
+    return Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6));
+  }
+
+  private badgeArt(path: string): HTMLImageElement | null {
+    const hit = this.badges.get(path);
+    if (hit !== undefined) return hit;
+    this.badges.set(path, null);
+    void this.cache.fetchBuffer(`/${path.replace(/^\//, '')}`).then(decodePng).then((img) => this.badges.set(path, img), () => undefined);
+    return null;
+  }
+
+  /** The name keeps its size on the screen however far the camera is (`NaFixedScale`). */
+  private drawName(ctx: CanvasRenderingContext2D, actor: IsoActor, x: number, y: number): void {
+    const { pt } = this;
+    ctx.font = `700 ${10 * pt}px ${WORLD_FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    const width = (t: string) => ctx.measureText(t).width;
+    const room = 65 * pt;
+    let name = actor.name;
+    if (width(name) > room) {
+      const chars = [...name];
+      while (chars.length > 1 && width(`${chars.join('')}...`) > room) chars.pop();
+      name = `${chars.join('')}...`;
+    }
+    const badge = actor.badge ? this.badgeArt(actor.badge) : null;
+    if (badge) {
+      x += 4 * pt;
+      const fit = (15 * pt) / Math.max(badge.naturalWidth, badge.naturalHeight);
+      const [w, h] = [badge.naturalWidth * fit, badge.naturalHeight * fit];
+      ctx.drawImage(badge, x - width(name) / 2 - 2 * pt - w, y - 2 * pt - h / 2, w, h);
+    }
+    ctx.fillStyle = '#000';
+    ctx.fillText(name, x, y + pt);
+    ctx.fillStyle = actor.isLocal ? '#aaff32' : '#fff';
+    ctx.fillText(name, x, y);
+  }
+
+  private drawLabels(ctx: CanvasRenderingContext2D, actor: IsoActor, now: number): void {
     const p = this.toScreen(actor.px, actor.py);
     if (p.x < -200 || p.x > this.width + 200) return;
-    const { fill, prefix } = this.nameStyle(actor);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.font = `700 12px ${WORLD_FONT}`;
-    const label = `${prefix ?? ''}${actor.name}`;
-    ctx.strokeStyle = 'rgba(40, 32, 28, 0.85)';
-    ctx.lineWidth = 3;
-    ctx.strokeText(label, p.x, p.y + 12);
-    ctx.fillStyle = fill;
-    ctx.fillText(label, p.x, p.y + 12);
+    if (this.named) {
+      this.drawName(ctx, actor, p.x, p.y + 20 * this.scale);
+      const star = actor.came === undefined ? 0 : now - actor.came;
+      if (star > 0 && star < 3 * this.gem.duration('05_w_shadow_star')) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(this.scale, this.scale);
+        this.gem.draw(ctx, '05_w_shadow_star', star);
+        ctx.restore();
+      }
+    }
     if (actor.bubble) {
       this.drawBubble(ctx, p.x, p.y - (AVATAR_HEIGHT + 8) * this.scale, actor.bubble.text, actor.bubble.whisper);
     }

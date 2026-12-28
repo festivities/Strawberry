@@ -111,7 +111,10 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - **Fishing line** from the pole's end to the float, in the Garden and in Squares.
 - **Chairs** can be sat on in Squares, Circle rooms and My Room; only the player sees it, as in the original.
 - **Change Diary Design** in the Diary's settings: the 12 designs Cherry lists.
-- **Pets `[V]`:** they run the original's behaviour trees at its pace, everywhere; two browsers in one Room Party saw the same pet do the same. Riding by tapping one's own pet, in Squares and parties. The Minipet Book has the original's cards and the switch for the Main Pet, which Strawberry lacked. Fixed: following pets never appeared in Gardens with real accounts (the request lacked the avatar). Missing: the pet's own popup (`Minipet_petprofile.plist`) and Details (`Minipet_book_pop_petinfo.plist`).
+- **Pets `[V]`:** they run the original's behaviour trees at its pace, everywhere; two browsers in one Room Party saw the same pet do the same. Riding by tapping one's own pet, in Squares and parties. The Minipet Book has the original's cards and the switch for the Main Pet, which Strawberry lacked. Fixed: following pets never appeared in Gardens with real accounts (the request lacked the avatar). Also there: calling, petting and adopting pets in My Room, Details with the memo, the Gift Collection, hearts for anybody's pet.
+- **Names and badges `[V]`:** 1:1 in Squares, Circle rooms and Room Parties, none in Gardens and private rooms; the badge also in Friends, Chat, News, Circle members and the small profile cards.
+- **Circle `[V]`:** the leader changes emblem, introduction, interests and invite restriction; search by type.
+- **Load `[V]` 2026-12-28:** one bridge with 400 gateway sockets: 71 kB each, 4,000 frames a second = 22 % of one core. The device keeps at most 4,000 asset files.
 
 **Discord sign-in for the public, 2026-12-28, `[V]` against unmodified Cherry with a fake Discord, `76f4ee6`:** no Cherry code change, only its existing `auth.discord.redirect` setting (steps and costs in CONTRACT §2). Open: a try with the real Discord, on a phone with the Discord app installed, before the live setting changes.
 
@@ -207,8 +210,8 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 1. Event (MENU) is built and reads `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; Cherry still answers an empty list and the user will populate it. Row keys used: `title`, `description`, `image`, `eventPeriodTxt`, `linkType` (`goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`; unknown names show but do not open).
 2. (done) Butler memories, talk and special orders.
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
-4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
-5. The pet's popup and Details (memo, first met, gift). Everything else about pets is done.
+4. Circle: notices, achievements and buffs (Cherry answers them empty).
+5. (done) Everything about pets.
 6. (done) Square race and soccer, selling items back, profile picture and profile editing.
 7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 

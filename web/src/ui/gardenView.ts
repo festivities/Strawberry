@@ -19,6 +19,7 @@ import { itemAssetBasePath } from '../avatar/itemcode';
 import { fetchProfile, resolveProfilePhotoUrl, sendHeart, type BadgeInfos } from '../net/socialApi';
 import { resolveAssetUrl } from '../net/urls';
 import { art, backButton, errorText, esc, icon, keepFocus } from './dom';
+import { petInfo } from './petPopups';
 import { transition } from './transition';
 import { GardenRenderer, classifyGardenNpc, type GardenNpcKind, type GardenNpcLabel } from '../world/gardenRenderer';
 
@@ -130,6 +131,7 @@ export class GardenController {
         onNpcTap: (npc, label) => {
           void this.handleNpcInteract(npc, label);
         },
+        onPetTap: (petId) => void petInfo(petId, { cdn: this.deps.cdnHost(), own: false }),
         onActorTap: (actor) => {
           if (actor.aid === BUTLER_AID) {
             if (this.ownerAid === this.selfAid) this.deps.onButler(); // a friend's butler serves the friend

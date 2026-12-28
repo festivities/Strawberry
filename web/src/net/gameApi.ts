@@ -206,6 +206,7 @@ export interface NewsRow {
   name: string;
   /** Empty for a player without a photo. */
   photo: string;
+  badgeIcon: string;
 }
 
 export interface HeartSender {
@@ -226,7 +227,7 @@ export async function newsList(): Promise<NewsRow[]> {
     } catch {
       // A row without data still shows its text.
     }
-    return { type: a.type, regDate: a.regDate, avatarId: data.avatarId ?? '', name: data.name ?? '', photo: data.obsProfileImagePath ?? '' };
+    return { type: a.type, regDate: a.regDate, avatarId: data.avatarId ?? '', name: data.name ?? '', photo: data.obsProfileImagePath ?? '', badgeIcon: data.badgeIcon ?? '' };
   });
 }
 
@@ -454,6 +455,7 @@ export interface Pin {
   avatarNo: string;
   avatarName: string;
   obsProfileImageUrl: string;
+  badgeIcon?: string;
 }
 
 export interface Official {
@@ -478,6 +480,57 @@ export interface PetSpecies {
   /** Hearts and what makes it one's own. */
   exp: number;
   maxExp: number;
+  catgCd: string;
+  /** The furniture that calls it. */
+  itemCode: string;
+  petMemo: string;
+  /** Milliseconds since 1970 as text; "0" before its first visit. */
+  firstVisited: string;
+  receiveHeart: number;
+  finalLevelYn: boolean;
+  petSleepingYn: boolean;
+  /** In a room now, and its furniture stands in one. */
+  exposureYn: boolean;
+  arrangedYn: boolean;
+  giftItemCode: string;
+  defaultCallYn: boolean;
+  /** Milliseconds until it can be called for nothing. */
+  defaultCallRemainTimestamp: string;
+  callPrice: number;
+  paidCallCount: number;
+  maxPaidCallCount: number;
+}
+
+export const petDetail = (petId: string): Promise<PetSpecies> => api<PetSpecies>(`/v4/pet/book/race/detail?petId=${encodeURIComponent(petId)}`);
+/** Calls a pet to its furniture for nothing, once its time has come. */
+export const callPet = (petId: string): Promise<unknown> => api(`/v4/pet/room/call/${encodeURIComponent(petId)}`);
+export const callPetForGems = (petId: string): Promise<unknown> => api('/v4/pet/book/prch/call', { coinUnit: 'GEM', petId });
+export const savePetMemo = (petId: string, petMemo: string): Promise<unknown> => api('/v4/pet/book/change/memo', { petId, petMemo });
+
+/** A place in the Gift Collection: the present of one kind of pet. */
+export interface PetGift {
+  gatherYn: boolean;
+  giftItemCode: string;
+  itemGradeCode: string;
+  itemName: string;
+  petName: string;
+  petSkinItemCode: string;
+}
+export const petGifts = (kind: string): Promise<PetGift[]> => api<PetGift[]>(`/v4/pet/gift/list/${kind}`);
+
+/** What the server says to a petting or a heart; null when it does not count. */
+export type PetAnswer = Partial<Record<'exp' | 'maxExp' | 'gainedExp' | 'levelUp' | 'giftItemCode' | 'giftItemName' | 'petSkinCode' | 'petName' | 'pet_heart_recv_count', string>>;
+
+/** Pets a pet that visits the player's own room, or gives somebody's own pet a heart. */
+export async function touchPet(petId: string, heart: boolean): Promise<PetAnswer | null> {
+  const res = await fetch('/api/social/pet', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ petId, heart }),
+  });
+  if (!res.ok) throw new ApiError(`http ${res.status}`);
+  return ((await res.json()) as { answer: PetAnswer | null }).answer;
 }
 
 export interface PetRow {
@@ -493,11 +546,20 @@ export const mainPet = async (aid: string): Promise<PetRow | null> =>
 export const setMainPet = (petId: string | null): Promise<unknown> =>
   petId === null ? api('/v4/pet/inven/remove/represent', []) : api('/v4/pet/inven/change/represent', [Number(petId)]);
 
-/** The pets that live on a floor of somebody's room. */
-export const roomPets = async (aid: string, floor: number): Promise<PetRow[]> =>
-  (await api<{ list: Array<PetRow & { exposureYn?: boolean }> }>(`/v4/pet/room/arrange/list/${encodeURIComponent(aid)}/LEVEL_${floor}`)).list.filter(
-    (p) => p.exposureYn !== false && p.skinCode,
-  );
+/** A pet whose furniture stands on a floor: it is there, or can be called. */
+export interface RoomPet extends PetRow {
+  itemCode: string;
+  petName: string;
+  exposureYn: boolean;
+  /** It is on a visit and nobody has petted it yet. */
+  petTouchableYn: boolean;
+  finalLevelYn: boolean;
+  defaultCallYn: boolean;
+  defaultCallRemainTimestamp: string;
+}
+
+export const roomPets = async (aid: string, floor: number): Promise<RoomPet[]> =>
+  (await api<{ list: RoomPet[] }>(`/v4/pet/room/arrange/list/${encodeURIComponent(aid)}/LEVEL_${floor}`)).list.filter((p) => p.skinCode);
 
 export const petBook = async (kind: string): Promise<PetSpecies[]> => (await api<{ list: PetSpecies[] }>(`/v4/pet/book/race/list/${kind}`)).list;
 
