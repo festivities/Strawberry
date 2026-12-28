@@ -2,6 +2,7 @@ import { soundEngine, squareThemeBgm } from '../audio/soundEngine';
 import { sendHeart } from '../net/socialApi';
 import {
   SQUARE_ENTER_FULL,
+  SQUARE_ENTER_GONE,
   SQUARE_ENTER_OK,
   SQUARE_ENTER_UNAVAILABLE,
   SquareClient,
@@ -24,13 +25,18 @@ import { pbFirstNumber } from '../net/proto';
 import { animationUrl } from '../net/versions';
 import { resolveAssetUrl } from '../net/urls';
 import { BOSS_PUSH, BOSS_THEME, goToBoss } from '../net/boss';
-import { NPC_EXCHANGE, NPC_FISHING_SPOT, type SquareAsk, type SquareNpc } from '../net/fishing';
+import { NPC_EXCHANGE, NPC_FISHING_SPOT, NPC_RIDE, RIDE_RACE, type SquareAsk, type SquareNpc } from '../net/fishing';
+import { enterRace, RACE_THEME } from '../net/race';
+import { encodeKick, kickDegrees } from '../world/ball';
 import type { IsoActor } from '../world/isoView';
 import { roomReport } from '../net/safety';
 import { BossRaid } from './bossRaid';
 import { FishingGame } from './fishing';
+import { inviteFriends } from './invite';
+import { PetRace } from './race';
 import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
+import { raceScreen, rideShop } from './screens/ride';
 import { art, ask as question, backButton, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
 import { transition } from './transition';
 import { reportAvatar } from './report';
@@ -38,6 +44,8 @@ import { SquareRenderer } from '../world/squareRenderer';
 
 /** Treasure Island, where raids start and end. */
 const BOSS_HOME = 6;
+/** LINE City, where the Riding Pet Race starts and ends. */
+const RACE_HOME = 1;
 
 export interface SquareControllerDeps {
   /** The connection fell; the shell enters again. */
@@ -113,6 +121,7 @@ export class SquareController {
   private entering = false;
   private fishing: FishingGame | null = null;
   private raid: BossRaid | null = null;
+  private race: PetRace | null = null;
   /** The server lets this Square see the BOSS! sign. */
   private bossOpen = false;
   private readonly ask: SquareAsk = (m, b, r) => (this.client ? this.client.ask(m, b, r) : Promise.reject(new Error('closed')));
@@ -170,8 +179,10 @@ export class SquareController {
       onNpc: (npc) => {
         if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
         else if (npc.kind === NPC_EXCHANGE) this.deps.openScreen(exchangeOffice(this.ask));
+        else if (npc.kind === NPC_RIDE) this.deps.openScreen((npc.event === RIDE_RACE ? raceScreen : rideShop)(this.ask, (w) => this.toRace(w)));
         else this.deps.openScreen(baitShop(this.ask));
       },
+      onKick: (ball, at, dir) => this.client?.sendData(31, encodeKick(ball, at, kickDegrees(dir))),
     });
     this.renderer.setCdnHost(this.deps.cdnHost());
     this.renderer.setLocalAid(this.selfAid);
@@ -189,6 +200,8 @@ export class SquareController {
             delete this.container?.dataset.fishing;
             void this.raid?.leave(true);
             this.raid = null;
+            this.race?.leave(true);
+            this.race = null;
             if (this.inSquare) this.returnTo = this.activeEnter;
             this.entering = this.returnTo !== null;
             this.inSquare = false;
@@ -229,6 +242,9 @@ export class SquareController {
           this.bossOpen = pbFirstNumber(body, 1) > 0;
           this.renderOverlay();
         },
+        onRace: (msgid, body) => this.race?.push(msgid, body),
+        onKick: (kick) => this.renderer?.kickBall(kick),
+        onPlaced: (serial, px, py) => this.renderer?.placeBall(serial, { px, py }),
         onPetRide: (aid, petId, rideState) => {
           this.renderer?.updatePetRide(aid, petId, rideState);
         },
@@ -270,6 +286,8 @@ export class SquareController {
     }
     void this.raid?.leave(true);
     this.raid = null;
+    this.race?.leave(true);
+    this.race = null;
     void this.fishing?.leave();
     this.fishing = null;
     this.renderer?.destroy();
@@ -356,9 +374,45 @@ export class SquareController {
     this.client?.acceptInvite(aid);
   }
 
-  /** In a raid no other invitation may interrupt. */
+  /** In a raid or a race no invitation may interrupt. */
   get raiding(): boolean {
-    return this.raid !== null;
+    return this.raid !== null || this.race !== null;
+  }
+
+  private toRace(world: Uint8Array): void {
+    this.client?.sendData(94, enterRace(world));
+  }
+
+  private openRace(info: SquareEnterInfo): void {
+    if (this.race) return this.race.enter(info); // a rematch
+    const me = this.players.get(this.selfAid);
+    if (!me) return;
+    this.actorPopup = null;
+    this.race = new PetRace(
+      {
+        ask: this.ask,
+        send: (msgid, body) => this.client?.sendData(msgid, body),
+        me,
+        cdnHost: this.deps.cdnHost(),
+        move: (world) => this.toRace(world),
+        onMoney: () => this.deps.onBalanceChanged(),
+        onLeave: () => {
+          this.race = null;
+          this.client?.enterSquare(RACE_HOME, this.activeEnter?.squareCode || undefined);
+        },
+      },
+      info,
+    );
+  }
+
+  private invite(): Promise<void> {
+    return inviteFriends(
+      'Square invite',
+      this.activeTheme?.listName ?? 'Square',
+      new Set(this.players.keys()),
+      (aid) => this.client?.invite(aid) ?? false,
+      () => !this.inSquare,
+    );
   }
 
   /** The BOSS! GO sign [S] `NaWorldFishing::SetBossRoomGuestInfo` 0x1dc9b6c. */
@@ -435,13 +489,16 @@ export class SquareController {
       const reason =
         info.result === SQUARE_ENTER_FULL
           ? 'Now all rooms are full, please wait and try again.'
-          : info.result === SQUARE_ENTER_UNAVAILABLE
+          : info.result === SQUARE_ENTER_GONE
+            ? "The avatar who invited you isn't in the square."
+            : info.result === SQUARE_ENTER_UNAVAILABLE
             ? 'Invalid information entered. Please try again.'
             : 'An error has occurred. Please try again.';
       this.showNotice('err', reason);
       return;
     }
     if (info.themeId === BOSS_THEME) return this.openRaid();
+    if (info.themeId === RACE_THEME) return this.openRace(info);
     this.activeEnter = info;
     this.bossOpen = false;
     const match = this.themes.find((t) => t.themeId === info.themeId);
@@ -893,6 +950,7 @@ export class SquareController {
               <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
             </div>
             <div class="sb-visit-list">${rows}</div>
+            <button id="sq-invite" class="lp-btn lp-btn-green" type="button">INVITE</button>
           </div>
         </div>
       `;
@@ -998,6 +1056,7 @@ export class SquareController {
     });
 
     // Modal handlers
+    overlay.querySelector('#sq-invite')?.addEventListener('click', () => void this.invite().catch((err) => this.showNotice('err', errorText(err))));
     overlay.querySelector('#sq-modal-close')?.addEventListener('click', () => {
       this.actorPopup = null;
       this.rosterModalOpen = false;

@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (review of the 1:1 phone layout done, `0057195`, `91123fe`, `7c690b7`; public Discord sign-in built, not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
+Last revision: 2026-12-28 (review of the 1:1 phone layout done, `0057195`, `91123fe`, `7c690b7`; `76f4ee6`; the fourth part not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
 
 ---
 
@@ -86,7 +86,16 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 
 - Login picture (`login_new_loading_default.png`, 640 × 1320, the 10.1.0 app's own; the owner keeps it): wide windows show it at its own height with its sky and meadow colours at the sides, no longer stretched. The START button no longer shares a class with the login popups' button.
 
-**Discord sign-in for the public, 2026-12-28, `[V]` against unmodified Cherry with a fake Discord, not committed:** no Cherry code change, only its existing `auth.discord.redirect` setting (steps and costs in CONTRACT §2). Open: a try with the real Discord, on a phone with the Discord app installed, before the live setting changes.
+**Fourth part, 2026-12-28, `[V]` in the lab with two players, not committed:**
+- **Butler** (`ui/screens/butler.ts`): Chat (tap the butler in the own Garden, or Chat on its Book card), talk, special orders with the material picker and the reward letter, Memories. The Book no longer shows butlers without a contract as hired: they have Hire.
+- **Square invitations** (`ui/invite.ts`, shared with the Boss Raid): INVITE under the member list; News keeps an invitation with a GO button.
+- **LINE Stadium ball** (`world/ball.ts`, `SquareRenderer`): tap it, run, kick; the same flight for everyone, goal effect and cheer. The goal was seen with a made-up server message, not a played goal.
+- **Riding Pet Race and Ride Exchange** (`net/race.ts`, `ui/race.ts`, `ui/screens/ride.ts`). **The way in is a button of the Ride Exchange** (the "P" sign in LINE City): Cherry took the race's own bubble off the pole on purpose (owner, 2026-11-28) and still sends the pole; if it ever sends event 4 again, that sign opens the race too.
+- **Avatar Pic** (`ui/screens/avatarPic.ts`, `Diary2Comic.plist`): the own avatar in one of 119 sceneries and 30 poses, for a Diary entry or straight into the Diary after a Closet save ("Share to Diary"). All 119 sceneries were drawn once.
+- Hearts: a tap on the own Heart count lists who sent some, with one to send back.
+- **Load, `[V]`** (`%TEMP%\opencode\strawberry\load\go.ps1`, 150 browser players walking in four Squares, everything on one PC): bridge at most 92 MB and about 12% of one core. With Cherry's Discord-mode limits 67 of 150 were refused at first, since Cherry saw one address; the bridge now calls from 64 loopback addresses (`internal/bridge/upstream.go`, CONTRACT §2) and all 150 got in.
+
+**Discord sign-in for the public, 2026-12-28, `[V]` against unmodified Cherry with a fake Discord, `76f4ee6`:** no Cherry code change, only its existing `auth.discord.redirect` setting (steps and costs in CONTRACT §2). Open: a try with the real Discord, on a phone with the Discord app installed, before the live setting changes.
 
 **Still open:** no real iPhone, Android or iPad; landscape phones keep the dock. Not possible with Cherry as it is: pets beside the avatar in the profile (`petProfiles` is always empty), the Workshop shop (POWDER, an empty shop), recycling of Garden parts (no request for it). To test birthdays again: `accounts.data_hash` is `sha256(guest_code_hash + "\n" + data)`.
 
@@ -122,7 +131,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 **Fourth batch, 2026-12-28, done `[V]` in the lab with two players:** Boss Raid on Treasure Island (`net/boss.ts`, `ui/bossRaid.ts`): BOSS! sign, waiting room with ready, stickers, removing a member and inviting friends (accepted from any page), the battle, its result pages, the Boss Fish book page. Space or Enter presses at the float.
 - The daily tries, the boss and the rewards are Cherry's. Entering the waiting room already costs a try.
 - Not built: the combo counter (Cherry sends `ComboApproxMs` 0, with which the original never counts past 1), the souvenir photo, changing the pole in the waiting room. The refill of tries for Gems is written but untested: Cherry's `reset_gems` is 0.
-- Square invitations (`FIR`) can be accepted; sending one from a Square is not built.
+- Square invitations (`FIR`) can be accepted and sent.
 
 **Fifth batch, 2026-12-28, done `[V]` in the lab:**
 - MENU, SHOP and Event come from Cherry; so do the Garden event buttons (`home/integrated/info`), the login popups (`popup/isExists`, `popup/list`), the creation categories and the content versions in download addresses (`net/versions.ts`).
@@ -172,17 +181,17 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 
 **Not done:** chairs in My Room and Squares, "Share to Diary" after a save, Diary skins.
 
-**What Cherry offers and this client does not use yet:** Riding Pet race and Ride Points (LINE City), LINE Stadium soccer, sending Square invitations, butler memories and special orders, Avatar Pic frames, who sent hearts, chat stickers and photos. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
+**What Cherry offers and this client does not use yet:** nothing known. 1:1 chat is text only, as in the original (owner, 2026-12-28): photos and stickers there are not a gap. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
 
 **User decisions 2026-12-28:** goal is feature parity with the official clients. **MENU, SHOP and Event show exactly what Cherry serves** (`GET /v4/home/list/ext/…`, `/v4/home/sublist/shop/…`, `/v4/noti/event/…`): cells, order, names and pictures. Never add, drop or rename a cell in Strawberry; change Cherry's list instead. Only the Profile cell is the client's own, as in the original. A link without a screen here answers "Coming soon."
 
 **Parity gaps, next in order:**
 1. Event (MENU) is built and reads `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; Cherry still answers an empty list and the user will populate it. Row keys used: `title`, `description`, `image`, `eventPeriodTxt`, `linkType` (`goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`; unknown names show but do not open).
-2. Butler memories (69/70), talk (48/49) and special orders (64-66).
+2. (done) Butler memories, talk and special orders.
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
 4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
 5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
-6. Square race, soccer; selling items back; profile picture and profile editing.
+6. (done) Square race and soccer, selling items back, profile picture and profile editing.
 7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 
 ---

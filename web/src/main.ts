@@ -20,12 +20,13 @@ import {
 } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
-import { PHONE_QUERY, ask, errorText, esc, icon, isPhone } from './ui/dom';
+import { PHONE_QUERY, ask, choose, errorText, esc, icon, isPhone } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
+import { picToDiary } from './ui/screens/avatarPic';
 import { diaryScreen } from './ui/screens/diary';
 import { circleInfo } from './ui/screens/circle';
-import { butlerScreen } from './ui/screens/garden';
-import { mailbox, mainMenu, news } from './ui/screens/menu';
+import { chiefScreen } from './ui/screens/butler';
+import { mailbox, mainMenu, hearts, news } from './ui/screens/menu';
 import { gachaShop, interiorShop, petBookScreen, petShop } from './ui/screens/shop';
 import { loadQuests } from './net/quests';
 import { nameTiles } from './net/itemNames';
@@ -264,7 +265,7 @@ function initShell(): void {
       go('room');
     },
     onMailbox: () => screens?.open(mailbox),
-    onButler: () => screens?.open(butlerScreen),
+    onButler: () => screens?.open(chiefScreen),
     onNews: () => screens?.open(news),
     onQuest: () => screens?.open(questScreen),
     onMenu: () => screens?.open(mainMenu),
@@ -325,6 +326,7 @@ function initShell(): void {
     photo: () => state.photo,
     badges: () => state.badges,
     refreshBalances: () => void refreshBalances(),
+    joinSquare,
     setQuestBadge: (on) => {
       state.questBadge = on;
       renderDockBadges();
@@ -393,6 +395,7 @@ function initShell(): void {
     onMagazine: (aid) => screens?.open(magazineScreen(aid)),
     onEditProfile: openEditProfile,
     onWorn: (aid, name) => screens?.open(wornScreen(aid, name)),
+    onHearts: () => screens?.open(hearts),
     onWishes: (aid, name) => screens?.open(wishScreen(aid, name)),
     onCircle: (id) => screens?.open(circleInfo(id)),
     onSocialChanged: (goneAid) => {
@@ -476,7 +479,9 @@ async function greet(): Promise<void> {
 /** The original's question after a save (`NaProfileSaveAndDiarySharePopup`). */
 async function offerPicture(): Promise<void> {
   void refreshPhoto(); // without a photo the server draws the new outfit
-  if (await ask('Saved!\nWhat next?', 'Take profile picture', 'Close')) screens?.open(pictureScreen(() => void refreshPhoto()));
+  const next = await choose('Saved!\nWhat next?', ['Take profile picture', 'Share to Diary']);
+  if (next === 0) screens?.open(pictureScreen(() => void refreshPhoto()));
+  if (next === 1) screens?.open(picToDiary(() => state.account && screens?.open(diaryScreen(state.account.aid, state.account.name ?? ''))));
 }
 
 async function refreshPhoto(): Promise<void> {
@@ -590,10 +595,15 @@ function handleGlobalPush(push: PushNotification): void {
 }
 
 async function answerInvite(aid: string, text: string, raid: boolean): Promise<void> {
-  if (!(await ask(raid ? `${text}\nParticipate in Treasure Island Boss Raid?` : text, 'OK')) || !state.account) return;
+  if (!(await ask(raid ? `${text}\nParticipate in Treasure Island Boss Raid?` : text, 'OK'))) return;
+  joinSquare(aid);
+}
+
+function joinSquare(aid: string): void {
+  if (!state.account) return;
   profilePopup?.close();
+  screens?.close();
   if (state.activeTab !== 'square') {
-    screens?.close();
     state.activeTab = 'square';
     render();
   }

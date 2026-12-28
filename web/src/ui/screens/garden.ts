@@ -30,6 +30,7 @@ import { resolveAssetUrl } from '../../net/urls';
 import { itemName, loadItemNames } from '../../net/itemNames';
 import { art, ask, backButton, errorText, esc, tell } from '../dom';
 import { tabs, type Screen, type ScreenHost } from './host';
+import { butlerChat } from './butler';
 import { coin, itemArt } from './shop';
 
 export const asker = (host: ScreenHost): GardenRequest => (m, b, r) => host.game.garden(m, b, r);
@@ -306,18 +307,23 @@ export const butlerScreen: Screen = {
   draw(body, host) {
     body.innerHTML = '<div class="sb-subtabs"></div><div></div>';
     const [bar, page] = [...body.children] as HTMLElement[];
+    let wanted = 0;
+    const hire = (butler: number) => {
+      wanted = butler;
+      bar.querySelector<HTMLElement>('[data-id="shop"]')!.click();
+    };
     tabs(
       bar,
       [
         ['book', 'Butler'],
         ['shop', 'Hire Butler'],
       ],
-      (id) => guard(() => (id === 'book' ? book(page, host) : offers(page, host)))(),
+      (id) => guard(() => (id === 'book' ? book(page, host, hire) : offers(page, host, wanted)))(),
     );
   },
 };
 
-async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
+async function book(page: HTMLElement, host: ScreenHost, hire: (butler: number) => void): Promise<void> {
   const request = asker(host);
   const butlers = await loadButlerBook(request);
   const now = Date.now() / 1000;
@@ -328,11 +334,10 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
         (b, i) => `
       <article data-i="${i}">
         <span class="lp-butler-pic">${pic(b.image, host)}</span>
-        <button class="lp-butler-rep" type="button" ${b.chief ? 'disabled aria-label="Chief butler"' : 'data-act="chief" aria-label="Set as chief"'}>${art(`${UI}butler_deco_rep${b.chief ? '_on' : ''}.png`)}</button>
-        <button class="lp-butler-pill" type="button" data-act="voice">Voice</button>
-        <button class="lp-butler-pill" type="button" data-act="skin">Skin</button>
-        <h3>${esc(b.name)}<small>Contract: ${days(b.remain)}</small></h3>
-        ${b.gathering === 'busy' ? `<p>Collecting<b>${days(b.gatherEnd - now)}</b></p>` : `<button class="lp-butler-go" type="button" data-act="gather">${b.gathering === 'done' ? 'Receive' : 'Auto-collect'}</button>`}
+        ${b.remain ? `<button class="lp-butler-rep" type="button" ${b.chief ? 'disabled aria-label="Chief butler"' : 'data-act="chief" aria-label="Set as chief"'}>${art(`${UI}butler_deco_rep${b.chief ? '_on' : ''}.png`)}</button>` : ''}
+        <span class="lp-butler-pills"><button type="button" data-act="voice">Voice</button><button type="button" data-act="skin">Skin</button>${b.remain ? '<button type="button" data-act="chat">Chat</button>' : ''}</span>
+        <h3>${esc(b.name)}${b.remain ? `<small>Contract: ${days(b.remain)}</small>` : ''}</h3>
+        ${!b.remain ? '<button class="lp-butler-go" type="button" data-act="hire">Hire</button>' : b.gathering === 'busy' ? `<p>Collecting<b>${days(b.gatherEnd - now)}</b></p>` : `<button class="lp-butler-go" type="button" data-act="gather">${b.gathering === 'done' ? 'Receive' : 'Auto-collect'}</button>`}
       </article>`,
       )
       .join('') || '<div class="sb-empty">You have no butler. Hire one!</div>';
@@ -340,8 +345,10 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
     const btn = (e.target as Element).closest<HTMLElement>('[data-act]');
     const b = butlers[Number(btn?.closest<HTMLElement>('[data-i]')?.dataset.i)];
     if (!btn || !b) return;
+    if (btn.dataset.act === 'hire') return hire(b.id);
     if (btn.dataset.act === 'skin') return host.open(skinScreen(b));
     if (btn.dataset.act === 'voice') return host.open(voiceScreen(b));
+    if (btn.dataset.act === 'chat') return host.open(butlerChat(b));
     guard(async () => {
       if (btn.dataset.act === 'chief') {
         if (!(await ask('Change the selected butler as chief butler of Garden?'))) return;
@@ -355,15 +362,15 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
         else await refused();
         host.game.refreshBalances();
       } else await tell((await startButler(request, b.id)) ? 'Proceeding to auto-collect.' : 'You can only give your butler 1 task a day (resets at 6:00 am (GMT+9) every day).');
-      await book(page, host);
+      await book(page, host, hire);
     })();
   };
 }
 
-async function offers(page: HTMLElement, host: ScreenHost): Promise<void> {
+async function offers(page: HTMLElement, host: ScreenHost, wanted: number): Promise<void> {
   const request = asker(host);
   const list = await loadButlerShop(request);
-  let at = 0;
+  let at = Math.max(0, list.findIndex((o) => o.id === wanted));
   const show = () => {
     const b = list[at];
     if (!b) return void (page.innerHTML = '<div class="sb-empty">Empty</div>');
@@ -435,6 +442,7 @@ function skinScreen(b: Butler): Screen {
       );
       go.addEventListener('click', guard(async () => {
         const buying = !picked.owned;
+        if (buying && !b.remain) return void (await tell('Please hire the butler first \nto purchase their skin.'));
         if (!(await ask(buying ? 'Purchase this skin?\nIt will be immediately applied to your butler.' : 'Change to this skin?'))) return;
         if (buying && !(await buyButlerSkin(request, b.id, picked.id))) return void (await tell('Not enough Cash.'));
         if (!(await wearButlerSkin(request, b.id, picked.id))) return void (await refused());

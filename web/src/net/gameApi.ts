@@ -208,6 +208,15 @@ export interface NewsRow {
   photo: string;
 }
 
+export interface HeartSender {
+  avatarId: string;
+  name: string;
+  obsProfileImagePath: string;
+  /** A Heart can go back now. */
+  heartReceivable: boolean;
+}
+export const heartSenders = (aid: string): Promise<HeartSender[]> => api<HeartSender[]>(`/v4/noti/heart/receive/list/${aid}`);
+
 export async function newsList(): Promise<NewsRow[]> {
   const { alertList } = await api<{ alertList: Array<{ type: string; regDate: string; data: string }> }>('/v4/noti/lists');
   return (alertList ?? []).map((a) => {
@@ -348,8 +357,17 @@ export const writeDiary = (aid: string, content: string, openState: string, imag
     images: imageUrl ? [{ imageUrl }] : [],
   });
 
+/** Sceneries and poses of the Avatar Pic (Cherry `internal/economy/photozone.go`). */
+export async function loadComicShop(): Promise<{ frames: Array<{ path: string }>; poses: number[] }> {
+  const shop = await api<{ frameList: Array<{ displayImagePath: string }>; actionList: Array<{ actionId: number }> }>('/v4/photozone/shop/info/comic_shop/en');
+  return {
+    frames: shop.frameList.map((f) => ({ path: f.displayImagePath.replace(/^\/+/, '') })),
+    poses: shop.actionList.map((a) => a.actionId),
+  };
+}
+
 /** Shrinks a photo to a phone-sized JPEG, uploads it as the original does and returns its diary image URL. */
-export async function uploadDiaryPhoto(aid: string, file: File): Promise<string> {
+export async function uploadDiaryPhoto(aid: string, file: Blob): Promise<string> {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
   const canvas = document.createElement('canvas');

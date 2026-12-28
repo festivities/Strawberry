@@ -1,10 +1,14 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
-import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, type SquareNpc } from '../net/fishing';
+import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, NPC_RIDE, RIDE_RACE, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
+import { soundEngine } from '../audio/soundEngine';
+import { ballAt, BALL_REACH, KICK_GOAL, NPC_BALL, type Kick } from './ball';
+import { resolveAssetUrl } from '../net/urls';
+import { animationUrl } from '../net/versions';
 import { IsoView, SQUARE_GEM, uiImage, type IsoActor, type PlacedObject } from './isoView';
-import { dir4, tileKey, type Dir4, type WorldPoint } from './iso';
+import { AVATAR_HEIGHT, dir4, tileKey, type Dir4, type TileCoord, type WorldPoint } from './iso';
 
 // Map edge length by theme, used until the pack itself says so.
 const MAP_SIZES: Record<number, number> = {
@@ -22,7 +26,18 @@ export interface SquareRendererCallbacks {
   onNpc?: (npc: SquareNpc) => void;
   /** The yellow gem: the list of Squares. */
   onGem?: () => void;
+  /** The player ran to the ball and kicks it. */
+  onKick?: (ball: number, at: WorldPoint, dir: Dir4) => void;
 }
+
+interface Ball extends WorldPoint {
+  serial: number;
+  /** Its flight, from the moment the foot moves. */
+  kick: { path: Kick; start: number; height: number } | null;
+}
+
+/** Clip ids by kick type [S] `NaWorldManager::_ReceiveKickBall_2_0` 0x18dafbc. */
+const KICK_ACTIONS = [132, 125, 125, 127, 127];
 
 /** A float drawn at its place in the water. */
 interface Float {
@@ -52,6 +67,11 @@ export class SquareRenderer extends IsoView {
   private npcs: SquareNpc[] = [];
   private readonly floats = new Map<string, Float>();
   private readonly fishing = new EffectSet(this.cache, () => this.cdnHost, 'fish.aniproj', 'fish/');
+  private readonly signs = new EffectSet(this.cache, () => this.cdnHost, 'world_icon.aniproj', 'world_icon/');
+  private readonly cheers = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avef_cti.aniproj', 'avatar_effect/');
+  private readonly pictures = new Map<string, HTMLImageElement>();
+  private ball: Ball | null = null;
+  private scored: { aid: string; start: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement, cb: SquareRendererCallbacks) {
     super(canvas);
@@ -80,6 +100,44 @@ export class SquareRenderer extends IsoView {
   setNpcs(npcs: SquareNpc[]): void {
     this.npcs = npcs;
     this.floats.clear();
+    const ball = npcs.find((n) => n.kind === NPC_BALL);
+    this.ball = ball ? { serial: ball.serial, px: ball.px, py: ball.py, kick: null } : null;
+  }
+
+  /** Somebody kicked the ball. */
+  kickBall(path: Kick): void {
+    const actor = this.actors.get(path.aid);
+    if (!this.ball || !actor || path.path.length === 0) return;
+    actor.route = [];
+    this.playAction(path.aid, KICK_ACTIONS[path.type] ?? 125);
+    Object.assign(this.ball, path.from, { kick: { path, start: performance.now(), height: 50 + Math.random() * 30 } });
+  }
+
+  /** The server puts the ball back, for example after a goal. */
+  placeBall(serial: number, at: WorldPoint): void {
+    if (this.ball?.serial === serial) Object.assign(this.ball, at, { kick: null });
+  }
+
+  /** Stands the local avatar on its pet at the start of the race track. */
+  mountRacer(me: SquarePlayer, pet: string, start: TileCoord): void {
+    this.actors.clear();
+    this.upsertPlayer({ ...me, pet: null, ...this.tilePx(start.tx, start.ty) });
+    const actor = this.actors.get(me.aid)!;
+    Object.assign(actor, this.tilePx(start.tx, start.ty), { dir: 0, route: [] });
+    this.setPet(me.aid, pet, true);
+    this.recenter();
+  }
+
+  /** Runs straight to a tile, whatever is in the way. */
+  race(finish: TileCoord, speed: number): void {
+    const me = this.actors.get(this.localAid);
+    if (me) Object.assign(me, { route: [this.tilePx(finish.tx, finish.ty)], speed });
+  }
+
+  /** Where the local avatar is, in world px and in tiles. */
+  get racer(): (WorldPoint & TileCoord & { dir: Dir4; running: boolean }) | null {
+    const me = this.actors.get(this.localAid);
+    return me ? { px: me.px, py: me.py, dir: me.dir, running: me.route.length > 0, ...this.pxTile(me.px, me.py) } : null;
   }
 
   /** Puts an avatar in a fishing pose at `spot`, facing the water; null stands it up. */
@@ -178,7 +236,84 @@ export class SquareRenderer extends IsoView {
     }
   }
 
+  private picture(name: string): HTMLImageElement | null {
+    let img = this.pictures.get(name);
+    if (!img) {
+      img = new Image();
+      img.src = resolveAssetUrl(animationUrl(`power_shoot/${name}.png`), this.cdnHost);
+      this.pictures.set(name, img);
+    }
+    return img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  protected override movers(now: number): Array<WorldPoint & { draw: () => void }> {
+    const ball = this.ball;
+    if (!ball) return [];
+    let height = 0;
+    let spin = 0;
+    if (ball.kick) {
+      const { path, start, height: lift } = ball.kick;
+      const pose = ballAt(path, now - start - path.delay, lift);
+      if (now - start >= path.delay) ({ px: ball.px, py: ball.py, height, spin } = pose);
+      if (pose.done) {
+        ball.kick = null;
+        if (path.type === KICK_GOAL) this.cheer(path.aid, now);
+      }
+    }
+    return [{ px: ball.px, py: ball.py, draw: () => this.drawBall(ball, height, spin) }];
+  }
+
+  private drawBall(ball: Ball, height: number, spin: number): void {
+    const { ctx, scale } = this;
+    const p = this.toScreen(ball.px, ball.py);
+    const shadow = this.picture('w_ball_shadow');
+    if (shadow) ctx.drawImage(shadow, p.x - 24.5 * scale, p.y - 12 * scale, 49 * scale, 24 * scale);
+    const img = this.picture('w_ball');
+    if (!img) return;
+    ctx.save();
+    ctx.translate(p.x, p.y - (height + 22) * scale);
+    ctx.rotate((spin * Math.PI) / 180);
+    ctx.drawImage(img, -25.5 * scale, -25.5 * scale, 51 * scale, 51 * scale);
+    ctx.restore();
+    if (ball.kick || this.actors.get(this.localAid)?.pose) return;
+    const reach = BALL_REACH * scale;
+    this.addHitBox(p.x - reach, p.y - reach, 2 * reach, 2 * reach, () => {
+      this.walkTo(ball, () => {
+        const me = this.actors.get(this.localAid);
+        // Someone else may have been faster.
+        if (me && !ball.kick && Math.hypot(me.px - ball.px, me.py - ball.py) < 2 * BALL_REACH) this.cb.onKick?.(ball.serial, me, me.dir);
+      }, ball);
+    });
+  }
+
+  /** `NaWorldManager::_SoccerGoalEvent_2_0` 0x18db30c: the scorer celebrates. */
+  private cheer(aid: string, now: number): void {
+    this.scored = { aid, start: now };
+    soundEngine.playSfx('goal');
+    this.playAction(aid, 133 + Math.floor(Math.random() * 3));
+  }
+
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    const scorer = this.scored && this.actors.get(this.scored.aid);
+    if (this.scored && scorer) {
+      const p = this.toScreen(scorer.px, scorer.py + 300);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      this.cheers.draw(ctx, '24_worldcup_goal', now - this.scored.start, false);
+      ctx.restore();
+    }
+    for (const n of this.npcs) {
+      if (n.kind !== NPC_RIDE || !n.event) continue;
+      const p = this.toScreen(n.px, n.py + AVATAR_HEIGHT);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      this.signs.draw(ctx, n.event === RIDE_RACE ? '77_pet_minigame_r' : '78_pet_exchange_r', now);
+      ctx.restore();
+      const r = 60 * this.scale;
+      this.addHitBox(p.x - r, p.y - r, 2 * r, 2 * r, () => this.approach(n));
+    }
     const size = 36;
     for (const n of this.npcs) {
       if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_EXCHANGE) continue; // these two have no figure on the map

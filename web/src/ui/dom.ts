@@ -108,4 +108,24 @@ export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL', p
   });
 }
 
+/** The same box with a list of things to do; resolves to the place of the chosen one, -1 for Close. */
+export function choose(text: string, options: readonly string[]): Promise<number> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-popup lp-ask';
+  box.innerHTML = `
+    <form method="dialog" class="lp-popup-body">
+      <p>${esc(text)}</p>
+      ${options.map((o, i) => `<button class="lp-btn lp-btn-green" value="${i}">${esc(o)}</button>`).join('')}
+      <button class="lp-btn lp-btn-white" value="-1">Close</button>
+    </form>`;
+  document.body.append(box);
+  box.showModal();
+  return new Promise((resolve) =>
+    box.addEventListener('close', () => {
+      box.remove();
+      resolve(Number(box.returnValue || -1));
+    }),
+  );
+}
+
 export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);

@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -130,8 +129,7 @@ func (s *Server) handleWSGateway(w http.ResponseWriter, r *http.Request) {
 	})
 	defer sess.UnregisterWS(wsRegID)
 
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	tcpConn, err := dialer.DialContext(ctx, "tcp", s.cfg.UpstreamGateway)
+	tcpConn, err := dialUpstream(ctx, "tcp", s.cfg.UpstreamGateway)
 	if err != nil {
 		s.logger.Printf("strawberry: gateway dial %s failed: %v", s.cfg.UpstreamGateway, err)
 		_ = ws.Close(websocket.StatusTryAgainLater, "upstream gateway unreachable")

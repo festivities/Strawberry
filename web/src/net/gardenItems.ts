@@ -227,7 +227,7 @@ export const loadButlerShop = async (ask: GardenRequest): Promise<ButlerOffer[]>
     periods: pbAllBytes(o, 13).map((p) => ({ cash: pbFirstNumber(p, 2), days: pbFirstNumber(p, 3) })),
   }));
 
-/** Butlers under contract. The original pads its two-card rows with empty entries. */
+/** Every butler; those under contract have time left. The original pads its two-card rows with empty entries. */
 export const loadButlerBook = async (ask: GardenRequest): Promise<Butler[]> =>
   pbAllBytes(await ask(53, NONE, 63), 2).map(decodeButler).filter((b) => b.id !== 0);
 
@@ -291,4 +291,103 @@ export async function loadVoiceBook(ask: GardenRequest, butler: number): Promise
       .map((l) => ({ order: pbFirstNumber(l, 2), label: pbFirstString(l, 4), file: pbFirstString(l, 6).split('/').pop() ?? '' }))
       .sort((a, b) => a.order - b.order),
   };
+}
+
+/** The Chat popup of a butler under contract. A result other than 0 is a refusal. */
+export interface ButlerTalk {
+  result: number;
+  text: string;
+  /** Labels by place: 1 talk, 2 collecting, 3 butler list, 4 special order, 5 memories; `state` 1 busy, 2 done. */
+  buttons: Array<{ place: number; label: string; state: number }>;
+}
+
+export async function openButlerChat(ask: GardenRequest, butler: number): Promise<ButlerTalk> {
+  const b = await ask(48, ids(butler), 57);
+  return {
+    result: pbFirstNumber(b, 1),
+    text: pbFirstString(b, 2),
+    buttons: pbAllBytes(b, 3).map((r) => ({ place: pbFirstNumber(r, 1), label: pbFirstString(r, 2), state: pbFirstNumber(r, 3) })),
+  };
+}
+
+/** What the butler answers to "Play with me!", or null when refused. */
+export async function talkToButler(ask: GardenRequest, butler: number): Promise<string | null> {
+  const b = await ask(49, ids(butler), 58);
+  return pbFirstNumber(b, 1) === 0 ? pbFirstString(sub(b, 2), 3) : null;
+}
+
+export interface ButlerOrder {
+  id: number;
+  /** Epoch seconds. */
+  end: number;
+  stars: number;
+  count: number;
+  reward: ButlerPay;
+}
+
+/** 105 Cash, 106 Gems; other kinds name an item. */
+export interface ButlerPay {
+  type: number;
+  amount: number;
+  name: string;
+}
+const pay = (r: Uint8Array): ButlerPay => ({ type: pbFirstNumber(r, 4), amount: pbFirstNumber(r, 3), name: pbFirstString(r, 2) });
+
+/** The butler's open special order, or a new one; a number is the server's refusal. */
+export async function loadButlerOrder(ask: GardenRequest, butler: number): Promise<ButlerOrder | number> {
+  const b = await ask(64, ids(butler), 75);
+  return (
+    pbFirstNumber(b, 1) || {
+      id: pbFirstNumber(b, 3),
+      end: pbFirstNumber(b, 4),
+      stars: pbFirstNumber(b, 5) + 1,
+      count: pbFirstNumber(b, 6),
+      reward: pay(sub(b, 7)),
+    }
+  );
+}
+
+export interface OrderMaterial {
+  id: number;
+  owned: number;
+  image: string;
+}
+export const loadOrderMaterials = async (ask: GardenRequest, stars: number): Promise<OrderMaterial[]> =>
+  pbAllBytes(await ask(66, ids(stars - 1), 77), 1).map((r) => ({
+    id: pbFirstNumber(r, 2),
+    owned: pbFirstNumber(r, 3),
+    image: pbFirstString(r, 6),
+  }));
+
+/** Hands the materials over; a number is the server's refusal. */
+export async function deliverOrder(
+  ask: GardenRequest,
+  butler: number,
+  order: number,
+  picked: ReadonlyMap<number, number>,
+): Promise<{ text: string; image: string; reward: ButlerPay } | number> {
+  const items = [...picked].map(([id, count]) => pbBytes(3, pbConcat(pbVarint(2, id), pbVarint(3, count))));
+  const b = await ask(65, pbConcat(ids(butler, order), ...items), 76);
+  const info = sub(b, 2);
+  return pbFirstNumber(b, 1) || { text: pbFirstString(info, 5), image: pbFirstString(info, 3), reward: pay(sub(sub(info, 4), 1)) };
+}
+
+export interface ButlerMemory {
+  id: number;
+  title: string;
+  image: string;
+}
+export async function loadMemories(ask: GardenRequest, butler: number): Promise<{ text: string; list: ButlerMemory[] }> {
+  const b = await ask(69, ids(butler), 80);
+  return {
+    text: pbFirstString(b, 2),
+    list: pbAllBytes(b, 3).map((r) => ({ id: pbFirstNumber(r, 2), title: pbFirstString(r, 3), image: pbFirstString(r, 6) })),
+  };
+}
+
+/** The pages of a memory: a picture and what is said over it, or null when refused. */
+export async function openMemory(ask: GardenRequest, butler: number, memory: number): Promise<Array<{ image: string; line: string }> | null> {
+  const b = await ask(70, ids(butler, memory), 81);
+  if (pbFirstNumber(b, 1)) return null;
+  return pbAllBytes(b, 4).flatMap((s) => pbAllBytes(s, 5).map((d) => ({ image: pbFirstString(s, 4), line: pbFirstString(d, 3) })));
 }

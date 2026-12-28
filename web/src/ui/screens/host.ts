@@ -23,6 +23,8 @@ export interface GameContext {
   sceneMusic(): void;
   go(tab: 'garden' | 'dressup' | 'dm' | 'room' | 'square'): void;
   visitRoom(aid: string): void;
+  /** Follows a friend's invitation into their Square. */
+  joinSquare(aid: string): void;
   studio(mode: 'closet' | 'fashion' | 'faceshop' | 'dye'): void;
   friends(tab: 'talks' | 'friends'): void;
   profile(aid: string): void;

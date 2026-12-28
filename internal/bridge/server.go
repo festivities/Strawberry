@@ -1,7 +1,6 @@
 package bridge
 
 import (
-	"crypto/tls"
 	"log"
 	"net/http"
 	"os"
@@ -16,7 +15,7 @@ import (
 type Server struct {
 	cfg           config.Config
 	logger        *log.Logger
-	httpTransport *http.Transport
+	httpTransport *upstreamTransport
 	httpClient    *http.Client
 	sessions      *SessionStore
 	auth          *authCoordinator
@@ -34,17 +33,7 @@ func New(cfg config.Config, logger *log.Logger) *Server {
 	if logger == nil {
 		logger = log.Default()
 	}
-	transport := &http.Transport{
-		MaxIdleConns:        64,
-		MaxIdleConnsPerHost: 32,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: 10 * time.Second,
-		ForceAttemptHTTP2:   true,
-		TLSClientConfig: &tls.Config{
-			MinVersion:         tls.VersionTLS12,
-			InsecureSkipVerify: cfg.UpstreamInsecureTLS, // true ONLY for local self-signed labs
-		},
-	}
+	transport := newUpstreamTransport(cfg.UpstreamInsecureTLS)
 	client := &http.Client{
 		Transport: transport,
 		Timeout:   30 * time.Second,
@@ -108,10 +97,10 @@ func (s *Server) Close() {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	s.mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, r.WithContext(withSlot(r.Context(), ClientIP(r, s.cfg.TrustCloudflare))))
 }
 
-// Sign-ins per browser IP. Cherry counts them per peer address, and every browser shares the bridge's.
+// Sign-ins per browser IP. Cherry counts them per peer address, and many browsers share one of the bridge's.
 const (
 	loginRate  = 0.2 // per second
 	loginBurst = 10
@@ -164,6 +153,7 @@ func (s *Server) registerRoutes() {
 		"/garden01/",
 		"/craft01/",
 		"/fishing/",
+		"/photozone/",
 		"/butler_voice_master/",
 	} {
 		s.mux.HandleFunc(prefix, s.handleCherryProxy)

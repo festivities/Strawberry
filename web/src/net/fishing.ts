@@ -10,12 +10,17 @@ const NONE = new Uint8Array(0);
 export const NPC_FISHING_SPOT = 0x3010007;
 export const NPC_FISH_SHOP = 0x3010001;
 export const NPC_EXCHANGE = 0x3010034;
+/** Riding Pet things of LINE City; their event says what a tap opens. */
+export const NPC_RIDE = 0x3010035;
+export const RIDE_SHOP = 2;
+export const RIDE_RACE = 4;
 
 export interface SquareNpc {
   serial: number;
   kind: number;
   px: number;
   py: number;
+  event: number;
 }
 
 /** The interior NPCs of `rc_room_enter_res` field 2. */
@@ -24,7 +29,7 @@ export function decodeSquareNpcs(list: Uint8Array | null): SquareNpc[] {
     const npc = pbFirstBytes(entry, 2);
     if (!npc) return [];
     const appearance = pbFirstBytes(pbFirstBytes(npc, 2) ?? NONE, 1) ?? NONE;
-    return [{ serial: pbFirstNumber(npc, 1), kind: pbFirstNumber(appearance, 1), px: pbFirstNumber(npc, 10), py: pbFirstNumber(npc, 11) }];
+    return [{ serial: pbFirstNumber(npc, 1), kind: pbFirstNumber(appearance, 1), px: pbFirstNumber(npc, 10), py: pbFirstNumber(npc, 11), event: pbFirstNumber(npc, 75) ? pbFirstNumber(npc, 76) : 0 }];
   });
 }
 

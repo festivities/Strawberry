@@ -51,6 +51,8 @@ export interface IsoActor {
   appearance: AvatarAppearance;
   /** Straight segments still to walk. */
   route: WorldPoint[];
+  /** World px a second instead of the walking pace. */
+  speed?: number;
   onArrive?: () => void;
   bubble: { text: string; until: number; whisper: boolean } | null;
   action: { clip: string; start: number } | null;
@@ -271,6 +273,10 @@ export abstract class IsoView {
   /** What a tap on this object does; undefined for scenery. */
   protected objectTap(_o: PlacedObject): (() => void) | undefined {
     return undefined;
+  }
+  /** Things of the scene that move about like avatars, drawn in their depth order. */
+  protected movers(_now: number): Array<WorldPoint & { draw: () => void }> {
+    return [];
   }
   /** Drawn on the bare ground, under every object. */
   protected drawUnderlay(_ctx: CanvasRenderingContext2D): void {}
@@ -504,7 +510,7 @@ export abstract class IsoView {
   }
 
   private stepActor(actor: IsoActor, dt: number, now: number): void {
-    let left = WALK_SPEED * dt;
+    let left = (actor.speed ?? WALK_SPEED) * dt;
     while (actor.route.length > 0 && left > 0) {
       const next = actor.route[0];
       const dx = next.px - actor.px;
@@ -892,6 +898,7 @@ export abstract class IsoView {
         },
       });
     }
+    actors.push(...this.movers(now));
     actors.sort((a, b) => b.py - a.py);
     const tiles = new Map(actors.map((a) => [a, this.pxTile(a.px, a.py)]));
     for (const { o, s } of solid) {

@@ -30,10 +30,10 @@ import { fetchAvatarInfo } from '../net/avatarApi';
 import type { SquareAsk } from '../net/fishing';
 import { AssetCache } from '../net/cache';
 import { pbVarint } from '../net/proto';
-import { fetchFriendsSync, REL_FRIENDS } from '../net/socialApi';
 import { resolveAssetUrl } from '../net/urls';
 import { nineSlice, uiImage } from '../world/isoView';
 import { art, ask as question, errorText, esc, tell } from './dom';
+import { inviteFriends } from './invite';
 import { coin } from './screens/shop';
 import { beginStage, fitStage } from './stage';
 
@@ -249,28 +249,16 @@ export class BossRaid {
   }
 
   private async invite(): Promise<void> {
-    const here = new Set(this.raiders.map((r) => r.aid));
-    const friends = (await fetchFriendsSync()).buddyList.filter((b) => b.status === REL_FRIENDS && !here.has(String(b.avatarNo)));
-    if (this.closed) return;
-    const box = document.createElement('dialog');
-    box.className = 'lp-popup lp-boss-friends';
-    box.innerHTML = `<form method="dialog" class="lp-popup-body"><h3>Ask for help?</h3>
-      <p>More users in the Raid, easier to defeat the Boss!</p>
-      <div class="lp-list">${
-        friends
-          .map((f) => `<div class="lp-row"><strong>${esc(f.avatarName)}</strong><button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-aid="${esc(String(f.avatarNo))}">Invite</button></div>`)
-          .join('') || '<div class="sb-empty">There are no friends to invite.</div>'
-      }</div><button class="lp-btn lp-btn-white">OK</button></form>`;
-    box.querySelectorAll<HTMLButtonElement>('[data-aid]').forEach((b) =>
-      b.addEventListener('click', () => {
-        b.disabled = true;
-        b.textContent = 'Invitation Complete';
-        this.d.send(35, raidInvite(b.dataset.aid!)); // no reply: the server drops a blocked friend silently
-      }),
+    await inviteFriends(
+      'Ask for help?',
+      'More users in the Raid, easier to defeat the Boss!',
+      new Set(this.raiders.map((r) => r.aid)),
+      (aid) => {
+        this.d.send(35, raidInvite(aid)); // no reply: the server drops a blocked friend silently
+        return true;
+      },
+      () => this.closed,
     );
-    box.addEventListener('close', () => box.remove());
-    document.body.append(box);
-    box.showModal();
   }
 
   private pickSticker(): void {

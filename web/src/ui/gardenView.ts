@@ -137,8 +137,9 @@ export class GardenController {
           void this.handleNpcInteract(npc, label);
         },
         onActorTap: (actor) => {
-          if (actor.aid === BUTLER_AID) this.deps.onButler();
-          else this.deps.onProfile(actor.aid);
+          if (actor.aid === BUTLER_AID) {
+            if (this.ownerAid === this.selfAid) this.deps.onButler(); // a friend's butler serves the friend
+          } else this.deps.onProfile(actor.aid);
         },
         onButton: (b) => this.deps.onLink(b.linkType, b.detail),
       });

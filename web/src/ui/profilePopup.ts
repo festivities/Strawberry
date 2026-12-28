@@ -158,6 +158,8 @@ export interface ProfilePopupDeps {
   onMagazine: (aid: string) => void;
   onEditProfile: () => void;
   onWorn: (aid: string, name: string) => void;
+  /** Who sent the player Hearts. */
+  onHearts: () => void;
   onWishes: (aid: string, name: string) => void;
   onCircle: (circleId: string) => void;
   /** `goneAid`: no friend any more, by Remove or Block. */
@@ -485,7 +487,7 @@ export class ProfilePopup {
               ${
                 showStats
                   ? `<div class="lp-prof-stats">
-                       <span class="lp-prof-stat" aria-label="Hearts ${p.heartCount}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}<span>${formatProfileCount(p.heartCount, 999999)}</span></span>
+                       <${own ? 'button type="button" data-hearts' : 'span'} class="lp-prof-stat" aria-label="Hearts ${p.heartCount}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}<span>${formatProfileCount(p.heartCount, 999999)}</span></${own ? 'button' : 'span'}>
                        <span class="lp-prof-stat" aria-label="Friends ${p.friendsCount}">${art('/ui_assets/UIImage_hd/profile_popup_ico_friends.png')}<span>${formatProfileCount(p.friendsCount, 9999999)}</span></span>
                        <span class="lp-prof-stat" aria-label="Workshop level ${p.craftLevel}">${art(`/ui_assets/UIImage_hd/${planetIconName(p.userPlanet)}.png`)}${art('/ui_assets/UIImage_hd/profile_popup_ico_craft_s.png')}<span>Lv.${p.craftLevel}</span></span>
                        <span class="lp-prof-stat" aria-label="Footprints ${p.footprints}">${art('/ui_assets/UIImage_hd/profile_popup_ico_visiter_s.png')}<span>${formatProfileCount(p.footprints, 999999)}</span></span>
@@ -604,6 +606,7 @@ export class ProfilePopup {
     on('invite', () =>
       void this.act(aid, async () => (await ask('Invite the selected user to the circle?')) && inviteToCircle(this.inviteCircle, aid), 'Invite Sent'),
     );
+    on('hearts', () => leave(() => this.deps.onHearts()));
     on('worn', () => leave(() => this.deps.onWorn(aid, p.name)));
     on('circle', () => leave(() => this.deps.onCircle(String(p.circleId))));
 

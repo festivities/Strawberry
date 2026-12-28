@@ -28,6 +28,7 @@ import { sendReport, type Subject } from '../../net/safety';
 import { art, ask, errorText, esc, face, icon, tell } from '../dom';
 import { reportAvatar } from '../report';
 import { type Screen, type ScreenHost } from './host';
+import { avatarPicScreen } from './avatarPic';
 
 export const when = (ms: string): string => formatChatTime(Math.floor(Number(ms) / 1000));
 const photo = (path: string): string => (/^https?:/.test(path) ? path : `/${path.replace(/^\//, '')}`);
@@ -220,7 +221,7 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only,
     const btn = (e.target as Element).closest<HTMLElement>('[data-act]');
     if (!btn) return;
     const post = posts.find((p) => p.diaryNo === btn.closest<HTMLElement>('[data-no]')?.dataset.no);
-    if (btn.dataset.act === 'write') host.open(writeScreen);
+    if (btn.dataset.act === 'write') host.open(writeScreen());
     else if (btn.dataset.act === 'more') {
       await attempt(async () => {
         const next = await diaryPosts(aid, posts[posts.length - 1].diaryNo);
@@ -268,35 +269,72 @@ const shareScreen = (post: DiaryPost): Screen => ({
   },
 });
 
-const writeScreen: Screen = {
-  title: 'Diary Entry',
-  draw(body, host) {
-    body.innerHTML = `
-      <form class="lp-form">
-        <textarea class="sb-input" name="text" rows="7" maxlength="2000" aria-label="Diary Entry" placeholder="Record your thoughts in your Diary♪"></textarea>
-        <label class="sb-field">Photo <input type="file" name="photo" accept="image/png,image/jpeg,image/webp" /></label>
-        <label class="lp-check"><input type="checkbox" name="secret" /> Only I can see this</label>
-        <button class="lp-btn lp-btn-coral" type="submit">Post</button>
-      </form>`;
-    const form = body.querySelector('form')!;
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const data = new FormData(form);
-      const text = String(data.get('text') ?? '').trim();
-      const file = data.get('photo');
-      const picture = file instanceof File && file.size > 0 ? file : null;
-      if (!text && !picture) return;
-      const send = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
-      send.disabled = true;
-      const aid = host.game.aid();
-      const ok = await attempt(async () => {
-        const url = picture ? await uploadDiaryPhoto(aid, picture) : '';
-        await writeDiary(aid, text, data.get('secret') ? 'private' : 'public', url);
+const writeScreen = (): Screen => {
+  /** Kept while the Avatar Pic screen is open; `pic` is its picture or a photo. */
+  let draft = '';
+  let secret = false;
+  let pic: Blob | null = null;
+  return {
+    title: 'Diary Entry',
+    draw(body, host) {
+      body.innerHTML = `
+        <form class="lp-form">
+          <textarea class="sb-input" name="text" rows="7" maxlength="2000" aria-label="Diary Entry" placeholder="Record your thoughts in your Diary♪"></textarea>
+          <label class="sb-field">Photo <input type="file" name="photo" accept="image/png,image/jpeg,image/webp" /></label>
+          <button class="lp-write-pic" type="button" data-pic>${art('/ui_assets/UIImage_hd/diary_write_post_pose.png')}Avatar Pic</button>
+          <figure class="lp-write-shown" hidden></figure>
+          <label class="lp-check"><input type="checkbox" name="secret" /> Only I can see this</label>
+          <button class="lp-btn lp-btn-coral" type="submit">Post</button>
+        </form>`;
+      const form = body.querySelector('form')!;
+      const words = form.querySelector('textarea')!;
+      const only = form.querySelector<HTMLInputElement>('[name="secret"]')!;
+      const file = form.querySelector<HTMLInputElement>('[name="photo"]')!;
+      const shown = form.querySelector<HTMLElement>('.lp-write-shown')!;
+      words.value = draft;
+      only.checked = secret;
+      const show = () => {
+        shown.hidden = !pic;
+        shown.replaceChildren();
+        if (!pic) return;
+        const img = new Image();
+        img.alt = 'Photo';
+        img.src = URL.createObjectURL(pic);
+        img.onload = () => URL.revokeObjectURL(img.src);
+        shown.append(img);
+      };
+      show();
+      // One picture for an entry: the later choice counts.
+      file.addEventListener('change', () => {
+        pic = file.files?.[0] ?? null;
+        show();
       });
-      send.disabled = false;
-      if (ok) host.back();
-    });
-  },
+      form.querySelector('[data-pic]')!.addEventListener('click', () => {
+        draft = words.value;
+        secret = only.checked;
+        host.open(avatarPicScreen(async (made, h) => {
+          pic = made;
+          h.back();
+        }));
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const data = new FormData(form);
+        const text = String(data.get('text') ?? '').trim();
+        const picture = pic;
+        if (!text && !picture) return;
+        const send = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
+        send.disabled = true;
+        const aid = host.game.aid();
+        const ok = await attempt(async () => {
+          const url = picture ? await uploadDiaryPhoto(aid, picture) : '';
+          await writeDiary(aid, text, data.get('secret') ? 'private' : 'public', url);
+        });
+        send.disabled = false;
+        if (ok) host.back();
+      });
+    },
+  };
 };
 
 function commentScreen(post: DiaryPost): Screen {

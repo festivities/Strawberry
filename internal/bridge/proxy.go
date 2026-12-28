@@ -32,6 +32,7 @@ func isStaticAssetPath(path string) bool {
 		strings.HasPrefix(path, "/garden01/") ||
 		strings.HasPrefix(path, "/craft01/") ||
 		strings.HasPrefix(path, "/fishing/") ||
+		strings.HasPrefix(path, "/photozone/") ||
 		strings.HasPrefix(path, "/butler_voice_master/")
 }
 
@@ -48,6 +49,7 @@ func isImmutableAssetPath(path string) bool {
 		strings.HasPrefix(path, "/circle/") ||
 		strings.HasPrefix(path, "/garden01/") ||
 		strings.HasPrefix(path, "/craft01/") ||
+		strings.HasPrefix(path, "/photozone/") ||
 		strings.HasPrefix(path, "/cherry/menu/") ||
 		strings.HasPrefix(path, "/cherry/fish/") ||
 		strings.HasPrefix(path, "/cherry/fishing/") ||

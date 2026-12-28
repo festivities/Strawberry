@@ -1,5 +1,7 @@
 import { idToCode } from '../avatar/itemcode';
+import { decodeKick, type Kick } from '../world/ball';
 import { BOSS_PUSH, BOSS_THEME } from './boss';
+import { RACE_PUSH, RACE_THEME } from './race';
 import { decodeFisher, decodeSquareNpcs, type SquareNpc } from './fishing';
 import {
   pbAllBytes,
@@ -28,6 +30,8 @@ export const SQUARE_LOGIN_RESUME = 131074;
 export const SQUARE_ENTER_OK = 196609;
 export const SQUARE_ENTER_FULL = 196617;
 export const SQUARE_ENTER_UNAVAILABLE = 196630;
+/** The friend who sent the invitation has left. */
+export const SQUARE_ENTER_GONE = 196629;
 export const SQUARE_RELAY_OK = 196623;
 
 export const WHISPER_STEP_NONE = 0;
@@ -131,8 +135,12 @@ export interface SquareClientCallbacks {
   onHighFiveAchieved: (ev: SquareHighFiveEvent) => void;
   onPlayerList: (count: number, cap: number, profiles: SquarePlayerProfile[]) => void;
   onFisher?: (aid: string, fishing: boolean) => void;
-  /** Boss Raid messages nobody asked for. */
+  /** Boss Raid and race messages nobody asked for. */
   onBoss?: (msgid: number, body: Uint8Array) => void;
+  onRace?: (msgid: number, body: Uint8Array) => void;
+  onKick?: (kick: Kick) => void;
+  /** The server puts a thing of the scene somewhere: the ball after a goal. */
+  onPlaced?: (serial: number, px: number, py: number) => void;
   onPetRide?: (aid: string, petId: number, rideState: number) => void;
 }
 
@@ -458,6 +466,16 @@ export class SquareClient {
     else this.pendingEnter = () => this.acceptInvite(aid);
   }
 
+  /** Invites a friend to this Square; false when the server left them out. */
+  async invite(aid: string): Promise<boolean> {
+    const b = await this.ask(35, pbVarint(1, BigInt(aid)), 45);
+    let sent = false;
+    pbScan(b, (f) => {
+      if (f.fieldNum === 2 && f.wireType === 0 && f.varint.toString() === aid) sent = true;
+    });
+    return sent;
+  }
+
   sendRelayStart(): void {
     this.sendData(5, new Uint8Array(0));
   }
@@ -584,7 +602,7 @@ export class SquareClient {
         // rc_room_enter_res
         const info = decodeSquareEnter(body);
         this.cb.onEnterResult(info);
-        if (info.result === SQUARE_ENTER_OK && info.themeId !== BOSS_THEME) {
+        if (info.result === SQUARE_ENTER_OK && info.themeId !== BOSS_THEME && info.themeId !== RACE_THEME) {
           this.sendRelayStart();
         }
         break;
@@ -655,6 +673,16 @@ export class SquareClient {
         this.cb.onWhisper(decodeSquareWhisper(body));
         break;
       }
+      case 22: {
+        // rc_notify_teleport
+        this.cb.onPlaced?.(pbFirstNumber(body, 1), pbFirstNumber(body, 3), pbFirstNumber(body, 4));
+        break;
+      }
+      case 34: {
+        // rc_soccer_notify_kickball
+        this.cb.onKick?.(decodeKick(body));
+        break;
+      }
       case 24: {
         // rc_current_player_list_res
         const count = pbFirstNumber(body, 1);
@@ -695,6 +723,7 @@ export class SquareClient {
       }
       default:
         if ((Object.values(BOSS_PUSH) as number[]).includes(msgid)) this.cb.onBoss?.(msgid, body);
+        else if ((Object.values(RACE_PUSH) as number[]).includes(msgid)) this.cb.onRace?.(msgid, body);
         break;
     }
   }

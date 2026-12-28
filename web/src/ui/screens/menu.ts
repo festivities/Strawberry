@@ -1,7 +1,7 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { birthday, claimBirthday, eventList, fashionContests, loadSettings, loginPopups, mailList, menuRows, newsList, receiveMail, saveSetting, shopRows, tipList, type EventRow, type MailRow, type MenuRow } from '../../net/gameApi';
+import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, newsList, receiveMail, saveSetting, shopRows, tipList, type EventRow, type MailRow, type MenuRow } from '../../net/gameApi';
 import { fetchRandomRoom } from '../../net/roomApi';
-import { fetchProfile } from '../../net/socialApi';
+import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
@@ -100,6 +100,7 @@ const NEWS: Record<string, (name: string) => string> = {
   DIARY_STICKER_SAVE: () => 'Left a sticker on your Diary.',
   DIARY_SCRAP: () => 'Shared in diary.',
   GUESTBOOK_WRITE_SAVE: () => 'Left a message in your Guestbook.',
+  SQUARE_INVITE_RECEIVE: (n) => `${n} invited you to a Square.`,
   GUESTBOOK_COMMENT_SAVE: () => 'Commented on your guestbook message.',
 };
 
@@ -110,10 +111,38 @@ export const news: Screen = {
     const rows = (await newsList()).filter((n) => NEWS[n.type]);
     body.innerHTML = rows.length
       ? `<div class="lp-list lp-news-list">${rows
-          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.photo)}</button><b>${esc(n.name)}</b><p>${esc(NEWS[n.type](n.name))}</p><time>${esc(when(n.regDate))}</time></div>`)
+          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.photo)}</button><b>${esc(n.name)}</b><p>${esc(NEWS[n.type](n.name))}</p>${n.type === 'SQUARE_INVITE_RECEIVE' ? `<button class="lp-go" type="button" data-join="${esc(n.avatarId)}">GO</button>` : ''}<time>${esc(when(n.regDate))}</time></div>`)
           .join('')}</div>`
       : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>You have no notifications.</span></div>`;
     openProfiles(body, host);
+    body.querySelectorAll<HTMLElement>('[data-join]').forEach((b) => b.addEventListener('click', () => host.game.joinSquare(b.dataset.join!)));
+  },
+};
+
+/** Who sent the player Hearts lately, with a Heart to send back (`Diary2_HeartSender_cell.plist`). */
+export const hearts: Screen = {
+  title: 'Hearts',
+  look: 'lp-theme-news',
+  async draw(body, host) {
+    const rows = await heartSenders(host.game.aid());
+    body.innerHTML = rows.length
+      ? `<div class="lp-list lp-news-list">${rows
+          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.obsProfileImagePath)}</button><b>${esc(n.name)}</b><p>Sent a heart.</p><button class="lp-heart-back" type="button" data-back="${esc(n.avatarId)}" ${n.heartReceivable ? '' : 'disabled'} aria-label="Give Hearts: ${esc(n.name)}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button></div>`)
+          .join('')}</div>`
+      : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>No avatars have recently sent you Hearts.</span></div>`;
+    openProfiles(body, host);
+    body.querySelectorAll<HTMLButtonElement>('[data-back]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await sendHeart(b.dataset.back!);
+          soundEngine.playSfx('heart');
+          host.game.refreshBalances();
+        } catch (err) {
+          await tell(errorText(err, 'Already gave a heart to this avatar.'));
+        }
+      }),
+    );
   },
 };
 

@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -108,8 +107,7 @@ func (s *Server) handleSendHeart(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", s.cfg.UpstreamGateway)
+	conn, err := dialUpstream(ctx, "tcp", s.cfg.UpstreamGateway)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "gateway unreachable"})
 		return

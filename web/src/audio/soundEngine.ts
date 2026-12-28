@@ -30,7 +30,8 @@ export type SceneBgm =
   | 'square_ocean'
   | 'treasure'
   | 'boss_lobby'
-  | 'boss_play';
+  | 'boss_play'
+  | 'race';
 
 export type GameSfx =
   | 'click'
@@ -64,7 +65,13 @@ export type GameSfx =
   | 'cloud_out'
   | 'square_chat'
   | 'square_whisper'
-  | 'square_hifive';
+  | 'square_hifive'
+  | 'goal'
+  | 'race_ready'
+  | 'race_start'
+  | 'race_finish'
+  | 'race_win'
+  | 'race_retire';
 
 /** Exact 1:1 `ct_sound.awd` filenames (with graceful fallback to APK-bundled OGGs). */
 export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
@@ -84,6 +91,7 @@ export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
   square_ocean: ['BGM_square_ocean.ogg', 'BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
   treasure: ['BGM_tw_global.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
   boss_lobby: ['BGM_boss_lobby.ogg', 'BGM_square_island.ogg', 'BGM_create_mono.ogg'],
+  race: ['BGM_rp_racing.ogg', 'BGM_square_global.ogg', 'BGM_create_mono.ogg'],
   boss_play: ['BGM_boss_play.ogg', 'BGM_boss_lobby.ogg', 'BGM_create_mono.ogg'],
 };
 
@@ -137,6 +145,12 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   square_chat: ['fx_square_chatsend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
   square_whisper: ['fx_square_whispersend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
   square_hifive: ['fx_square_hifive.ogg', 'FX_quest_complete_st.ogg', 'FX_click_st.ogg'],
+  goal: ['fx_goalsuccess.ogg', 'FX_quest_complete_st.ogg'],
+  race_ready: ['fx_rp_ready.ogg', 'FX_click_st.ogg'],
+  race_start: ['fx_rp_start.ogg', 'FX_click_st.ogg'],
+  race_finish: ['fx_rp_finish.ogg', 'FX_quest_complete_st.ogg'],
+  race_win: ['fx_rp_win.ogg', 'FX_quest_complete_st.ogg'],
+  race_retire: ['fx_rp_retire.ogg', 'FX_click_st.ogg'],
 };
 
 const MUTE_STORAGE_KEY = 'strawberry.audio.muted';

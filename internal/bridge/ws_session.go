@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -138,8 +137,7 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 	})
 	defer sess.UnregisterWS(wsRegID)
 
-	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
-	tcpConn, err := dialer.DialContext(ctx, "tcp", s.cfg.UpstreamSession)
+	tcpConn, err := dialUpstream(ctx, "tcp", s.cfg.UpstreamSession)
 	if err != nil {
 		s.logger.Printf("strawberry: session dial %s failed: %v", s.cfg.UpstreamSession, err)
 		_ = ws.Close(websocket.StatusTryAgainLater, "upstream session unreachable")
