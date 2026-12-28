@@ -310,6 +310,7 @@ function initShell(): void {
     onBalanceChanged: () => {
       void refreshBalances();
     },
+    onProfile: (aid) => void profilePopup?.open(aid),
     onVisitGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
       go('garden');
@@ -678,7 +679,7 @@ function renderTopHud(): void {
   requestAnimationFrame(syncMoneySpotWidth);
 }
 
-/** Changes the scene as the original does: leaves over a Garden, clouds over a room, the Square's own page. */
+/** Changes the scene as the original does: leaves on a visit, clouds into a room, a curtain out of it, else the ring. */
 function go(tab: NavTab): void {
   const other = pendingGardenTarget && pendingGardenTarget.aid !== state.account?.aid;
   const change = () => {
@@ -686,7 +687,7 @@ function go(tab: NavTab): void {
     render();
   };
   if (tab === state.activeTab && !pendingGardenTarget && !pendingRoomTarget) change();
-  else if (tab === 'garden') transition.run(other ? 'garden' : 'mygarden', change, () => garden?.ready ?? true);
+  else if (tab === 'garden') transition.run(other ? 'garden' : state.activeTab === 'room' ? 'curtain' : 'wait', change, () => garden?.ready ?? true);
   else if (tab === 'room') transition.run('cloud', change, () => roomCtrl?.ready ?? true);
   else if (tab === 'square' && squareCtrl?.returning) transition.run('square', change, () => squareCtrl?.ready ?? true);
   else change();

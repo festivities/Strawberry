@@ -28,7 +28,8 @@ import { fetchFriendsSync, REL_FRIENDS } from '../../net/socialApi';
 import { encodeSquareMove } from '../../net/squareWs';
 import { resolveAssetUrl } from '../../net/urls';
 import { SquareRenderer } from '../../world/squareRenderer';
-import { art, ask, backButton, emoteButtons, esc, icon, tell } from '../dom';
+import { ChatBar } from '../chatBar';
+import { art, ask, backButton, esc, icon, tell } from '../dom';
 import { transition } from '../transition';
 import { inviteToCircle } from './circle';
 import { openProfiles } from './diary';
@@ -89,13 +90,6 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
                 <button class="lp-top lp-desk-only" type="button" data-act="leave">${icon('room_party_end_icon')}Leave</button>
               </div>
             </div>
-            <div class="sb-sq-bottom">
-              <div class="sb-sq-feed" aria-live="polite"></div>
-              <div class="sb-party-bar">
-                <div class="sb-party-emotes">${emoteButtons()}</div>
-                <form class="sb-party-composer"><input class="sb-input" name="text" maxlength="170" autocomplete="off" placeholder="Write a message" aria-label="Write a message" /><button class="lp-btn lp-btn-green lp-btn-sm" type="submit">Send</button></form>
-              </div>
-            </div>
           </div>
         </div>`;
       const scene = new SquareRenderer(body.querySelector('canvas')!, {
@@ -110,9 +104,18 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
       state.players.forEach((p) => names.set(p.aid, p.name));
       soundEngine.setSceneBgm('friendroom');
 
-      const feed = body.querySelector<HTMLElement>('.sb-sq-feed')!;
+      const chat = new ChatBar({
+        max: 170,
+        cdn: host.game.cdnHost(),
+        send: (text) => live.send(12, pbConcat(pbString(1, text), pbVarint(2, 0))),
+        emote: (action) => {
+          live.send(7, pbBytes(1, pbVarint(1, action)));
+          scene.playAction(host.game.aid(), action);
+        },
+      });
+      body.querySelector('.lp-circle-room')!.append(chat.root);
       const paint = () => {
-        feed.innerHTML = lines!.slice(-5).map((l) => `<div class="sb-sq-feed-line"><strong>${esc(l.name)}:</strong> ${esc(l.text)}</div>`).join('');
+        chat.lines(lines!);
         body.querySelector('[data-count]')!.textContent = `In room now! ${names.size}`;
         body.querySelector('[data-points]')!.textContent = `${points!.points.toLocaleString()}P${points!.reached > points!.claimed ? ' •' : ''}`;
       };
@@ -147,20 +150,6 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
       act('points', () => host.open(pointScreen(live)));
       act('mission', () => host.open(missionScreen(live)));
       act('menu', () => host.open(menuScreen(live, circle.id, role, profile, search)));
-      body.querySelectorAll<HTMLElement>('[data-emote]').forEach((b) =>
-        b.addEventListener('click', () => {
-          live.send(7, pbBytes(1, pbVarint(1, Number(b.dataset.emote))));
-          scene.playAction(host.game.aid(), Number(b.dataset.emote));
-        }),
-      );
-      const form = body.querySelector('form')!;
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const input = form.elements.namedItem('text') as HTMLInputElement;
-        const text = input.value.trim();
-        if (text) live.send(12, pbConcat(pbString(1, text), pbVarint(2, 0)));
-        input.value = '';
-      });
     },
     hide(gone, host) {
       shown = false;

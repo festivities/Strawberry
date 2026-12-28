@@ -55,9 +55,14 @@ export interface IsoActor {
   speed?: number;
   onArrive?: () => void;
   bubble: { text: string; until: number; whisper: boolean } | null;
-  action: { clip: string; start: number } | null;
+  /** Played once, then `then` if there is one. */
+  action: { clip: string; start: number; then?: string; /** Since when its clip is waited for. */ asked?: number } | null;
+  /** So that not everybody blinks at once. */
+  phase: number;
   /** A clip held until it is changed, such as fishing; the avatar does not walk meanwhile. */
-  pose?: { clip: string; start: number; /** Follows once the clip has played. */ then?: string } | null;
+  pose?: { clip: string; start: number; /** Follows once the clip has played. */ then?: string; /** With the clip's own sounds. */ audible?: boolean } | null;
+  /** How far the sounds of `action` or `pose` have been played, in seconds. */
+  heard?: { start: number; to: number };
   /** Sitting: where the avatar stands up again, and its chair. */
   seat?: { up: WorldPoint; on: PlacedObject };
 }
@@ -136,6 +141,9 @@ export function nineSlice(
 const OPENS_AFTER = 500;
 
 type Mark = WorldPoint & { start: number };
+
+/** The kick: these wind up, and the swing is a clip of its own (states 126, 128 and 131 after 125, 127 and 130). */
+const FOLLOW_UP: Readonly<Record<string, string>> = { w_pass_r: 'w_pass', w_shoot_r: 'w_shoot', w_s_shoot_r: 'w_s_shoot' };
 
 /** The yellow gem, the one that stands in every Square [S] `NaWorldStoneInterior::Create` 0x1866c54. */
 export const SQUARE_GEM = idToCode(122800010);
@@ -219,6 +227,10 @@ export abstract class IsoView {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; camX: number; camY: number; moved: boolean } | null = null;
   private pinch: { dist: number; zoom: number } | null = null;
+  /** Takes every touch of the scene while it is set. */
+  protected grab: ((type: 'down' | 'move' | 'up', x: number, y: number) => void) | null = null;
+  /** The camera goes to a place, or back to the player's avatar. */
+  private shot: { to: WorldPoint | null; zoom: number; start: number; from: { x: number; y: number; zoom: number } } | null = null;
   private readonly abort = new AbortController();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -357,6 +369,7 @@ export abstract class IsoView {
       route: [],
       bubble: null,
       action: null,
+      phase: Math.random() * 1e4,
     };
     this.actors.set(aid, actor);
     return actor;
@@ -383,7 +396,16 @@ export abstract class IsoView {
   playAction(aid: string, state: number): void {
     const actor = this.actors.get(aid);
     const clip = ACTION_CLIPS[state];
-    if (actor && clip) actor.action = { clip, start: performance.now() };
+    if (actor && clip) actor.action = { clip, start: performance.now(), then: FOLLOW_UP[clip] };
+  }
+
+  /** The clip's own sounds; only the player's own avatar is heard. */
+  private hear(actor: IsoActor, clip: string, start: number, now: number): void {
+    if (!actor.isLocal) return;
+    const from = actor.heard?.start === start ? actor.heard.to : -0.001;
+    const to = (now - start) / 1000;
+    for (const id of this.avatars.clipSounds(actor.appearance.animal, clip, from, to)) soundEngine.playClipSound(id);
+    actor.heard = { start, to };
   }
 
   /** Gives an avatar its follow pet (or none). */
@@ -544,16 +566,26 @@ export abstract class IsoView {
       a.animation = 'walk';
       a.animationStart = 0;
     } else if (actor.action) {
-      const seconds = this.avatars.clipDuration(a.animal, actor.action.clip) ?? 3;
-      if (now - actor.action.start > seconds * 1000) actor.action = null;
+      const { action } = actor;
+      const seconds = this.avatars.clipDuration(a.animal, action.clip, a.back);
+      if (action.then) this.avatars.clipDuration(a.animal, action.then, a.back);
+      if (seconds === null) {
+        action.asked ??= now;
+        action.start = now;
+        if (now - action.asked > 3000) actor.action = null; // not served
+      } else if (now - action.start >= seconds * 1000) {
+        actor.action = action.then ? { clip: action.then, start: action.start + seconds * 1000 } : null;
+      }
+      if (seconds !== null && actor.action) this.hear(actor, actor.action.clip, actor.action.start, now);
       a.animation = actor.action?.clip ?? 'idle';
-      a.animationStart = actor.action?.start ?? 0;
+      a.animationStart = actor.action?.start ?? -actor.phase;
     } else {
       const { pose } = actor;
       const seconds = pose?.then && this.avatars.clipDuration(a.animal, pose.clip);
       if (seconds && now - pose.start > seconds * 1000) actor.pose = { clip: pose.then!, start: now };
+      if (actor.pose?.audible) this.hear(actor, actor.pose.clip, actor.pose.start, now);
       a.animation = actor.pose?.clip ?? 'idle';
-      a.animationStart = actor.pose?.start ?? 0;
+      a.animationStart = actor.pose?.start ?? -actor.phase;
     }
   }
 
@@ -568,6 +600,26 @@ export abstract class IsoView {
     this.camX = at.px;
     this.camY = at.py + AVATAR_HEIGHT / 2;
     this.panned = false;
+  }
+
+  /** Moves the camera to `to` and stays there; null brings it back to the avatar. */
+  protected lookAt(to: WorldPoint | null, zoom: number): void {
+    this.shot = { to, zoom, start: performance.now(), from: { x: this.camX, y: this.camY, zoom: this.zoom } };
+  }
+
+  private stepShot(now: number, local?: IsoActor): void {
+    const { shot } = this;
+    if (!shot) return;
+    const t = Math.min(1, (now - shot.start) / 400);
+    const e = 1 - (1 - t) ** 3;
+    const to = shot.to ?? (local ? { px: local.px, py: local.py + AVATAR_HEIGHT / 2 } : { px: this.camX, py: this.camY });
+    this.camX = shot.from.x + (to.px - shot.from.x) * e;
+    this.camY = shot.from.y + (to.py - shot.from.y) * e;
+    this.setZoom(shot.from.zoom + (shot.zoom - shot.from.zoom) * e);
+    if (t === 1 && !shot.to) {
+      this.shot = null;
+      this.panned = false;
+    }
   }
 
   protected setZoom(zoom: number): void {
@@ -616,7 +668,9 @@ export abstract class IsoView {
         this.canvas.setPointerCapture(e.pointerId);
         const p = at(e);
         this.pointers.set(e.pointerId, p);
-        if (this.pointers.size === 1) {
+        if (this.grab) this.grab('down', p.x, p.y);
+        else if (this.shot) return;
+        else if (this.pointers.size === 1) {
           this.drag = { ...p, camX: this.camX, camY: this.camY, moved: false };
         } else {
           this.drag = null;
@@ -635,7 +689,8 @@ export abstract class IsoView {
         }
         const p = at(e);
         this.pointers.set(e.pointerId, p);
-        if (this.pinch && this.pointers.size === 2) {
+        if (this.grab) this.grab('move', p.x, p.y);
+        else if (this.pinch && this.pointers.size === 2) {
           if (this.pinch.dist > 10) this.setZoom((this.pinch.zoom * spread()) / this.pinch.dist);
         } else if (this.drag) {
           const dx = p.x - this.drag.x;
@@ -652,13 +707,12 @@ export abstract class IsoView {
     );
     const release = (e: PointerEvent, tap: boolean) => {
       if (!this.pointers.delete(e.pointerId)) return;
+      const p = at(e);
+      this.grab?.('up', p.x, p.y);
       const clicked = tap && this.drag && !this.drag.moved;
       this.pinch = null;
       this.drag = null;
-      if (clicked) {
-        const p = at(e);
-        this.tap(p.x, p.y);
-      }
+      if (clicked && !this.grab) this.tap(p.x, p.y);
     };
     this.canvas.addEventListener('pointerup', (e) => release(e, true), { signal });
     this.canvas.addEventListener('pointercancel', (e) => release(e, false), { signal });
@@ -666,7 +720,7 @@ export abstract class IsoView {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+        if (!this.shot) this.setZoom(this.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
       },
       { passive: false, signal },
     );
@@ -715,7 +769,8 @@ export abstract class IsoView {
     for (const actor of this.actors.values()) this.stepActor(actor, dt, now);
     this.stepPets(dt);
     const local = this.actors.get(this.localAid);
-    if (local && !this.panned) {
+    this.stepShot(now, local);
+    if (local && !this.panned && !this.shot) {
       const follow = Math.min(1, dt * 6);
       this.camX += (local.px - this.camX) * follow;
       this.camY += (local.py + AVATAR_HEIGHT / 2 - this.camY) * follow;

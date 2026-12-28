@@ -10,8 +10,6 @@ export const KICK_GOAL = 4;
 export interface Kick {
   aid: string;
   type: number;
-  /** Milliseconds the kick itself takes before the ball leaves. */
-  delay: number;
   from: WorldPoint;
   path: Array<WorldPoint & { ms: number }>;
 }
@@ -26,7 +24,6 @@ export function decodeKick(b: Uint8Array): Kick {
   return {
     aid: pbFirstBigInt(b, 1).toString(),
     type: pbFirstNumber(b, 7),
-    delay: pbFirstNumber(b, 8),
     from: at(pbFirstBytes(b, 3)),
     path: pbAllBytes(b, 4).map((p, i) => ({ ...at(p), ms: ms[i] ?? 0 })),
   };

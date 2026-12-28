@@ -338,6 +338,15 @@ export interface DiaryIntro {
   totalVisitor: number;
   todayVisitor: number;
   obsProfileImagePath: string;
+  skinId?: string;
+}
+
+/** Colours of a Diary skin by the number of the part they are for (`skin_info.json`). */
+export async function diarySkin(id = 'default'): Promise<Record<number, string>> {
+  const s = await api<{ resourceNumber: number; version: number }>(`/v4/diary2/skinInfo/Android?diary_skin_id=${encodeURIComponent(id)}`);
+  const five = (n: number) => String(n).padStart(5, '0');
+  const { result } = (await (await fetch(`/arts_diaryskin_en_${five(s.version)}/${five(s.resourceNumber)}/UIImage_hd/skin_info.json`)).json()) as { result: Array<{ id: number; color?: string; textColor?: string }> };
+  return Object.fromEntries(result.map((r) => [r.id, r.color ?? r.textColor ?? '']));
 }
 export const diaryIntro = (aid: string) => api<DiaryIntro>(`/v4/diary2/intro/${aid}`);
 /** The save replaces every field of the intro, so the others go back as they came. */
@@ -422,6 +431,8 @@ export interface GuestbookRow {
   guestAvtNo: string;
   guestNickname: string;
   obsProfileImagePath: string;
+  /** What the writer wore, drawn by the server. */
+  guestWholeProfile?: string;
   content: string;
   regYmdt: string;
   secret: boolean;

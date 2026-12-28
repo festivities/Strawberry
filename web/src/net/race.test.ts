@@ -54,7 +54,7 @@ describe('the ball of LINE Stadium', () => {
     pbConcat(pbVarint(1, 12), pbBytes(3, point(0, 0)), pbBytes(4, point(100, 0)), pbBytes(4, point(100, 90)), pbVarint(7, 4), pbVarint(8, 400), pbVarint(9, 200), pbVarint(9, 1000)),
   );
   it('rolls to the touchline, bounces on and comes to rest where the server says', () => {
-    expect(kick).toMatchObject({ aid: '12', type: 4, delay: 400 });
+    expect(kick).toMatchObject({ aid: '12', type: 4 });
     expect(ballAt(kick, 100)).toMatchObject({ px: 50, py: 0, height: 0 });
     expect(ballAt(kick, 200 + 350, 60)).toMatchObject({ px: 100, py: 30, height: 60 });
     expect(ballAt(kick, 200 + 700).py).toBeCloseTo(60);

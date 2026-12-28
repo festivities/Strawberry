@@ -11,6 +11,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
 import { isPhone } from '../ui/dom';
+import { GatherGame } from './gatherGame';
 import { interiorCorner } from './interior';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
@@ -98,6 +99,10 @@ export class GardenRenderer extends IsoView {
   private fishMoveAt = 0;
   /** When the house's door began to open; 0 while it is shut. */
   private doorAt = 0;
+  /** Whether essence and ore can be gathered; while they come back only their base is left. */
+  private gatherable = true;
+  private game: { play: GatherGame; at: { px: number; py: number; top: number }; zoom: number } | null = null;
+  private readonly gathering = new EffectSet(this.cache, () => this.cdnHost, 'ncraft_effect.aniproj', 'ncraft_effect/');
   private buttons: GardenButton[] = [];
   private readonly buttonArt = new Map<string, EffectSet>();
 
@@ -131,6 +136,10 @@ export class GardenRenderer extends IsoView {
     this.fishCount = count;
   }
 
+  setGatherable(on: boolean): void {
+    this.gatherable = on;
+  }
+
   /** Every 12 seconds each fish moves on to a water tile beside its own [S] `OnUpdateMoveFish` 0x1f88a08. */
   private moveFish(now: number): void {
     const water = this.mapObjects.filter(
@@ -153,7 +162,12 @@ export class GardenRenderer extends IsoView {
 
   protected override inUse(o: PlacedObject): { start: number; once: boolean } | null {
     if (this.fish.has((o as MapPackObject).idx)) return { start: 0, once: false };
-    return this.doorAt && (o as NpcObject).npc?.npcIndex === NPC_HOUSE ? { start: this.doorAt, once: true } : null;
+    const { npc } = o as Partial<NpcObject>;
+    if (!npc) return null;
+    // The crystals [S] `NaGardenInNpcOre`/`EssenceTree::PostLinkInteriorObject` 0x1f88410: this animation runs from the
+    // start and stops only while they grow back (`SetObjectStatusByRegenTime` 0x1f4fc34).
+    if (this.gatherable && ['ore', 'essence'].includes(classifyGardenNpc(npc).kind)) return { start: 0, once: false };
+    return this.doorAt && npc.npcIndex === NPC_HOUSE ? { start: this.doorAt, once: true } : null;
   }
 
   setButtons(buttons: GardenButton[]): void {
@@ -220,7 +234,59 @@ export class GardenRenderer extends IsoView {
   /** Walks next to a spot, then runs its action. */
   approach(npc: GardenNpc, done: () => void): void {
     const o = this.npcs.find((n) => n.npc.serial === npc.serial) ?? this.mapObjects.find((m) => this.fishSpots.get(m.idx)?.serial === npc.serial);
-    this.walkTo({ px: npc.px, py: npc.py - 40 }, done, o ? this.markOver(o) : npc);
+    // In front of the ore or tree on its right, so that the tool in the hand reaches it.
+    const info = o && ['ore', 'essence'].includes(classifyGardenNpc(npc).kind) && this.sprites.get(o.code, o.dir)?.info;
+    this.walkTo(o && info ? this.tilePx(o.tx + info.sizeX, o.ty + 1) : { px: npc.px, py: npc.py - 40 }, done, o ? this.markOver(o) : npc);
+  }
+
+  /**
+   * The gathering game: the camera goes up to the thing at 1.5 times the size and takes every touch
+   * [S] `NaGardenTouchGameManager::SetCameraInfo` 0x1fc66b4.
+   */
+  playGather(npc: GardenNpc, stages: number, patience: number, touch: () => Promise<boolean>, over: (won: boolean) => void): void {
+    const kind = classifyGardenNpc(npc).kind;
+    const o = this.npcs.find((n) => n.npc.serial === npc.serial);
+    const me = this.actors.get(this.localAid);
+    const info = o && this.sprites.get(o.code, o.dir)?.info;
+    if (!o || !me || !info || (kind !== 'ore' && kind !== 'essence')) return over(false);
+    const c = this.tilePx(o.tx, o.ty);
+    const corner = interiorCorner(info, c.px, c.py);
+    const tiles = info.sizeX + info.sizeY;
+    const at = { px: corner.left + tiles * 20 + 10, py: corner.bottom + tiles * 10 + info.height / 4, top: corner.bottom + tiles * 10 + info.height / 2 };
+    me.dir = me.px > at.px ? 3 : 0;
+    const pose = (clip: string | null, once = false) => {
+      me.pose = clip && !once ? { clip, start: performance.now(), audible: true } : null;
+      me.action = clip && once ? { clip, start: performance.now() } : null;
+    };
+    for (const step of ['act', 'surprise', 'like', 'fail']) this.avatars.clipDuration(me.appearance.animal, `${kind === 'ore' ? 'mining' : 'absorb'}_${step}`);
+    const play = new GatherGame(kind, stages, patience, this.gathering, { touch, pose, over });
+    this.game = { play, at, zoom: this.zoom };
+    this.lookAt(at, Math.max(1.5, this.zoom));
+    this.grab = (type, x, y) => play.pointer(type, x, y, this.width);
+  }
+
+  /** The rays behind a won item, as long as its popup stands. */
+  shine(canvas: HTMLCanvasElement): void {
+    const ctx = canvas.getContext('2d')!;
+    const start = performance.now();
+    const frame = (now: number) => {
+      if (!canvas.isConnected) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.translate(canvas.width / 2, canvas.height / 2 + 125); // its light stands 62.5 pt over its origin (ITEM and EFFECT of the layout)
+      this.gathering.draw(ctx, '003_col_item_eff', now - start);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+
+  /** The game is over: the avatar stands up straight and the camera comes back. */
+  endGather(): void {
+    const me = this.actors.get(this.localAid);
+    if (!this.game) return;
+    if (me) me.pose = me.action = null;
+    this.lookAt(null, this.game.zoom);
+    this.game = this.grab = null;
   }
 
   protected override objects(): Iterable<PlacedObject> {
@@ -246,7 +312,11 @@ export class GardenRenderer extends IsoView {
   }
 
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
-    this.drawButtons(ctx, now);
+    const { game } = this;
+    if (game) {
+      const p = this.toScreen(game.at.px, game.at.py);
+      game.play.draw(ctx, this.width, this.height, now, { ...p, top: this.toScreen(0, game.at.top).y }, this.scale);
+    } else this.drawButtons(ctx, now);
     this.moveFish(now);
   }
 

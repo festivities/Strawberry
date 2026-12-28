@@ -5,6 +5,7 @@ import {
   diaryAlbum,
   diaryComments,
   diaryIntro,
+  diarySkin,
   diaryPosts,
   eraseComment,
   eraseDiary,
@@ -25,12 +26,17 @@ import {
 } from '../../net/gameApi';
 import { fetchProfile, formatChatTime, resolveProfilePhotoUrl } from '../../net/socialApi';
 import { sendReport, type Subject } from '../../net/safety';
-import { art, ask, errorText, esc, face, icon, tell } from '../dom';
+import { art, ask, choose, errorText, esc, face, icon, tell } from '../dom';
 import { reportAvatar } from '../report';
 import { type Screen, type ScreenHost } from './host';
 import { avatarPicScreen } from './avatarPic';
 
-export const when = (ms: string): string => formatChatTime(Math.floor(Number(ms) / 1000));
+/** `7h` for a day, then the date. */
+export function when(ms: string): string {
+  const minutes = Math.floor((Date.now() - Number(ms)) / 60_000);
+  if (minutes >= 0 && minutes < 60) return `${Math.max(1, minutes)}m`;
+  return minutes >= 0 && minutes < 1440 ? `${Math.floor(minutes / 60)}h` : formatChatTime(Math.floor(Number(ms) / 1000));
+}
 const photo = (path: string): string => (/^https?:/.test(path) ? path : `/${path.replace(/^\//, '')}`);
 /** Runs an action from a button; a refusal shows the original's message. */
 const attempt = async (run: () => Promise<unknown>): Promise<boolean> => {
@@ -86,21 +92,30 @@ export function diaryScreen(aid: string, name: string): Screen {
   let tab: string = DIARY_TABS[0][0];
   return {
     title: 'Diary',
-    look: 'lp-theme-diary',
+    bare: true,
     async draw(body, host) {
       const own = aid === host.game.aid();
       const [intro, player] = await Promise.all([diaryIntro(aid), fetchProfile(aid)]);
+      const skin = await diarySkin(intro.skinId || undefined).catch(() => ({}) as Record<number, string>);
+      for (const [name, part] of [['', 1], ['-on', 10], ['-off', 11], ['-name', 12], ['-count', 8]] as const) {
+        if (/^#[0-9a-f]{6}$/i.test(skin[part] ?? '')) body.style.setProperty(`--skin${name}`, skin[part]);
+      }
       const pic = resolveProfilePhotoUrl(player.obsProfileImagePath, player.profileImageUrl);
       body.innerHTML = `
+        <section class="lp-sheet lp-screen lp-theme-diary lp-diary-home" aria-label="Diary">
         <header class="lp-diary-top">
-          <span class="sb-ava-circle">${pic ? art(pic) : ''}</span>
+          <button class="lp-diary-back" type="button" aria-label="Back">${uiArt('btn_back01')}</button>
+          ${own ? `<button class="lp-diary-new" type="button" aria-label="Diary Entry">${uiArt('btn_new01')}</button>` : ''}
+          <span class="lp-diary-pic">${pic ? art(pic) : ''}</span>
           ${own ? `<button class="lp-diary-set" type="button" aria-label="Diary Intro Settings">${uiArt('btn_setting01')}</button>` : ''}
           <h3>${esc(intro.diaryName || name)}</h3>
           ${intro.introduce ? `<p>${esc(intro.introduce)}</p>` : ''}
           <small>${counters(intro)}</small>
         </header>
         <nav class="lp-diary-tabs">${DIARY_TABS.map(([id, label]) => `<button type="button" data-id="${id}" aria-label="${label}">${icon(`btn_tab_${id}`)}</button>`).join('')}</nav>
-        <div class="lp-diary"></div>`;
+        <div class="lp-diary"></div></section>`;
+      body.querySelector('.lp-diary-back')!.addEventListener('click', () => host.back());
+      body.querySelector('.lp-diary-new')?.addEventListener('click', () => host.open(writeScreen()));
       body.querySelector('.lp-diary-set')?.addEventListener('click', () => host.open(introScreen(intro)));
       const erased = () => {
         intro.diaryCount--;
@@ -212,7 +227,6 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only,
   if (!only && !(await attempt(async () => ({ items: posts, lastData: last } = await diaryPosts(aid))))) return;
   const draw = () => {
     page.innerHTML = `
-      ${aid === me && !only ? `<button class="lp-btn lp-btn-coral lp-write" type="button" data-act="write">Diary Entry</button>` : ''}
       ${posts.length ? posts.map((p) => postCard(p, me, picture)).join('') : '<div class="sb-empty">No entries.</div>'}
       ${last ? '' : '<button class="lp-btn lp-btn-white" type="button" data-act="more">More</button>'}`;
   };
@@ -221,8 +235,7 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only,
     const btn = (e.target as Element).closest<HTMLElement>('[data-act]');
     if (!btn) return;
     const post = posts.find((p) => p.diaryNo === btn.closest<HTMLElement>('[data-no]')?.dataset.no);
-    if (btn.dataset.act === 'write') host.open(writeScreen());
-    else if (btn.dataset.act === 'more') {
+    if (btn.dataset.act === 'more') {
       await attempt(async () => {
         const next = await diaryPosts(aid, posts[posts.length - 1].diaryNo);
         posts = [...posts, ...next.items];
@@ -378,42 +391,50 @@ async function guests(page: HTMLElement, host: ScreenHost, aid: string): Promise
   page.innerHTML = '<div class="sb-empty">Loading</div>';
   await attempt(async () => {
     const me = host.game.aid();
-    const { items } = await guestbook(aid);
+    const [{ items }, mine] = await Promise.all([guestbook(aid), fetchProfile(me)]);
+    const whole = (path?: string) => `<span class="lp-guest-body">${path ? art(path) : ''}</span>`;
     page.innerHTML = `
-      <form class="lp-form"><input class="sb-input" name="text" maxlength="300" placeholder="Write a message in the guestbook." aria-label="Write in Guestbook" />
-        <div class="sb-btn-row"><label class="lp-check"><input type="checkbox" name="secret" /> Secret Message</label><button class="lp-btn lp-btn-green lp-btn-sm" type="submit">Send</button></div>
+      <form class="lp-guest lp-guest-write">
+        ${whole(mine.wholeBody)}
+        <div><b>${esc(mine.name)}</b><textarea name="text" maxlength="300" placeholder="Write your message here." aria-label="Write in Guestbook"></textarea>
+          <p><label><input type="checkbox" name="secret" />Make this a secret message</label><button type="submit">Send</button></p></div>
       </form>
-      <div class="lp-list">${
-        items.length
-          ? items
-              .map((g) => {
-                const pic = resolveProfilePhotoUrl(g.obsProfileImagePath, '');
-                return `<div class="lp-row lp-row-text"><span class="sb-ava-circle">${pic ? art(pic) : ''}</span><div><button class="lp-link" type="button" data-aid="${esc(g.guestAvtNo)}">${esc(g.guestNickname)}</button>${g.secret ? ' <small>Secret Message</small>' : ''}<p>${esc(g.content)}</p>${(g.reply ?? [])
-                  .map(
-                    (r) =>
-                      `<p class="lp-answer"><b>${esc(r.replyNickname)}</b> ${esc(r.content)}${r.replyAvtNo === me || aid === me ? `<button class="lp-link" type="button" data-unreply="${esc(r.replyHistNo)}">Delete</button>` : ''}${r.replyAvtNo === me ? '' : `<button class="lp-link" type="button" data-report="${esc(r.replyHistNo)}" data-parent="${esc(g.guestHistNo)}">Report</button>`}</p>`,
-                  )
-                  .join('')}</div><time>${esc(when(g.regYmdt))}</time>${aid === me || g.guestAvtNo === me ? `<button class="lp-link" type="button" data-reply="${esc(g.guestHistNo)}">Write Back</button><button class="lp-link" type="button" data-erase="${esc(g.guestHistNo)}">Delete</button>` : ''}${g.guestAvtNo === me ? '' : `<button class="lp-link" type="button" data-report="${esc(g.guestHistNo)}">Report</button>`}</div>`;
-              })
-              .join('')
-          : '<div class="sb-empty">There are no messages \nin this guestbook yet.</div>'
-      }</div>`;
+      ${
+        items
+          .map(
+            (g) => `<article class="lp-guest">
+              <button class="lp-guest-body" type="button" data-aid="${esc(g.guestAvtNo)}" aria-label="${esc(g.guestNickname)}">${g.guestWholeProfile ? art(`/${g.guestWholeProfile.replace(/^\//, '')}`) : ''}</button>
+              <div><b>${g.secret ? uiArt('diary_guestbook_ic_secret') : ''}${esc(g.guestNickname)}</b><time>${esc(when(g.regYmdt))}</time>${g.secret ? '<small>Secret Message</small>' : ''}<p>${esc(g.content)}</p>
+              ${aid === me || g.guestAvtNo === me ? `<button class="lp-guest-reply" type="button" data-reply="${esc(g.guestHistNo)}">${uiArt('diary_guestbook_ic_reply')}Reply</button>` : ''}</div>
+              <button class="lp-guest-more" type="button" data-more="${esc(g.guestHistNo)}" aria-label="More"></button>
+              ${(g.reply ?? [])
+                .map((r) => `<section>${uiArt('diary_guestbook_ic_reply')}<b>${esc(r.replyNickname)}</b><time>${esc(when(r.regYmdt))}</time><p>${esc(r.content)}</p><button class="lp-guest-more" type="button" data-more="${esc(r.replyHistNo)}" data-parent="${esc(g.guestHistNo)}" aria-label="More"></button></section>`)
+                .join('')}
+            </article>`,
+          )
+          .join('') || `<div class="lp-guest-none">${uiArt('diary_no_contents_guestbook')}There are no messages \nin this guestbook yet.</div>`
+      }`;
     openProfiles(page, host);
     const again = (ok: boolean) => ok && void guests(page, host, aid);
     const on = (key: string, run: (e: HTMLElement) => Promise<boolean>) =>
       page.querySelectorAll<HTMLElement>(`[data-${key}]`).forEach((b) => b.addEventListener('click', () => void run(b).then(again)));
-    on('erase', async (b) => (await ask('Do you want to delete \nthis message?')) && (await attempt(() => eraseGuestbook(aid, b.dataset.erase!))));
-    on('unreply', async (b) => (await ask('Do you want to delete \nthis message?')) && (await attempt(() => eraseReply(aid, b.dataset.unreply!))));
     on('reply', async (b) => {
       host.open(answerScreen(aid, b.dataset.reply!));
       return false;
     });
-    on('report', async (b) => {
-      const parent = b.dataset.parent;
-      const entry = items.find((g) => g.guestHistNo === (parent ?? b.dataset.report))!;
-      const reply = entry.reply?.find((r) => r.replyHistNo === b.dataset.report);
-      if (parent && reply) await report(reply.replyAvtNo, reply.replyNickname, { kind: 'guestbookreply', ref: reply.replyHistNo, host: aid, parent });
-      else await report(entry.guestAvtNo, entry.guestNickname, { kind: 'guestbook', ref: entry.guestHistNo, host: aid });
+    on('more', async (b) => {
+      const entry = items.find((g) => g.guestHistNo === (b.dataset.parent ?? b.dataset.more))!;
+      const reply = b.dataset.parent ? entry.reply?.find((r) => r.replyHistNo === b.dataset.more) : undefined;
+      const writer = reply?.replyAvtNo ?? entry.guestAvtNo;
+      const can = [...(aid === me || writer === me ? ['Delete'] : []), ...(writer === me ? [] : ['Report'])];
+      const pick = can[await choose('', can)];
+      if (pick === 'Delete') {
+        if (!(await ask('Do you want to delete \nthis message?'))) return false;
+        return attempt(() => (reply ? eraseReply(aid, reply.replyHistNo) : eraseGuestbook(aid, entry.guestHistNo)));
+      }
+      if (pick !== 'Report') return false;
+      if (reply) await report(writer, reply.replyNickname, { kind: 'guestbookreply', ref: reply.replyHistNo, host: aid, parent: entry.guestHistNo });
+      else await report(writer, entry.guestNickname, { kind: 'guestbook', ref: entry.guestHistNo, host: aid });
       return false;
     });
     page.querySelector('form')?.addEventListener('submit', async (e) => {

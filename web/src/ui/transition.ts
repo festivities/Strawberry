@@ -4,15 +4,24 @@ import { EffectSet } from '../avatar/effects';
 import { AssetCache } from '../net/cache';
 import { uiImage } from '../world/isoView';
 
-/** Where the player goes: leaves close over a Garden, clouds over a room, Squares and Circles have a page of their own. */
-export type Move = 'mygarden' | 'garden' | 'cloud' | 'square' | 'circle';
+/**
+ * Where the player goes: leaves close over a Garden, clouds over a room, a curtain on the way out of one, Squares and
+ * Circles have a page of their own. Every other way keeps the old screen under the loading ring until the new one stands:
+ * scene action 9, 10 and 0 of Friends, Chat, Diary, News, shops and closet, and 13 out of a Square [S] callers of
+ * `CSceneManager::changePrev` 0x1c8cbc8 and `changeToMyGarden` 0x1c8c240.
+ */
+export type Move = 'mygarden' | 'garden' | 'cloud' | 'curtain' | 'square' | 'circle' | 'wait';
 
 /** Symbols of `cloudts.aniproj` [S] `NaSceneLoadingActionLayer::GetActionAniSymbolName` 0x1c8535c and `ShowGardenLoadingAnimation` 0x1c8a6ec. */
 const CURTAINS = {
   mygarden: { name: '000_garden', wait: '00_loading_mygarden' },
   garden: { name: '000_garden', wait: '01_loading_friendgarden' },
   cloud: { name: 'cloud', wait: 'loading' },
+  curtain: { name: 'curtain', wait: 'loading' },
 } as const;
+
+/** A change that takes less shows no ring. */
+const RING_AFTER = 150;
 
 /** `WorldLoading.plist` and `Circle_Loading.plist`; places in points from the middle, up is positive. */
 const PAGES = {
@@ -37,6 +46,23 @@ const FONT = "'Noto Sans Variable', 'Noto Sans', sans-serif";
 
 const isPage = (m: Move): m is keyof typeof PAGES => m in PAGES;
 
+/** A picture of the screen as it is now, laid over it. */
+function freeze(): HTMLElement | null {
+  const main = document.getElementById('sb-main');
+  if (!main) return null;
+  const still = main.cloneNode(true) as HTMLElement;
+  const from = main.querySelectorAll('canvas');
+  still.querySelectorAll('canvas').forEach((c, i) => from[i].width && c.getContext('2d')?.drawImage(from[i], 0, 0));
+  for (const e of [still, ...still.querySelectorAll('[id]')]) e.removeAttribute('id');
+  const r = main.getBoundingClientRect();
+  Object.assign(still.style, { position: 'fixed', zIndex: '50', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, margin: '0' });
+  still.inert = true;
+  main.after(still);
+  const tops = [...main.querySelectorAll('*')].map((e) => e.scrollTop);
+  still.querySelectorAll('*').forEach((e, i) => tops[i] && (e.scrollTop = tops[i]));
+  return still;
+}
+
 interface Running {
   move: Move;
   phase: 'in' | 'hold' | 'out';
@@ -55,6 +81,7 @@ class SceneTransition {
   private readonly avatars = new AvatarEngine();
   private avatar: AvatarAppearance | null = null;
   private canvas: HTMLCanvasElement | null = null;
+  private still: HTMLElement | null = null;
   private now: Running | null = null;
   private waiting: Array<() => void> = [];
 
@@ -87,15 +114,16 @@ class SceneTransition {
       Object.assign(this.now, { change: null, ready });
       return change();
     }
-    const shown = isPage(move) || this.curtain.ready(CURTAIN_SYMBOLS); // a page fills in as its pictures arrive
+    const shown = isPage(move) || move === 'wait' || this.curtain.ready(CURTAIN_SYMBOLS); // a page fills in as its pictures arrive
     if (!shown || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
-    const straight = covered || isPage(move);
+    const straight = covered || isPage(move) || move === 'wait';
+    if (move === 'wait') this.still = freeze();
     this.now = { move, phase: straight ? 'hold' : 'in', start: performance.now(), change: straight ? null : change, ready, tip: TIPS[Math.floor(Math.random() * TIPS.length)] };
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'lp-transition';
     document.body.append(this.canvas);
     if (move === 'garden') soundEngine.playSfx('loading_bell');
-    if (!isPage(move) && move !== 'cloud') soundEngine.playSfx('loading_open');
+    if (move === 'garden' || move === 'mygarden') soundEngine.playSfx('loading_open');
     if (straight) change();
     this.frame(performance.now());
   }
@@ -117,13 +145,16 @@ class SceneTransition {
     ctx.translate(w / 2, h / 2);
     const ms = Math.max(0, now - t.start);
     if (isPage(t.move)) this.drawPage(ctx, PAGES[t.move], t, ms, w, h);
+    else if (t.move === 'wait') ms > RING_AFTER && this.drawRing(ctx, 'loading', ms, Math.max(w / 640, h / 1136));
     else this.drawCurtain(ctx, CURTAINS[t.move], t, ms, w, h);
     requestAnimationFrame(this.frame);
   };
 
   private advance(t: Running, now: number): void {
     const ms = now - t.start;
-    const length = isPage(t.move) ? 200 : this.curtain.duration(`${CURTAINS[t.move].name}_${t.phase}`);
+    if (t.move === 'wait' && !t.ready() && ms < MAX_HOLD) return;
+    if (t.move === 'wait') t.phase = 'out';
+    const length = t.move === 'wait' ? 0 : isPage(t.move) ? 200 : this.curtain.duration(`${CURTAINS[t.move].name}_${t.phase}`);
     if (t.phase === 'in' && ms >= length) {
       Object.assign(t, { phase: 'hold', start: now });
       const { change } = t;
@@ -131,10 +162,13 @@ class SceneTransition {
       change?.();
     } else if (t.phase === 'hold' && ms >= MIN_HOLD && (t.ready() || ms >= MAX_HOLD)) {
       Object.assign(t, { phase: 'out', start: now });
-      if (!isPage(t.move)) soundEngine.playSfx(t.move === 'cloud' ? 'cloud_out' : 'loading_close');
+      if (t.move === 'cloud') soundEngine.playSfx('cloud_out');
+      else if (t.move === 'garden' || t.move === 'mygarden') soundEngine.playSfx('loading_close');
     } else if (t.phase === 'out' && ms >= length) {
       this.canvas?.remove();
       this.canvas = null;
+      this.still?.remove();
+      this.still = null;
       this.now = null;
       for (const done of this.waiting.splice(0)) done();
     }
@@ -146,10 +180,15 @@ class SceneTransition {
     ctx.scale(s, s);
     this.curtain.draw(ctx, `${c.name}_${t.phase}`, t.phase === 'hold' ? 0 : ms, false); // the hold is a single frame
     if (t.phase === 'hold') {
-      const sign = Math.min(1, 1.1 / s); // the sign in the middle does not grow with a wide screen
-      ctx.scale(sign, sign);
-      this.curtain.draw(ctx, c.wait, ms);
+      ctx.scale(1 / s, 1 / s);
+      this.drawRing(ctx, c.wait, ms, s);
     }
+  }
+
+  private drawRing(ctx: CanvasRenderingContext2D, symbol: string, ms: number, s: number): void {
+    const sign = Math.min(s, 1.1); // the sign in the middle does not grow with a wide screen
+    ctx.scale(sign, sign);
+    this.curtain.draw(ctx, symbol, ms);
   }
 
   private drawPage(ctx: CanvasRenderingContext2D, p: (typeof PAGES)[keyof typeof PAGES], t: Running, ms: number, w: number, h: number): void {

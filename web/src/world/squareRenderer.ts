@@ -1,5 +1,5 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
-import { skinNumber } from '../avatar/colors';
+import { ACTION_CLIPS, skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
 import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, NPC_RIDE, RIDE_RACE, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
@@ -32,7 +32,9 @@ export interface SquareRendererCallbacks {
 
 interface Ball extends WorldPoint {
   serial: number;
-  /** Its flight, from the moment the foot moves. */
+  /** How far it is turned; it lies the way it came to rest [S] `NaWorldSoccerBall::EndBallAction` 0x1df275c. */
+  turn: number;
+  /** Its flight, from the end of the wind-up. */
   kick: { path: Kick; start: number; height: number } | null;
 }
 
@@ -101,7 +103,20 @@ export class SquareRenderer extends IsoView {
     this.npcs = npcs;
     this.floats.clear();
     const ball = npcs.find((n) => n.kind === NPC_BALL);
-    this.ball = ball ? { serial: ball.serial, px: ball.px, py: ball.py, kick: null } : null;
+    this.ball = ball ? { serial: ball.serial, px: ball.px, py: ball.py, turn: 0, kick: null } : null;
+    if (ball) this.readyKicks();
+  }
+
+  /** Paints a player's head and shoulders into a round picture. */
+  drawFace(aid: string, canvas: HTMLCanvasElement): void {
+    const look = this.actors.get(aid)?.appearance;
+    const ctx = canvas.getContext('2d');
+    if (!look || !ctx) return;
+    ctx.fillStyle = '#e0dfe6';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const s = canvas.width / 150;
+    this.avatars.setAppearance({ ...look, animation: 'idle', animationStart: 0, back: false, facingRight: true });
+    this.avatars.draw(ctx, 0, canvas.width / 2, canvas.height + 67 * s, s);
   }
 
   /** Somebody kicked the ball. */
@@ -109,8 +124,18 @@ export class SquareRenderer extends IsoView {
     const actor = this.actors.get(path.aid);
     if (!this.ball || !actor || path.path.length === 0) return;
     actor.route = [];
-    this.playAction(path.aid, KICK_ACTIONS[path.type] ?? 125);
-    Object.assign(this.ball, path.from, { kick: { path, start: performance.now(), height: 50 + Math.random() * 30 } });
+    const action = KICK_ACTIONS[path.type] ?? 125;
+    this.playAction(path.aid, action);
+    // Message 12383 at the end of the wind-up sends the ball off [S] `_ReceiveKickBall_2_0`.
+    const windUp = this.avatars.clipDuration(actor.appearance.animal, ACTION_CLIPS[action], actor.appearance.back) ?? 0.2;
+    Object.assign(this.ball, path.from, { kick: { path, start: performance.now() + windUp * 1000, height: 50 + Math.random() * 30 } });
+  }
+
+  /** Has the clips of a kick at hand before the first one. */
+  private readyKicks(): void {
+    for (const animal of [false, true])
+      for (const back of [false, true])
+        for (const clip of ['w_pass_r', 'w_pass', 'w_shoot_r', 'w_shoot', 'w_pass_miss']) this.avatars.clipDuration(animal, clip, back);
   }
 
   /** The server puts the ball back, for example after a goal. */
@@ -251,12 +276,14 @@ export class SquareRenderer extends IsoView {
     if (!ball) return [];
     let height = 0;
     let spin = 0;
-    if (ball.kick) {
+    if (ball.kick && now >= ball.kick.start) {
       const { path, start, height: lift } = ball.kick;
-      const pose = ballAt(path, now - start - path.delay, lift);
-      if (now - start >= path.delay) ({ px: ball.px, py: ball.py, height, spin } = pose);
+      const pose = ballAt(path, now - start, lift);
+      ({ px: ball.px, py: ball.py, height, spin } = pose);
       if (pose.done) {
         ball.kick = null;
+        ball.turn = (ball.turn + spin) % 360;
+        spin = 0;
         if (path.type === KICK_GOAL) this.cheer(path.aid, now);
       }
     }
@@ -272,7 +299,7 @@ export class SquareRenderer extends IsoView {
     if (!img) return;
     ctx.save();
     ctx.translate(p.x, p.y - (height + 22) * scale);
-    ctx.rotate((spin * Math.PI) / 180);
+    ctx.rotate(((ball.turn + spin) * Math.PI) / 180);
     ctx.drawImage(img, -25.5 * scale, -25.5 * scale, 51 * scale, 51 * scale);
     ctx.restore();
     if (ball.kick || this.actors.get(this.localAid)?.pose) return;

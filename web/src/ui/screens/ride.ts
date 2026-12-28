@@ -10,8 +10,11 @@ const UI = '/ui_assets/UIImage_hd/';
 const point = `<img class="lp-coin" src="${UI}square_ridingpet_exchange_shop_point2.png" alt="Ride Points" />`;
 export const NO_TICKETS = 'Not enough Entry Tickets. Please check it again.';
 
-/** The Ride Exchange (`square_ridingpet_exchange_shop.plist`). `play` moves the player to the race. */
-export function rideShop(ask: SquareAsk, play: (world: Uint8Array) => void): Screen {
+/**
+ * The Ride Exchange (`square_ridingpet_exchange_shop.plist`). It has no way to the race: that waits for the race's own
+ * sign in the Square the owner picks for it.
+ */
+export function rideShop(ask: SquareAsk): Screen {
   return {
     title: 'Ride Exchange',
     look: 'lp-theme-ride',
@@ -20,7 +23,6 @@ export function rideShop(ask: SquareAsk, play: (world: Uint8Array) => void): Scr
       const cdn = host.game.cdnHost();
       body.innerHTML = `
         <div class="lp-ride-banner"><p>You can change the items below with Ride Points. Your points would be diminished according to the items after the exchange.</p><span>${point}${s.points.toLocaleString()}</span></div>
-        <button class="lp-ride-race" type="button">Riding Pet Race</button>
         <div class="lp-ride-grid lp-grow">${
           s.offers
             .map(
@@ -30,7 +32,6 @@ export function rideShop(ask: SquareAsk, play: (world: Uint8Array) => void): Scr
             .join('') || '<div class="sb-empty">Empty</div>'
         }</div>
         <p class="lp-ride-note">All your Ride Points will reset after Ride Exchange closes. Please use them all before the closure.</p>`;
-      body.querySelector('.lp-ride-race')!.addEventListener('click', () => host.open(raceScreen(ask, play)));
       body.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
         el.addEventListener('click', guard(async () => {
           const o = s.offers[Number(el.dataset.i)];

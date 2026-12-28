@@ -1,0 +1,147 @@
+import { resolveAssetUrl } from '../net/urls';
+import { art, esc } from './dom';
+
+const UI = '/ui_assets/UIImage_hd/';
+
+/** Emote pictures from the last number (10024) to the first [S] `NaSingleChatStickerManager::init` 0x171d368: file, avatar action, name. */
+const EMOTES: ReadonlyArray<readonly [string, number, string]> = [
+  ['hello', 68, 'Hello'],
+  ['iloveyou', 73, 'I love you'],
+  ['congratulate', 77, 'Congratulations'],
+  ['good', 70, 'Good'],
+  ['yes', 74, 'Yes'],
+  ['no', 75, 'No'],
+  ['byebye', 76, 'Bye bye'],
+  ['goodnight', 72, 'Good night'],
+  ['smile', 31, 'Smile'],
+  ['thankyou', 71, 'Thank you'],
+  ['tumbling', 27, 'Tumbling'],
+  ['pride', 84, 'Pride'],
+  ['fighting', 81, 'Cheer'],
+  ['surprise', 28, 'Surprise'],
+  ['question', 26, 'Question'],
+  ['nonsense', 79, 'Speechless'],
+  ['sulk', 69, 'Sulk'],
+  ['love', 30, 'Love'],
+  ['sorry', 78, 'Sorry'],
+  ['soul', 83, 'Shock'],
+  ['gloom', 80, 'Gloom'],
+  ['failure', 82, 'Failure'],
+  ['angry', 32, 'Angry'],
+  ['attack', 29, 'Attack'],
+];
+const PER_PAGE = 8;
+
+export interface ChatLine {
+  name: string;
+  text: string;
+  isWhisper?: boolean;
+}
+
+interface ChatBarOptions {
+  max: number;
+  cdn: string;
+  /** Returns false when the message could not be sent and is to stay in the field. */
+  send: (text: string) => boolean | void;
+  emote: (action: number) => void;
+  /** Opens the list of who is here; its button stands beside the chat's. */
+  members?: () => void;
+}
+
+/**
+ * Chat of the live scenes (`WorldChatNotificationBg4.plist`, `WorldChat.plist`, `WorldStickerCell.plist`): a strip with
+ * the last message that opens to the whole talk, and a yellow button that brings the field and the emote pictures.
+ * It lives beside a scene's overlay, not in it, so drawing the overlay again never takes the player's field away.
+ */
+export class ChatBar {
+  readonly root = document.createElement('div');
+  private readonly field: HTMLInputElement;
+  private readonly abort = new AbortController();
+
+  constructor(o: ChatBarOptions) {
+    const pages = Array.from({ length: Math.ceil(EMOTES.length / PER_PAGE) }, (_, p) => EMOTES.slice(p * PER_PAGE, (p + 1) * PER_PAGE));
+    this.root.className = 'lp-chat';
+    this.root.innerHTML = `
+      <div class="lp-chat-keys">
+        ${o.members ? `<button type="button" data-members aria-label="Members">${art(`${UI}btn_yellow_friendslist.png`)}</button>` : ''}
+        <button type="button" data-open aria-label="Chat">${art(`${UI}btn_yellow_chat.png`)}</button>
+      </div>
+      <button class="lp-chat-shut" type="button" aria-label="Close chat">${art(`${UI}common_deco_keyboard_down.png`)}</button>
+      <button class="lp-chat-tab" type="button" aria-label="Show the talk" aria-expanded="false">${art(`${UI}world_deco_chat_indicator.png`)}</button>
+      <div class="lp-chat-log" role="log" aria-live="polite"></div>
+      <form class="lp-chat-form">
+        <button class="lp-chat-swap" type="button" aria-label="Emotes" aria-pressed="false"></button>
+        <input type="text" id="lp-chat-text" maxlength="${o.max}" autocomplete="off" enterkeyhint="send" aria-label="Message" />
+        <button class="lp-chat-send" type="submit">Send</button>
+      </form>
+      <div class="lp-chat-emotes">
+        <div class="lp-chat-pages">${pages
+          .map(
+            (page) =>
+              `<div>${page
+                .map(([file, action, name]) => `<button type="button" data-emote="${action}" aria-label="${name}"><img src="${esc(resolveAssetUrl(`/arts_chatting_00005/action_hd/chatting_deco_action_${file}.png`, o.cdn))}" alt="${name}" loading="lazy" draggable="false" /></button>`)
+                .join('')}</div>`,
+          )
+          .join('')}</div>
+        <div class="lp-chat-dots" aria-hidden="true">${pages.map((_, i) => `<i ${i ? '' : 'data-on'}></i>`).join('')}</div>
+      </div>`;
+    const $ = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
+    this.field = $<HTMLInputElement>('input');
+    $('[data-open]').addEventListener('click', () => this.show('keys'));
+    this.root.querySelector('[data-members]')?.addEventListener('click', () => o.members?.());
+    $('.lp-chat-shut').addEventListener('click', () => this.show(null));
+    $('.lp-chat-swap').addEventListener('click', () => this.show(this.root.dataset.mode === 'emotes' ? 'keys' : 'emotes'));
+    this.field.addEventListener('focus', () => this.root.dataset.mode !== 'keys' && this.show('keys'));
+    const unfold = () => {
+      const open = this.root.toggleAttribute('data-tall');
+      $('.lp-chat-tab').setAttribute('aria-expanded', String(open));
+      $('.lp-chat-tab img').setAttribute('src', `${UI}world_deco_chat_indicator${open ? '_down' : ''}.png`);
+      this.toEnd();
+    };
+    $('.lp-chat-tab').addEventListener('click', unfold);
+    $('.lp-chat-log').addEventListener('click', () => !this.root.hasAttribute('data-tall') && unfold());
+    $<HTMLFormElement>('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = this.field.value.trim();
+      if (text && o.send(text) !== false) this.field.value = '';
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-emote]').forEach((b) => b.addEventListener('click', () => o.emote(Number(b.dataset.emote))));
+    const strip = $('.lp-chat-pages');
+    strip.addEventListener('scroll', () => {
+      const at = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
+      this.root.querySelectorAll('.lp-chat-dots i').forEach((d, i) => d.toggleAttribute('data-on', i === at));
+    });
+    // A tap on the scene puts the chat away.
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.root.isConnected) this.abort.abort();
+      else if (this.root.dataset.mode && e.target instanceof HTMLCanvasElement) this.show(null);
+    }, { signal: this.abort.signal, capture: true });
+    this.lines([]);
+  }
+
+  private show(mode: 'keys' | 'emotes' | null): void {
+    if (mode) this.root.dataset.mode = mode;
+    else delete this.root.dataset.mode;
+    this.root.querySelector('.lp-chat-swap')!.setAttribute('aria-pressed', String(mode === 'emotes'));
+    if (mode === 'keys') this.field.focus();
+    else this.field.blur();
+  }
+
+  private toEnd(): void {
+    const log = this.root.querySelector('.lp-chat-log')!;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  lines(all: readonly ChatLine[]): void {
+    const log = this.root.querySelector<HTMLElement>('.lp-chat-log')!;
+    const low = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    log.innerHTML = all.map((l) => `<p ${l.isWhisper ? 'data-whisper' : ''}><b>${esc(l.name)}:</b> ${esc(l.text)}</p>`).join('');
+    if (low) this.toEnd();
+  }
+
+  /** The field shows whom it writes to. */
+  whisperTo(name: string): void {
+    this.field.placeholder = name ? `Whisper to ${name}` : '';
+    this.root.toggleAttribute('data-whisper', name !== '');
+  }
+}

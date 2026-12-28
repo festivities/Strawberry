@@ -34,7 +34,8 @@ import {
 import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
-import { art, ask, backButton, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import { ChatBar } from './chatBar';
+import { art, ask, backButton, errorText, esc, icon, keepFocus } from './dom';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
@@ -107,7 +108,7 @@ export class RoomController {
   private partyStatus: 'disconnected' | 'connecting' | 'live' | 'error' = 'disconnected';
   private partyMembers: PartyMemberInfo[] = [];
   private chatLog: PartyChatMessage[] = [];
-  private chatDraft = '';
+  private chat: ChatBar | null = null;
 
   private visitModalOpen = false;
   private inviteModalOpen = false;
@@ -136,6 +137,16 @@ export class RoomController {
         <div id="sb-room-overlay" class="sb-room-overlay"></div>
       </div>
     `;
+    this.chat = new ChatBar({
+      max: 120,
+      cdn: this.deps.cdnHost(),
+      send: (text) => this.party?.sendChat(text) ?? false,
+      emote: (action) => {
+        this.party?.sendAction(action);
+        this.renderer?.playAction(this.selfAid, action);
+      },
+    });
+    this.container.firstElementChild!.append(this.chat.root);
 
     const canvas = this.container.querySelector<HTMLCanvasElement>('#sb-room-canvas');
     if (canvas) {
@@ -572,7 +583,8 @@ export class RoomController {
         },
         onChat: (msg) => {
           soundEngine.playSfx('chat');
-          this.chatLog = [...this.chatLog.slice(-40), msg];
+          this.chatLog = [...this.chatLog.slice(-60), msg];
+          this.chat?.lines(this.chatLog.map((m) => ({ text: m.text, name: m.aid === this.selfAid ? this.selfName : (this.partyMembers.find((p) => p.aid === m.aid)?.name ?? 'Avatar') })));
           this.renderer?.say(msg.aid, msg.text);
         },
         onAction: (aid, actType) => {
@@ -771,6 +783,7 @@ export class RoomController {
   private renderOverlay(): void {
     const host = this.container?.querySelector<HTMLElement>('#sb-room-overlay');
     if (host) keepFocus(host, () => this.drawOverlay(host));
+    if (this.chat) this.chat.root.hidden = this.partyStatus !== 'live' || this.editMode;
   }
 
   private drawOverlay(host: HTMLElement): void {
@@ -900,28 +913,6 @@ export class RoomController {
       }
 
       ${this.renderEditDrawer()}
-
-      ${
-        isLive && !this.editMode
-          ? `
-        <div class="sb-party-bar">
-          <div class="sb-party-emotes">${emoteButtons()}</div>
-          <form id="party-chat-form" class="sb-party-composer">
-            <input
-              id="party-chat-input"
-              class="sb-input"
-              type="text"
-              maxlength="120"
-              autocomplete="off"
-              value="${esc(this.chatDraft)}"
-              placeholder="Write a message"
-            />
-            <button class="lp-btn lp-btn-green lp-btn-xs" type="submit">Send</button>
-          </form>
-        </div>
-      `
-          : ''
-      }
 
       ${
         this.visitModalOpen || this.inviteModalOpen
@@ -1124,31 +1115,6 @@ export class RoomController {
         const n = Number(btn.dataset.presetLoad);
         if (n) void this.handleLoadPreset(n);
       });
-    });
-
-    // Party chat & emotes
-    host.querySelectorAll<HTMLButtonElement>('[data-emote]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const act = Number(btn.dataset.emote);
-        if (act) {
-          this.party?.sendAction(act);
-          this.renderer?.playAction(this.selfAid, act);
-        }
-      });
-    });
-
-    const chatInput = host.querySelector<HTMLInputElement>('#party-chat-input');
-    chatInput?.addEventListener('input', () => {
-      this.chatDraft = chatInput.value;
-    });
-    host.querySelector<HTMLFormElement>('#party-chat-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const txt = this.chatDraft.trim();
-      if (txt && this.party?.sendChat(txt)) {
-        this.chatDraft = '';
-        this.renderOverlay();
-        host.querySelector<HTMLInputElement>('#party-chat-input')?.focus();
-      }
     });
 
     // Visit / Invite modal

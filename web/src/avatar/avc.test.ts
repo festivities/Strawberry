@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest';
+import { faceAt, parseAvc } from './avc';
+
+it('reads faces, sounds and attachments by frame', () => {
+  const name = 'set/01_symbol';
+  const b = new DataView(new ArrayBuffer(100));
+  let o = 0;
+  const u8 = (n: number) => b.setInt8(o++, n);
+  const u16 = (n: number) => b.setInt16((o += 2) - 2, n, true);
+  u16(4);
+  u8(1); [0, 0, 0].forEach(u8); u16(1); u16(120); u16(0); u16(0);
+  u8(0);
+  u8(0);
+  u8(1); [2, -1, 3].forEach(u8); u16(0); u16(0); u16(1);
+  u16(name.length);
+  for (const c of name) u8(c.charCodeAt(0));
+  u8(7); b.setFloat32(o, -4, true); b.setFloat32(o + 4, 22, true); o += 8; u16(-1000); u8(1);
+  const frames = parseAvc(b.buffer.slice(0, o));
+  expect(frames.map((f) => Math.round(f.at * 30))).toEqual([0, 3]);
+  expect(frames[0].sounds).toEqual([120]);
+  expect(frames[1].attached).toEqual([{ symbol: name, node: 7, x: -4, y: 22, z: -1000, times: 1 }]);
+  expect(faceAt(frames, 0.05)).toEqual({ eye: 0, brow: 0, mouth: 0 });
+  expect(faceAt(frames, 0.1)).toEqual({ eye: 2, brow: 0, mouth: 3 });
+});

@@ -65,21 +65,6 @@ export function keepFocus(root: HTMLElement, render: () => void): void {
   }
 }
 
-/** Avatar actions a player can send in Squares and Room Parties, by the original's state id. */
-export function emoteButtons(): string {
-  const emotes: Array<[number, string]> = [
-    [43, 'Hello'],
-    [14, 'Joy'],
-    [31, 'Smile'],
-    [30, 'Love'],
-    [54, 'Dance'],
-    [33, 'Cry'],
-  ];
-  return emotes
-    .map(([id, name]) => `<button class="lp-chip" type="button" data-emote="${id}">${name}</button>`)
-    .join('');
-}
-
 /** The original's message box. Resolves true for the first button; Esc and `cancel` give false. */
 export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL', picture = ''): Promise<boolean> {
   const box = document.createElement('dialog');

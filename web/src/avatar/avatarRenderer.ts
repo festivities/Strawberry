@@ -7,7 +7,8 @@
 
 import { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
-import { ANIMAL_CLIPS, EffectSet, ROD_NODE, ROD_OFFSET, ROD_SYMBOLS } from './effects';
+import { faceAt, parseAvc, type AvcFrame } from './avc';
+import { ANIMAL_CLIPS, EffectSet } from './effects';
 import { parseAniprojXml, evaluateAniprojSymbol, type AnSymbol } from './aniproj';
 import { parseArtsItem, type ArtsItemPart, type ParsedArtsItem } from './artsitem';
 import { parseAvb, sampleAvbNode, type AvbFile } from './avb';
@@ -142,7 +143,8 @@ function addChildAv(parent: AvTreeNode, child: AvTreeNode, z: number): void {
 export class AvatarEngine {
   private readonly cache = new AssetCache(256);
   private cdnHost = '';
-  private readonly worldEffects = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avatar_effect_world.aniproj', 'avatar_effect/');
+  private readonly extras = new Map<string, AvcFrame[]>();
+  private readonly attachments = new Map<string, EffectSet>();
   private readonly bodyPromises = new Map<string, Promise<BodyRigAssets | null>>();
   private readonly bodyLoaded = new Map<string, BodyRigAssets>();
   private readonly itemPromises = new Map<string, Promise<LoadedItemBundle | null>>();
@@ -215,9 +217,41 @@ export class AvatarEngine {
     return null;
   }
 
-  /** Seconds one pass of a front clip takes; null until it has loaded. */
-  clipDuration(animal: boolean, name: string): number | null {
-    return this.clip(animal ? 'a' : 'h', 'f', animal ? (ANIMAL_CLIPS[name] ?? name) : name)?.duration ?? null;
+  /** Seconds one pass of a clip takes; null until it has loaded. */
+  clipDuration(animal: boolean, name: string, back = false): number | null {
+    const key = animal ? (ANIMAL_CLIPS[name] ?? name) : name;
+    this.extra(animal ? 'a' : 'h', back ? 'b' : 'f', key);
+    return this.clip(animal ? 'a' : 'h', back ? 'b' : 'f', key)?.duration ?? null;
+  }
+
+  /** Faces, sounds and attachments of a clip; empty until loaded or when it has none. */
+  private extra(set: 'h' | 'a', view: 'f' | 'b', name: string): AvcFrame[] {
+    const key = `${set}_${view}_${name}`;
+    let hit = this.extras.get(key);
+    if (!hit) {
+      this.extras.set(key, (hit = []));
+      if (!name.includes('/') && !(view === 'b' && name === 'idle')) {
+        void this.cache.fetchBuffer(`/avatar_data/ani/${key}.avc`).then(
+          (buf) => this.extras.set(key, parseAvc(buf)),
+          () => undefined, // some clips have none
+        );
+      }
+    }
+    return hit;
+  }
+
+  /** The numbers of the sounds a clip makes after `from` up to `to`, in seconds since it began. */
+  clipSounds(animal: boolean, name: string, from: number, to: number): number[] {
+    const frames = this.extra(animal ? 'a' : 'h', 'f', animal ? (ANIMAL_CLIPS[name] ?? name) : name);
+    const pass = this.clipDuration(animal, name);
+    if (!pass) return [];
+    return frames.flatMap((f) => (Math.floor((to - f.at) / pass) > Math.floor((from - f.at) / pass) && to >= f.at ? f.sounds : []));
+  }
+
+  private attachment(file: string): EffectSet {
+    let set = this.attachments.get(file);
+    if (!set) this.attachments.set(file, (set = new EffectSet(this.cache, () => this.cdnHost, `avatar_effect/${file}.aniproj`, 'avatar_effect/')));
+    return set;
   }
 
   private ensureBody(set: 'h' | 'a', view: 'f' | 'b'): Promise<BodyRigAssets | null> {
@@ -467,7 +501,12 @@ export class AvatarEngine {
     const timeSec = (timeMs - (this.appearance.animationStart ?? 0)) * 0.001;
     const asked = this.appearance.animation ?? 'idle';
     const clipName = this.appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
-    const animFile = (clipName !== 'idle' && this.clip(set, back ? 'b' : 'f', clipName)) || rig.idle;
+    const live = clipName === 'idle' ? null : this.clip(set, back ? 'b' : 'f', clipName);
+    const animFile = live || rig.idle;
+    const extra = this.extra(set, back ? 'b' : 'f', live ? clipName : 'idle');
+    const pass = animFile.duration || 1;
+    const inPass = Math.max(0, timeSec) % pass;
+    const face = faceAt(extra, inPass);
 
     // Resolve worn items, base clothes fallback, hat hairMask, and body tint.
     let tint: RGB = this.appearance.animal ? getAnimalBodyColor(0) : getHumanSkinColor(this.appearance.skin);
@@ -653,8 +692,9 @@ export class AvatarEngine {
         }
       } else if (cat === CAT_BROW || cat === CAT_EYE || cat === CAT_MOUTH) {
         if (parts.length > 0) {
-          const pn = makePartNode(bundle, parts[0], dyes);
-          if (pn) addChildAv(headNode, pn, parts[0].z);
+          const part = parts[cat === CAT_EYE ? face.eye : cat === CAT_BROW ? face.brow : face.mouth] ?? parts[0];
+          const pn = makePartNode(bundle, part, dyes);
+          if (pn) addChildAv(headNode, pn, part.z);
         }
       } else if (cat === CAT_NOSE || cat === CAT_ANIMAL_HEAD) {
         for (const pt of parts) {
@@ -685,14 +725,21 @@ export class AvatarEngine {
       }
     }
 
-    const rod = ROD_SYMBOLS[asked];
-    const hand = nodes[ROD_NODE];
-    if (rod && hand) {
-      addChildAt(
-        hand,
-        { ...clone(null), x: ROD_OFFSET, y: ROD_OFFSET, z: 1, paint: (c) => this.worldEffects.draw(c, rod, timeSec * 1000) },
-        1,
-      );
+    const facingFlip = (this.appearance.facingRight ?? true) !== back ? -1 : 1;
+    // Tools in the hand, balloons over the head and the like.
+    const still = clone(null); // nodes from 15 on stay where they are
+    for (const f of extra) {
+      for (const a of f.attached) {
+        const cut = a.symbol.indexOf('/');
+        const art = this.attachment(a.symbol.slice(0, cut));
+        const symbol = a.symbol.slice(cut + 1);
+        let since = inPass - f.at;
+        if (since < 0 && timeSec >= pass) since += pass; // still there from the pass before
+        if (since < 0 || since * 1000 >= Math.max(1, art.duration(symbol)) * a.times) continue;
+        // `[I]` balloons have words in them, so they are not mirrored with the avatar.
+        const flip = facingFlip < 0 && a.symbol.startsWith('avef_cti/');
+        addChildAt(nodes[a.node] ?? still, { ...clone(null), x: a.x, y: a.y, flip, z: a.z, paint: (c) => art.draw(c, symbol, since * 1000) }, a.z || 1);
+      }
     }
 
     // Draw ground shadow first.
@@ -708,9 +755,9 @@ export class AvatarEngine {
     // Draw node tree recursively in Cocos2d z-order.
     // Front art looks left and back art looks right; the other two directions are mirrored
     // (`AvActor::UpdateCurReverse` 0x29d7954: reverse is set for dir 0 and dir 2).
-    const facingFlip = (this.appearance.facingRight ?? true) !== back ? -1 : 1;
     const rootMat: AvMat = { a: facingFlip, b: 0, tx: 0, c: 0, d: 1, ty: 0 };
     this.drawNode(ctx, root, rootMat, originX, originY, scale);
+    if (still.kids.length) this.drawNode(ctx, still, rootMat, originX, originY, scale);
     return true;
   }
 

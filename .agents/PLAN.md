@@ -95,6 +95,16 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - Hearts: a tap on the own Heart count lists who sent some, with one to send back.
 - **Load, `[V]`** (`%TEMP%\opencode\strawberry\load\go.ps1`, 150 browser players walking in four Squares, everything on one PC): bridge at most 92 MB and about 12% of one core. With Cherry's Discord-mode limits 67 of 150 were refused at first, since Cherry saw one address; the bridge now calls from 64 loopback addresses (`internal/bridge/upstream.go`, CONTRACT §2) and all 150 got in.
 
+**iPhone round (owner's test of `4c4cc9a`), 2026-12-28, `[V]` in the lab; the owner's retest is open:**
+- **Scene changes as in the binary:** leaves only at sign-in and on visits, a curtain out of My Room, otherwise the old page stays under the loading ring (`transition.ts` move `wait`; REFERENCE "Scene changes").
+- **Sound after the lock screen or another app:** `SoundEngine.wake()` resumes it, and when the context stays quiet the next tap makes a new one. Tested with a context that refuses to resume; not on a real iPhone.
+- **Faces, tools, balloons and clip sounds** from the `.avc` file beside each clip (`avatar/avc.ts`): avatars blink, emotes have their faces and balloons, the fishing pole needs no table any more. Operators' `-avatar-data-dir` must hold the `.avc` files too.
+- **Kick:** the wind-up (`w_pass_r`, `w_shoot_r`) is followed by the swing (`w_pass`, `w_shoot`); the ball leaves at the end of the wind-up and keeps the turn it comes to rest with.
+- **Ore and tree in the Garden:** crystals and lights show while they can be gathered; gathering is the original's game with camera, hammer or wand, gauges and prize page (`world/gatherGame.ts`). Garden fishing still has its plain popup.
+- **Chat of Squares, Room Parties and Circle rooms** (`ui/chatBar.ts`): strip, yellow keys, field, 24 emote pictures (`/arts_chatting_<ver>/action_hd/`, served by Cherry). Members page and small player card of the Square.
+- **1:1 with the owner's screenshots:** Square list, CHAT list, Diary header in its skin's colours, Guestbook. MENU's profile picture was wider than its ring.
+- **Pet race is hidden** (owner: until the right Square is found): the Ride Exchange has no button for it. It still opens from an NPC `0x3010035` with event 4.
+
 **Discord sign-in for the public, 2026-12-28, `[V]` against unmodified Cherry with a fake Discord, `76f4ee6`:** no Cherry code change, only its existing `auth.discord.redirect` setting (steps and costs in CONTRACT §2). Open: a try with the real Discord, on a phone with the Discord app installed, before the live setting changes.
 
 **Still open:** no real iPhone, Android or iPad; landscape phones keep the dock. Not possible with Cherry as it is: pets beside the avatar in the profile (`petProfiles` is always empty), the Workshop shop (POWDER, an empty shop), recycling of Garden parts (no request for it). To test birthdays again: `accounts.data_hash` is `sha256(guest_code_hash + "\n" + data)`.
@@ -179,7 +189,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 
 **Next:** user review on real iPhone / Android / iPad (including whether landscape phones should keep the dock or switch to phone layout), plus any remaining secondary phone screens (Diary/Atelier/Circle polish) and Phase 6 hardening.
 
-**Not done:** chairs in My Room and Squares, "Share to Diary" after a save, Diary skins.
+**Not done:** chairs in My Room and Squares, choosing a Diary skin (its colours are shown), the original's own game for Garden fishing.
 
 **What Cherry offers and this client does not use yet:** nothing known. 1:1 chat is text only, as in the original (owner, 2026-12-28): photos and stickers there are not a gap. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
 

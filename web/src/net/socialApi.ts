@@ -100,6 +100,8 @@ export interface AvatarProfile {
   badgeIcon?: string;
   avatarCode?: string;
   createdMs: number;
+  /** The server's drawing of the whole avatar. */
+  wholeBody?: string;
   isBirthday: boolean;
   circleId: number;
   circleName?: string;
@@ -279,6 +281,7 @@ export async function fetchProfile(aid: string): Promise<AvatarProfile> {
     userPlanet: r.myGardenAvatarInfo?.userPlanet ?? 0,
     // Without a photo: the server's own drawing of what the avatar wears now.
     obsProfileImagePath: r.obsProfileImagePath || (r.wholeProfile ? `/${r.wholeProfile}` : undefined),
+    wholeBody: r.wholeProfile ? `/${r.wholeProfile}` : undefined,
   };
 }
 
@@ -499,7 +502,7 @@ export function formatChatTime(sec: number): string {
   if (sameDay) {
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 export function resolveProfilePhotoUrl(

@@ -90,21 +90,6 @@ export class EffectSet {
   }
 }
 
-/**
- * The fishing pole in the hand, by clip [S]: the clip's `.avc` names a symbol of `avatar_effect_world`, node 7
- * (`r_arm_1`) and the offset (-11, -11).
- */
-export const ROD_SYMBOLS: Readonly<Record<string, string>> = {
-  fish_casting_1: '##fish_casting',
-  fish_casting_2: '##fish_casting_2',
-  fish_wait: '##fish_wait',
-  fish_hit: '##fish_hit',
-  fish_hiting: '##fish_hiting',
-  fish_strike: '##fish_strike_rod',
-  fish_success_1: '##fish_strike_rod',
-  fish_fail: '##fish_fail_rod',
-  fish_idle: '#fish_idle_rod',
-};
 /** Animals have the Garden's fishing clips only. */
 export const ANIMAL_CLIPS: Readonly<Record<string, string>> = {
   fish_casting_1: 'nfish_throw_1',
@@ -116,5 +101,3 @@ export const ANIMAL_CLIPS: Readonly<Record<string, string>> = {
   fish_fail: 'nfish_fail',
   fish_idle: 'nfish_idle',
 };
-export const ROD_NODE = 7;
-export const ROD_OFFSET = -11;

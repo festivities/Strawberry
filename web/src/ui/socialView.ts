@@ -703,10 +703,10 @@ export class SocialController {
     }
 
     return `
-      <aside class="sb-social-sidebar">
+      <aside class="sb-social-sidebar lp-theme-chat" data-tab="${this.subTab}">
         <div class="sb-social-top">
           <header class="lp-sheet-head lp-head-cyan">
-            <button id="social-btn-back" class="lp-head-btn lp-phone-only" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>
+            <button id="social-btn-back" class="lp-head-btn" type="button" aria-label="Back"><img src="/ui_assets/UIImage_hd/common_top_back_x_01.png" alt="" /></button>
             <h2>${this.subTab === 'talks' ? 'CHAT' : this.subTab === 'friends' ? 'FRIENDS' : 'ADD FRIENDS'}</h2>
             ${
               this.subTab === 'talks'

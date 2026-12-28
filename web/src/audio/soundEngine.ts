@@ -43,6 +43,8 @@ export type GameSfx =
   | 'heart'
   | 'visit'
   | 'gather'
+  | 'gather_stage'
+  | 'gather_done'
   | 'fish_hit'
   | 'fish_get'
   | 'fish_cast'
@@ -122,6 +124,8 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   heart: ['heart_1.ogg', 'FX_click_st.ogg'],
   visit: ['FX_visit_random_st.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   gather: ['fx_gd_essence.ogg', 'FX_click_st.ogg'],
+  gather_stage: ['fx_gd_surprise.ogg'],
+  gather_done: ['fx_gd_success.ogg', 'FX_quest_complete_st.ogg'],
   fish_hit: ['fx_gd_fishinghit.ogg', 'fx_fish_hit.ogg', 'FX_click_st.ogg'],
   fish_cast: ['fx_fish_casting.ogg', 'FX_click_st.ogg'],
   fish_miss: ['fx_fish_miss.ogg', 'fx_fish_fail.ogg', 'FX_click_st.ogg'],
@@ -151,6 +155,30 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   race_finish: ['fx_rp_finish.ogg', 'FX_quest_complete_st.ogg'],
   race_win: ['fx_rp_win.ogg', 'FX_quest_complete_st.ogg'],
   race_retire: ['fx_rp_retire.ogg', 'FX_click_st.ogg'],
+};
+
+/** Files of the numbers used by avatar clips (`.avc`) [S] `ct_sound.awd`. */
+const CLIP_SOUNDS: Readonly<Record<number, string>> = {
+  25: 'FX_quest_complete_st', 35: 'sticker_effect_angry', 47: 'fx_av_angry_2', 49: 'fx_av_bee_1', 56:
+  'fx_balloon', 57: 'fx_okay', 58: 'sticker_effect_good', 59: 'fx_av_eye_1', 61: 'fx_av_hunger', 62: 'fx_av_jump',
+  63: 'fx_av_love', 64: 'fx_av_move_1', 65: 'fx_av_move_2', 66: 'fx_biggempop', 67: 'fx_av_move_4', 68:
+  'fx_av_move_5', 69: 'fx_av_move_6', 70: 'fx_av_move_7', 72: 'fx_av_move_9', 73: 'fx_av_move_10', 74:
+  'fx_av_move_11', 75: 'fx_av_move_12', 76: 'fx_av_move_13', 77: 'fx_gempop', 78: 'fx_box', 79: 'fx_av_move_16',
+  80: 'fx_av_move_17', 82: 'sticker_effect_attack', 83: 'fx_failure', 84: 'fx_soul', 85: 'fx_impact', 86:
+  'fx_av_scratch_1', 88: 'fx_av_shower_1', 92: 'fx_av_sleep_1', 94: 'fx_av_sleep_3', 98: 'fx_square_npctap3', 99:
+  'fx_av_tumbling_2', 102: 'fx_av_water', 103: 'fx_av_whi', 104: 'fx_av_cry', 105: 'fx_av_1', 106: 'fx_av_2', 107:
+  'fx_av_3', 108: 'fx_square_npctap5', 109: 'fx_square_npctap6', 110: 'fx_av_6', 111: 'fx_av_7', 112:
+  'fx_square_npctap7', 114: 'fx_av_10', 115: 'fx_square_hifive', 116: 'fx_av_12', 117: 'fx_square_bigman', 118:
+  'fx_square_smallman', 133: 'fx_npc_charo_1', 134: 'fx_npc_charo_2', 135: 'fx_npc_charo_3', 136:
+  'fx_npc_clean_1', 137: 'fx_npc_clean_2', 138: 'fx_npc_fred_1', 139: 'fx_npc_fred_2', 140: 'fx_npc_fred_3', 141:
+  'fx_npc_moka_1', 142: 'fx_npc_moka_2', 144: 'fx_npc_popo_1', 145: 'fx_npc_popo_2', 146: 'fx_npc_popo_3', 147:
+  'fx_npc_serverm_1', 148: 'fx_npc_serverm_2', 149: 'fx_npc_serverw_1', 150: 'fx_npc_serverw_2', 151:
+  'fx_npc_serverw_3', 152: 'fx_run', 154: 'fx_welcome', 167: 'fx_npc_maron_3', 168: 'fx_npc_maron_4', 169:
+  'fx_npc_worldcup_1', 172: 'fx_npc_worldcup_4', 175: 'fx_npc_worldcup_7', 178: 'fx_pass', 179: 'fx_shoot', 180:
+  'fx_shootpotion', 181: 'fx_whistle_1', 182: 'fx_whistle_2', 185: 'fx_whistle_3', 186: 'fx_keeper_1', 191:
+  'fx_fish_casting', 192: 'fx_fish_fail', 193: 'fx_fish_get', 195: 'fx_fish_pop', 196: 'fx_fish_waterpop', 198:
+  'fx_fish_can', 254: 'fx_cari_krakenattack', 269: 'fx_hallo_kissmotion', 374: 'fx_gd_fishing', 376:
+  'fx_gd_mining',
 };
 
 const MUTE_STORAGE_KEY = 'strawberry.audio.muted';
@@ -191,6 +219,8 @@ class SoundEngine {
   private soundVer = '00530';
   private muted = false;
   private unlocked = false;
+  /** The context no longer plays although it was asked to; only a new one, made during a tap, brings the sound back. */
+  private dead = false;
   private nativeOggFailed = false;
   private oggDecoderMod: Promise<{ OggVorbisDecoder: new () => { ready: Promise<void>; decodeFile(data: Uint8Array): Promise<{ channelData: Float32Array[]; sampleRate: number }>; free(): void } }> | null =
     null;
@@ -207,7 +237,8 @@ class SoundEngine {
     const unlock = () => {
       this.ensureUnlocked();
     };
-    window.addEventListener('pointerdown', unlock, { passive: true });
+    // iOS counts the end of a touch as the player's action, not its start.
+    for (const type of ['pointerdown', 'pointerup', 'click']) window.addEventListener(type, unlock, { passive: true, capture: true });
     window.addEventListener('keydown', unlock, { passive: true });
 
     // Pause BGM when mobile tab goes to background; resume on return.
@@ -215,10 +246,9 @@ class SoundEngine {
       if (!this.ctx) return;
       if (document.visibilityState === 'hidden') {
         void this.ctx.suspend().catch(() => {});
-      } else if (!this.muted && this.unlocked) {
-        void this.ctx.resume().catch(() => {});
-      }
+      } else this.wake();
     });
+    window.addEventListener('pageshow', () => this.wake());
 
     // Global authentic UI tap SFX (`FX_click_st.ogg`) on interactive buttons/tabs.
     document.addEventListener(
@@ -286,9 +316,16 @@ class SoundEngine {
   }
 
   playSfx(sfx: GameSfx): void {
-    if (this.muted || !this.unlocked || !this.ctx || !this.sfxGain) return;
-    const candidates = GAME_SFX_TRACKS[sfx];
-    if (!candidates || candidates.length === 0) return;
+    this.playFirst(GAME_SFX_TRACKS[sfx]);
+  }
+
+  /** A sound of an avatar clip, by its number. */
+  playClipSound(id: number): void {
+    if (CLIP_SOUNDS[id]) this.playFirst([`${CLIP_SOUNDS[id]}.ogg`]);
+  }
+
+  private playFirst(candidates: readonly string[]): void {
+    if (this.muted || !this.unlocked || !this.ctx || !this.sfxGain || candidates.length === 0) return;
     void this.loadFirstAvailable(candidates).then((buf) => {
       if (!buf || this.muted || !this.ctx || !this.sfxGain) return;
       try {
@@ -319,11 +356,32 @@ class SoundEngine {
     this.soundVer = resourceVersion('sound', this.soundVer);
   }
 
+  /**
+   * Goes on playing after the page was away. iOS leaves a context 'interrupted' after the lock screen or another app,
+   * and sometimes one that says 'running' while its clock stands still.
+   */
+  private wake(): void {
+    const { ctx } = this;
+    if (!ctx || !this.unlocked || this.dead) return;
+    void ctx.resume().catch(() => {});
+    setTimeout(() => {
+      const was = ctx.currentTime;
+      setTimeout(() => {
+        if (ctx === this.ctx && document.visibilityState === 'visible') this.dead = ctx.state !== 'running' || ctx.currentTime === was;
+      }, 200);
+    }, 300);
+  }
+
   private ensureUnlocked(): void {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
+    if (this.dead) {
+      void this.ctx?.close().catch(() => {});
+      this.ctx = this.currentBgmSource = this.voice = null;
+      this.dead = this.unlocked = false; // the music starts again below
+    }
     if (!this.ctx) {
       this.ctx = new AudioCtx();
       this.bgmGain = this.ctx.createGain();
@@ -334,8 +392,9 @@ class SoundEngine {
       this.sfxGain.gain.value = this.muted ? 0 : 0.65;
       this.sfxGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
+    if (this.ctx.state !== 'running') {
+      if (this.unlocked) this.wake();
+      else void this.ctx.resume().catch(() => {});
     }
     if (!this.unlocked) {
       this.unlocked = true;

@@ -37,7 +37,8 @@ import { PetRace } from './race';
 import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { raceScreen, rideShop } from './screens/ride';
-import { art, ask as question, backButton, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
+import { ChatBar } from './chatBar';
+import { art, ask as question, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
 import { transition } from './transition';
 import { reportAvatar } from './report';
 import { SquareRenderer } from '../world/squareRenderer';
@@ -56,6 +57,7 @@ export interface SquareControllerDeps {
   questBadge: () => boolean;
   cdnHost: () => string;
   onBalanceChanged: () => void;
+  onProfile: (aid: string) => void;
   onVisitGarden: (aid: string, name?: string) => void;
   onVisitRoom: (aid: string, name?: string) => void;
   openScreen: (screen: Screen) => void;
@@ -137,7 +139,7 @@ export class SquareController {
   private whisperPendingOutAid = '';
   private incomingWhisper: { aid: string; name: string } | null = null;
   private chatMode: 'public' | 'whisper' = 'public';
-  private chatDraft = '';
+  private chat: ChatBar | null = null;
   private chatLog: ChatLogItem[] = [];
 
   private rosterModalOpen = false;
@@ -161,6 +163,17 @@ export class SquareController {
         <div id="sb-sq-fishing" class="lp-fishing"></div>
       </div>
     `;
+    this.chat = new ChatBar({
+      max: 180,
+      cdn: this.deps.cdnHost(),
+      send: (text) => this.submitChat(text),
+      emote: (action) => {
+        this.client?.sendAction(action);
+        this.renderer?.playAction(this.selfAid, action);
+      },
+      members: () => this.openRoster(),
+    });
+    this.container.firstElementChild!.append(this.chat.root);
 
     const canvas = this.container.querySelector('#sb-sq-canvas') as HTMLCanvasElement;
     this.renderer = new SquareRenderer(canvas, {
@@ -179,7 +192,7 @@ export class SquareController {
       onNpc: (npc) => {
         if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
         else if (npc.kind === NPC_EXCHANGE) this.deps.openScreen(exchangeOffice(this.ask));
-        else if (npc.kind === NPC_RIDE) this.deps.openScreen((npc.event === RIDE_RACE ? raceScreen : rideShop)(this.ask, (w) => this.toRace(w)));
+        else if (npc.kind === NPC_RIDE) this.deps.openScreen(npc.event === RIDE_RACE ? raceScreen(this.ask, (w) => this.toRace(w)) : rideShop(this.ask));
         else this.deps.openScreen(baitShop(this.ask));
       },
       onKick: (ball, at, dir) => this.client?.sendData(31, encodeKick(ball, at, kickDegrees(dir))),
@@ -662,20 +675,17 @@ export class SquareController {
    */
   private appendChatLog(entry: ChatLogItem): void {
     this.chatLog.push(entry);
-    if (this.chatLog.length > 24) {
+    if (this.chatLog.length > 60) {
       this.chatLog.shift();
     }
-    const feed = this.container?.querySelector<HTMLElement>('#sq-chat-feed');
-    if (feed) {
-      const line = document.createElement('div');
-      line.className = 'sb-sq-feed-line';
-      if (entry.isWhisper) line.dataset.whisper = 'true';
-      line.innerHTML = `<strong>${esc(entry.name)}:</strong> ${esc(entry.text)}`;
-      feed.appendChild(line);
-      while (feed.children.length > 4) {
-        feed.removeChild(feed.firstChild!);
-      }
-    }
+    this.chat?.lines(this.chatLog);
+  }
+
+  private openRoster(): void {
+    this.rosterModalOpen = true;
+    this.actorPopup = null;
+    this.client?.requestPlayerList();
+    this.renderOverlay();
   }
 
   updateBadges(): void {
@@ -685,10 +695,8 @@ export class SquareController {
 
   private syncPlayerCountOnly(): void {
     const text = `${this.players.size}/${this.roomCap}`;
-    for (const sel of ['#sq-player-count span', '#sq-phone-roster span']) {
-      const el = this.container?.querySelector<HTMLElement>(sel);
-      if (el) el.textContent = text;
-    }
+    const el = this.container?.querySelector<HTMLElement>('#sq-player-count span');
+    if (el) el.textContent = text;
   }
 
   private startWhisperRequest(aid: string): void {
@@ -734,13 +742,7 @@ export class SquareController {
     this.renderOverlay();
   }
 
-  private submitChat(): void {
-    const text = this.chatDraft.trim();
-    if (!text) return;
-    this.chatDraft = '';
-    const input = this.container?.querySelector<HTMLInputElement>('#sq-chat-input');
-    if (input) input.value = '';
-
+  private submitChat(text: string): void {
     if (this.chatMode === 'whisper' && this.whisperPartnerAid) {
       this.client?.sendWhisperChat(this.whisperPartnerAid, text);
       soundEngine.playSfx('square_whisper');
@@ -750,9 +752,18 @@ export class SquareController {
     }
   }
 
+  /** Heads of the players, drawn from what they wear. */
+  private paintFaces(overlay: HTMLElement): void {
+    const list = this.rosterModalOpen && !this.actorPopup ? [...this.players.keys()] : this.actorPopup ? [this.actorPopup.aid] : [];
+    overlay.querySelectorAll<HTMLCanvasElement>('.lp-roster canvas, .lp-mini-face canvas').forEach((c, i) => {
+      this.renderer?.drawFace(list[i], c);
+    });
+  }
+
   private renderOverlay(): void {
     const overlay = this.container?.querySelector<HTMLElement>('#sb-sq-overlay');
     if (overlay) keepFocus(overlay, () => this.drawOverlay(overlay));
+    if (this.chat) this.chat.root.hidden = !this.inSquare || this.pickerOpen || this.rosterModalOpen;
   }
 
   private drawOverlay(overlay: HTMLElement): void {
@@ -790,21 +801,11 @@ export class SquareController {
 
       overlay.innerHTML = `
         <div class="sb-sq-picker-wrap">
-          <section class="lp-sheet" aria-label="Square">
+          <section class="lp-sheet lp-sq-list" aria-label="Square">
             <header class="lp-sheet-head">
-              ${
-                this.inSquare
-                  ? `<button id="sq-close-picker" class="lp-head-btn lp-desk-only" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>`
-                  : ''
-              }
-              <button id="sq-go-home" class="lp-head-btn lp-phone-only lp-sq-home" type="button" aria-label="Home">${art('/ui_assets/UIImage_hd/common_top_home_01.png')}</button>
-              <h2>Square</h2>
-              ${
-                this.inSquare
-                  ? `<button id="sq-close-picker-phone" class="lp-head-btn lp-head-right lp-phone-only" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>`
-                  : ''
-              }
-              <button id="sq-refresh-list" class="lp-head-btn lp-head-right ${this.inSquare ? 'lp-desk-only' : ''}" type="button" aria-label="Refresh">${icon('myroom_ic_random')}</button>
+              <button id="sq-go-home" class="lp-head-btn" type="button" aria-label="Home">${art('/ui_assets/UIImage_hd/common_top_home_01.png')}</button>
+              <h2>SQUARE</h2>
+              <button id="sq-close-picker" class="lp-head-btn lp-head-right" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/common_top_close_x_01.png')}</button>
             </header>
             ${noticeHtml}
             <div class="sb-sq-grid">
@@ -817,19 +818,12 @@ export class SquareController {
       overlay.querySelector('#sq-go-home')?.addEventListener('click', () => {
         this.deps.onBack();
       });
-      overlay.querySelector('#sq-refresh-list')?.addEventListener('click', () => {
-        if (!this.client?.isReady()) {
-          this.client?.connect();
-        } else {
-          this.client.requestThemeList();
-        }
-      });
       const closePicker = () => {
+        if (!this.inSquare) return this.deps.onBack();
         this.pickerOpen = false;
         this.renderOverlay();
       };
       overlay.querySelector('#sq-close-picker')?.addEventListener('click', closePicker);
-      overlay.querySelector('#sq-close-picker-phone')?.addEventListener('click', closePicker);
       const themeOf = (id?: string) => this.themes.find((x) => String(x.themeId) === id);
       overlay.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -886,14 +880,6 @@ export class SquareController {
         `
         : '';
 
-    const recentFeedHtml = this.chatLog
-      .slice(-4)
-      .map(
-        (m) =>
-          `<div class="sb-sq-feed-line" ${m.isWhisper ? 'data-whisper="true"' : ''}><strong>${esc(m.name)}:</strong> ${esc(m.text)}</div>`,
-      )
-      .join('');
-
     let modalHtml = '';
     if (this.actorPopup) {
       const a = this.actorPopup;
@@ -901,58 +887,31 @@ export class SquareController {
       const pet = this.renderer?.petOf(a.aid);
       modalHtml = `
         <div class="sb-modal-backdrop" id="sq-modal-bg">
-          <div class="sb-garden-modal">
-            <div class="sb-modal-head-row">
-              <h3>${esc(a.name)}</h3>
-              <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
+          <div class="lp-mini-card" role="dialog" aria-label="${esc(a.name)}">
+            <div class="lp-mini-top">
+              <button id="sq-modal-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/profile_mini_popup_x_2.png')}</button>
+              <strong>${esc(a.name)}</strong>
+              <button id="sq-act-profile" class="lp-mini-face" type="button" aria-label="Profile"><canvas width="132" height="132"></canvas></button>
+              <button id="sq-act-heart" class="lp-mini-heart" type="button" aria-label="Give Hearts">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button>
+              ${pet ? `<small>${esc(pet.name)}</small>` : ''}
             </div>
-            ${pet ? `<p class="sb-garden-modal-sub">${esc(pet.name)}</p>` : ''}
-            <div class="sb-profile-actions">
-              <button id="sq-act-hifive" class="lp-btn ${canHF ? 'lp-btn-coral' : 'lp-btn-white'} lp-btn-sm" type="button" ${canHF ? '' : 'disabled'}>
-                High Five
-              </button>
-              <button id="sq-act-whisper" class="lp-btn lp-btn-blue lp-btn-sm" type="button">
-                WHISPER
-              </button>
-              <button id="sq-act-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Give Hearts</button>
-              <button id="sq-act-garden" class="lp-btn lp-btn-green lp-btn-sm" type="button">Garden</button>
-              <button id="sq-act-report" class="lp-btn lp-btn-white lp-btn-sm" type="button">Report</button>
-              <button id="sq-act-room" class="lp-btn lp-btn-white lp-btn-sm" type="button">Room</button>
-            </div>
+            <button id="sq-act-hifive" type="button" ${canHF ? '' : 'disabled'}>High Five</button>
+            <button id="sq-act-whisper" type="button">WHISPER</button>
+            <button id="sq-act-garden" type="button">Garden</button>
+            <button id="sq-act-room" type="button">Room</button>
+            <button id="sq-act-report" class="lp-mini-red" type="button">Report</button>
           </div>
         </div>
       `;
     } else if (this.rosterModalOpen) {
-      const rows = [...this.players.values()]
-        .map((p) => {
-          const isMe = p.aid === this.selfAid;
-          const canHF = !isMe && this.highFiveTargets.has(p.aid);
-          return `
-            <div class="sb-visit-row">
-              <div>
-                <strong>${esc(p.name)}</strong>
-                ${canHF ? `<small>High Five</small>` : ''}
-              </div>
-              ${
-                isMe
-                  ? ''
-                  : `<button class="lp-btn lp-btn-blue lp-btn-sm sb-sq-pick-actor" data-aid="${esc(p.aid)}" type="button">MORE</button>`
-              }
-            </div>
-          `;
-        })
+      const cells = [...this.players.values()]
+        .map((p) => `<button class="sb-sq-pick-actor" data-aid="${esc(p.aid)}" type="button" ${p.aid === this.selfAid ? 'disabled' : ''}><canvas width="150" height="150"></canvas><span>${esc(p.name)}</span></button>`)
         .join('');
       modalHtml = `
-        <div class="sb-modal-backdrop" id="sq-modal-bg">
-          <div class="sb-garden-modal">
-            <div class="sb-modal-head-row">
-              <h3>${esc(sqName)} (${this.players.size}/${this.roomCap})</h3>
-              <button id="sq-modal-close" class="lp-btn lp-btn-white lp-btn-sm" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
-            </div>
-            <div class="sb-visit-list">${rows}</div>
-            <button id="sq-invite" class="lp-btn lp-btn-green" type="button">INVITE</button>
-          </div>
-        </div>
+        <section class="lp-roster" aria-label="Members">
+          <header><h2>${art('/ui_assets/UIImage_hd/world_deco_friends_list_title_icon.png')}${esc(sqName)} <small>(${this.players.size}/${this.roomCap})</small></h2><button id="sq-modal-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/btn_close01.png')}</button></header>
+          <div class="lp-roster-grid" data-keep="roster">${cells}<button id="sq-invite" type="button">${art('/ui_assets/UIImage_hd/friends_btn_avatar_invite.png')}<span>INVITE</span></button></div>
+        </section>
       `;
     }
 
@@ -973,7 +932,6 @@ export class SquareController {
       </div>
       <div class="lp-world-top lp-phone-only">
         ${backButton('sq-phone-back', 'Square')}
-        <button id="sq-phone-roster" class="lp-world-roster" type="button" aria-label="Members">${icon('home_380_icon_friends')}<span>${this.players.size}/${this.roomCap}</span></button>
         ${this.bossOpen ? `<button id="sq-phone-boss" class="lp-world-boss" type="button" aria-label="Boss Raid">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_boss_2.png')}</button>` : ''}
         ${hasFishing ? `<button id="sq-phone-collect" class="lp-world-collect" type="button" aria-label="Fish Book">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_collect.png')}</button>` : ''}
         <button id="sq-phone-quest" class="lp-world-quest" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_quest.png')}<i class="lp-notidot" data-dot="quest" ${questDot ? '' : 'hidden'}></i></button>
@@ -984,41 +942,17 @@ export class SquareController {
         ${incomingHtml}
       </div>
       <div class="sb-sq-bottom">
-        <div id="sq-chat-feed" class="sb-sq-feed">${recentFeedHtml}</div>
         ${activeWhisperHtml}
-        <div class="sb-party-bar">
-          <div class="sb-party-emotes">${emoteButtons()}</div>
-          <form id="sq-chat-form" class="sb-party-composer">
-            <input
-              id="sq-chat-input"
-              class="sb-input"
-              type="text"
-              maxlength="180"
-              placeholder="${this.chatMode === 'whisper' && this.whisperPartnerName ? `Whisper to ${esc(this.whisperPartnerName)}` : 'Write a message'}"
-              value="${esc(this.chatDraft)}"
-            />
-            <button class="lp-btn ${this.chatMode === 'whisper' ? 'lp-btn-coral' : 'lp-btn-green'} lp-btn-sm" type="submit">
-              Send
-            </button>
-          </form>
-        </div>
       </div>
       ${modalHtml}
     `;
 
-    const openRoster = () => {
-      this.rosterModalOpen = true;
-      this.actorPopup = null;
-      this.client?.requestPlayerList();
-      this.renderOverlay();
-    };
     const openPicker = () => {
       this.pickerOpen = true;
       this.client?.requestThemeList();
       this.renderOverlay();
     };
-    overlay.querySelector('#sq-player-count')?.addEventListener('click', openRoster);
-    overlay.querySelector('#sq-phone-roster')?.addEventListener('click', openRoster);
+    overlay.querySelector('#sq-player-count')?.addEventListener('click', () => this.openRoster());
     overlay.querySelector('#sq-btn-boss')?.addEventListener('click', () => void this.callBoss());
     overlay.querySelector('#sq-phone-boss')?.addEventListener('click', () => void this.callBoss());
     overlay.querySelector('#sq-btn-book')?.addEventListener('click', () => this.deps.openScreen(fishBook(this.ask)));
@@ -1038,22 +972,8 @@ export class SquareController {
     });
     overlay.querySelector('#sq-wh-end')?.addEventListener('click', () => this.endWhisper());
 
-    overlay.querySelectorAll<HTMLButtonElement>('[data-emote]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const act = Number(btn.dataset.emote);
-        this.client?.sendAction(act);
-        this.renderer?.playAction(this.selfAid, act);
-      });
-    });
-
-    const chatInput = overlay.querySelector<HTMLInputElement>('#sq-chat-input');
-    chatInput?.addEventListener('input', () => {
-      this.chatDraft = chatInput.value;
-    });
-    overlay.querySelector('#sq-chat-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      this.submitChat();
-    });
+    this.chat?.whisperTo(this.chatMode === 'whisper' ? this.whisperPartnerName : '');
+    this.paintFaces(overlay);
 
     // Modal handlers
     overlay.querySelector('#sq-invite')?.addEventListener('click', () => void this.invite().catch((err) => this.showNotice('err', errorText(err))));
@@ -1072,6 +992,7 @@ export class SquareController {
 
     if (this.actorPopup) {
       const target = this.actorPopup;
+      overlay.querySelector('#sq-act-profile')?.addEventListener('click', () => this.deps.onProfile(target.aid));
       overlay.querySelector('#sq-act-report')?.addEventListener('click', () => {
         this.actorPopup = null;
         this.renderOverlay();
