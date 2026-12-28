@@ -7,6 +7,8 @@ import { circleScreen } from './circle';
 import { diaryScreen, openProfiles, todaysBest, when } from './diary';
 import { atelierScreen, bagScreen, butlerScreen, gardenEditScreen } from './garden';
 import type { Screen, ScreenHost } from './host';
+import { loungeScreen } from './lounge';
+import { attendanceScreen, questScreen } from './quest';
 import {
   baseItemShop,
   coin,
@@ -20,6 +22,8 @@ import {
   setShop,
   shopMenu,
 } from './shop';
+import { jackpotSpin, luckySpin } from './spin';
+import { treasureWorld } from './treasure';
 
 const mailText = (m: MailRow): string =>
   m.postType === 'item'
@@ -180,7 +184,14 @@ function linkTarget(linkType: string): ((host: ScreenHost) => void) | undefined 
     gardeneditcloud: open(gardenEditScreen),
     butlerShop: open(butlerScreen),
     butlerBook: open(butlerScreen),
+    butlerSkinSelect: open(butlerScreen),
+    quest: open(questScreen),
+    attendance: open(attendanceScreen),
+    luckyspin: open(luckySpin),
+    jackpotspin: open(jackpotSpin),
     circle: open(circleScreen),
+    loungeChat: open(loungeScreen),
+    treasureWorld: (h) => h.open(treasureWorld()),
     recommendPostList: open(todaysBest),
     setting: open(settings),
   };
@@ -239,12 +250,16 @@ export const mainMenu: Screen = {
         { label: 'Chat', icon: 'hmmn_icn_img/980_dp', run: go(() => g.friends('talks')) },
         { label: 'Shop', icon: 'hmmn_icn_img/978_dp', run: (h) => h.open(shopMenu) },
         { label: 'Gacha', icon: 'hmmn_icn_img/985_dp', run: (h) => h.open(gachaShop) },
+        { label: 'Lucky Spin', icon: '/cherry/menu/rotate-clockwise-2.png', run: (h) => h.open(luckySpin) },
+        { label: 'Jackpot Spin', icon: '/cherry/menu/coins.png', run: (h) => h.open(jackpotSpin) },
         { label: 'Closet', icon: 'hmmn_icn_img/965_dp', run: go(() => g.studio('closet')) },
         { label: 'Bag', icon: 'hmmn_icn_img/961_dp', run: (h) => h.open(bagScreen) },
         { label: 'Atelier', icon: 'hmmn_icn_img/967_dp', run: (h) => h.open(atelierScreen) },
         { label: 'Edit\nGarden', icon: 'hmmn_icn_img/972_dp', run: (h) => h.open(gardenEditScreen) },
         { label: 'Event', icon: 'hmmn_icn_img/969_dp', run: (h) => h.open(events) },
+        { label: 'Lounge Chat', icon: '/cherry/menu/messages.png', run: (h) => h.open(loungeScreen) },
         { label: 'Square', icon: 'hmmn_icn_img/979_dp', run: go(() => g.go('square')) },
+        { label: 'Treasure World', icon: '/cherry/menu/barrel.png', run: (h) => h.open(treasureWorld()) },
         { label: 'Butler', icon: 'hmmn_icn_img/987_dp', run: (h) => h.open(butlerScreen) },
         { label: 'Circle', icon: 'hmmn_icn_img/964_dp', run: (h) => h.open(circleScreen) },
         { label: 'Today’s Best', icon: 'hmmn_icn_img/981_dp', run: (h) => h.open(todaysBest) },

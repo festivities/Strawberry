@@ -122,6 +122,7 @@ func (s *Server) registerRoutes() {
 		"/img/read/",
 		"/garden/",
 		"/world/",
+		"/circle/",
 		"/garden01/",
 		"/craft01/",
 		"/fishing/",

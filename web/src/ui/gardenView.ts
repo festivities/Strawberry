@@ -27,6 +27,7 @@ export interface GardenControllerDeps {
   onMailbox: () => void;
   onButler: () => void;
   onNews: () => void;
+  onQuest: () => void;
 }
 
 interface ActiveGatherGame {
@@ -462,7 +463,7 @@ export class GardenController {
           ${this.wsStatus === 'ready' ? '' : `<span>${this.wsStatus === 'error' ? 'Cannot connect to server.' : 'Connecting to the server...'}</span>`}
         </div>
         <div class="sb-garden-top-actions">
-          ${isOwner ? `<button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button>` : ''}
+          ${isOwner ? `<button id="garden-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}</button><button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button>` : ''}
           ${isOwner ? '' : `<button id="garden-btn-home" class="lp-top" type="button">${icon('myroom_ic_home')}To Garden</button>`}
           <button id="garden-btn-visit" class="lp-top" type="button">${icon('myroom_ic_frdgarden')}Visit Gardens</button>
         </div>
@@ -607,6 +608,7 @@ export class GardenController {
     host.querySelector('#garden-btn-visit')?.addEventListener('click', () => {
       void this.openVisitModal();
     });
+    host.querySelector('#garden-btn-quest')?.addEventListener('click', () => this.deps.onQuest());
     host.querySelector('#garden-btn-news')?.addEventListener('click', () => this.deps.onNews());
     host.querySelector('#garden-btn-mailbox')?.addEventListener('click', () => this.deps.onMailbox());
     host.querySelector('#garden-btn-footprints')?.addEventListener('click', () => {

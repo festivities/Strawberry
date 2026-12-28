@@ -328,7 +328,7 @@ export function iconGrid(host: ScreenHost, entries: readonly GridEntry[]): HTMLE
   const nav = document.createElement('nav');
   nav.className = 'lp-icon-grid';
   nav.innerHTML = entries
-    .map((e) => `<button type="button">${art(`/ui_assets/${e.icon}.png`)}<span>${esc(e.label)}</span></button>`)
+    .map((e) => `<button type="button">${art(e.icon.startsWith('/') ? e.icon : `/ui_assets/${e.icon}.png`)}<span>${esc(e.label)}</span></button>`)
     .join('');
   [...nav.children].forEach((b, i) => b.addEventListener('click', () => entries[i].run(host)));
   return nav;

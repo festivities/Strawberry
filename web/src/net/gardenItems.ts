@@ -239,3 +239,48 @@ export async function claimButler(ask: GardenRequest, id: number): Promise<strin
   const done = await ask(55, ids(id, 1, pbFirstNumber(info, 9)), 65);
   return pbFirstNumber(done, 1) === 0 ? pbAllBytes(sub(info, 4), 1).map((i) => pbFirstString(i, 2)) : null;
 }
+
+export interface ButlerSkin {
+  id: number;
+  name: string;
+  image: string;
+  owned: boolean;
+  worn: boolean;
+  cash: number;
+}
+
+export function decodeButlerSkins(body: Uint8Array): ButlerSkin[] {
+  return pbAllBytes(body, 3).map((r) => {
+    const skin = sub(r, 3);
+    return {
+      id: pbFirstNumber(skin, 1),
+      name: pbFirstString(skin, 6),
+      image: pbFirstString(skin, 3),
+      owned: pbFirstNumber(r, 4) !== 0,
+      worn: pbFirstNumber(r, 5) !== 0,
+      cash: pbFirstNumber(sub(r, 9), 2),
+    };
+  });
+}
+
+export const loadButlerSkins = async (ask: GardenRequest, butler: number): Promise<ButlerSkin[]> =>
+  decodeButlerSkins(await ask(60, ids(butler), 71));
+export const buyButlerSkin = async (ask: GardenRequest, butler: number, skin: number): Promise<boolean> =>
+  pbFirstNumber(await ask(61, ids(butler, skin), 72), 1) === 0;
+export const wearButlerSkin = async (ask: GardenRequest, butler: number, skin: number): Promise<boolean> =>
+  pbFirstNumber(await ask(59, ids(butler, skin), 70), 1) === 0;
+
+export interface VoiceBook {
+  zip: string;
+  lines: Array<{ order: number; label: string; file: string }>;
+}
+
+export async function loadVoiceBook(ask: GardenRequest, butler: number): Promise<VoiceBook> {
+  const body = await ask(63, ids(butler), 74);
+  return {
+    zip: pbFirstString(sub(sub(body, 3), 2), 4),
+    lines: pbAllBytes(body, 4)
+      .map((l) => ({ order: pbFirstNumber(l, 2), label: pbFirstString(l, 4), file: pbFirstString(l, 6).split('/').pop() ?? '' }))
+      .sort((a, b) => a.order - b.order),
+  };
+}

@@ -1,5 +1,7 @@
+import { soundEngine } from '../../audio/soundEngine';
 import {
   buyBlueprint,
+  buyButlerSkin,
   claimButler,
   craft,
   hireButler,
@@ -7,28 +9,33 @@ import {
   loadBag,
   loadButlerBook,
   loadButlerShop,
+  loadButlerSkins,
   loadCraftInputs,
   loadCraftTheme,
   loadGardenParts,
   loadSmiles,
+  loadVoiceBook,
   saveGardenParts,
   setChief,
   startButler,
+  wearButlerSkin,
+  type Butler,
   type CraftDesign,
   type GardenPart,
   type GardenRequest,
 } from '../../net/gardenItems';
+import { unzipStored } from '../../net/zip';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, ask, errorText, esc, tell } from '../dom';
 import { tabs, type Screen, type ScreenHost } from './host';
 import { coin, itemArt } from './shop';
 
-const asker = (host: ScreenHost): GardenRequest => (m, b, r) => host.game.garden(m, b, r);
-const pic = (path: string, host: ScreenHost): string =>
+export const asker = (host: ScreenHost): GardenRequest => (m, b, r) => host.game.garden(m, b, r);
+export const pic = (path: string, host: ScreenHost): string =>
   path ? art(resolveAssetUrl(`/${path.replace(/^\//, '')}`, host.game.cdnHost())) : '';
-const refused = (): Promise<boolean> => tell('An error has occurred. Please try again.');
+export const refused = (): Promise<boolean> => tell('An error has occurred. Please try again.');
 /** Runs a handler's requests; a lost connection shows the original's message. */
-const guard = (run: () => Promise<void>) => (): void =>
+export const guard = (run: () => Promise<void>) => (): void =>
   void run().catch((err: unknown) => tell(errorText(err)));
 
 export const bagScreen: Screen = {
@@ -208,6 +215,8 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
           <p class="sb-hint">Contract: ${days(b.remain)}${b.gathering === 'busy' ? `<br />Collecting: ${days(b.gatherEnd - now)}` : ''}</p>
           <div class="sb-btn-row">
             ${b.gathering === 'busy' ? '' : `<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-act="gather">${b.gathering === 'done' ? 'Receive' : 'Auto-collect'}</button>`}
+            <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-act="skin">Skin</button>
+            <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-act="voice">Voice</button>
             ${b.chief ? '<span class="sb-hint">Chief butler</span>' : '<button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-act="chief">Set as chief</button>'}
           </div>
         </div>
@@ -218,6 +227,8 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
     const btn = (e.target as Element).closest<HTMLElement>('[data-act]');
     const b = butlers[Number(btn?.closest<HTMLElement>('[data-i]')?.dataset.i)];
     if (!btn || !b) return;
+    if (btn.dataset.act === 'skin') return host.open(skinScreen(b));
+    if (btn.dataset.act === 'voice') return host.open(voiceScreen(b));
     guard(async () => {
       if (btn.dataset.act === 'chief') {
         if (!(await ask('Change the selected butler as chief butler of Garden?'))) return;
@@ -268,5 +279,79 @@ async function offers(page: HTMLElement, host: ScreenHost): Promise<void> {
       host.game.refreshBalances();
       host.show();
     })();
+  };
+}
+
+/** The Butler Skin Shop (`Butler_Skinshop.plist`); Cherry sells skins for hired butlers only. */
+function skinScreen(b: Butler): Screen {
+  return {
+    title: 'Butler Skin Shop',
+    async draw(body, host) {
+      const request = asker(host);
+      const skins = await loadButlerSkins(request, b.id);
+      let picked = skins.find((s) => s.worn) ?? skins[0];
+      body.innerHTML = `
+        <div class="lp-skin-stage lp-grow"></div>
+        <div class="lp-skin-row">${skins
+          .map((s, i) => `<button type="button" data-i="${i}">${pic(s.image, host)}<b>${s.worn ? 'Applied' : s.owned ? 'Owned' : `${coin('CASH')}${s.cash}`}</b></button>`)
+          .join('')}</div>
+        <div class="sb-panel-footer"><button class="lp-btn lp-btn-coral" type="button"></button></div>`;
+      const stage = body.querySelector<HTMLElement>('.lp-skin-stage')!;
+      const go = body.querySelector<HTMLButtonElement>('.sb-panel-footer button')!;
+      const show = () => {
+        stage.innerHTML = picked ? `${pic(picked.image, host)}<strong>${esc(picked.name)}</strong>` : '';
+        body.querySelectorAll<HTMLElement>('[data-i]').forEach((el, i) => el.setAttribute('aria-pressed', String(skins[i] === picked)));
+        go.disabled = !picked || picked.worn;
+        go.innerHTML = picked?.worn ? 'Applied' : picked?.owned ? 'Apply' : 'Purchase';
+      };
+      body.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
+        el.addEventListener('click', () => {
+          picked = skins[Number(el.dataset.i)];
+          show();
+        }),
+      );
+      go.addEventListener('click', guard(async () => {
+        const buying = !picked.owned;
+        if (!(await ask(buying ? 'Purchase this skin?\nIt will be immediately applied to your butler.' : 'Change to this skin?'))) return;
+        if (buying && !(await buyButlerSkin(request, b.id, picked.id))) return void (await tell('Not enough Cash.'));
+        if (!(await wearButlerSkin(request, b.id, picked.id))) return void (await refused());
+        await tell(buying ? 'Skin successfully\npurchased and applied.' : 'Skin successfully applied.');
+        host.game.refreshBalances();
+        if (b.chief) host.game.reloadGarden();
+        host.show();
+      }));
+      show();
+    },
+  };
+}
+
+/** The butler's Voice Collection (`Butler_Voice_Book_main.plist`): the pack is fetched on the first play. */
+function voiceScreen(b: Butler): Screen {
+  let pack: Promise<Map<string, ArrayBuffer>> | null = null;
+  return {
+    title: `${b.name}'s Voice Collection`,
+    async draw(body, host) {
+      const book = await loadVoiceBook(asker(host), b.id);
+      const load = async () => {
+        const resp = await fetch(resolveAssetUrl(`/${book.zip}`, host.game.cdnHost()));
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return unzipStored(await resp.arrayBuffer());
+      };
+      body.innerHTML = `
+        <div class="lp-voice-top">${pic(b.image, host)}</div>
+        <div class="lp-list lp-grow">${book.lines
+          .map((l, i) => `<button class="lp-row lp-voice" type="button" data-i="${i}"><small>#${l.order}</small><strong>${esc(l.label)}</strong></button>`)
+          .join('') || '<div class="sb-empty">Empty</div>'}</div>`;
+      body.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
+        el.addEventListener('click', guard(async () => {
+          if (soundEngine.isMuted()) return void (await tell('Turn on Sounds\nto enjoy voice items!'));
+          pack ??= load();
+          pack.catch(() => (pack = null)); // a failed download is tried again on the next tap
+          const file = (await pack).get(book.lines[Number(el.dataset.i)].file);
+          if (file) await soundEngine.playVoice(file);
+          else await refused();
+        })),
+      );
+    },
   };
 }

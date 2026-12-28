@@ -288,6 +288,7 @@ export class GardenGatewayClient {
   private ws: WebSocket | null = null;
   private sid = new Uint8Array([0x00, 0x01, 0x00, 0x01, 0x00, 0x71, 0x00, 0x01]);
   private loggedIn = false;
+  private inGarden = false;
   private desiredOwnerAid = '';
   private readonly cb: GardenWsCallbacks;
   private readonly waiters = new Map<number, PendingWaiter[]>();
@@ -299,6 +300,7 @@ export class GardenGatewayClient {
   connectAndEnter(ownerAid: string): void {
     this.desiredOwnerAid = ownerAid;
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.loggedIn) {
+      this.cb.onStatus('connecting'); // the server drops other requests until the relay starts again
       this.sendEnter(ownerAid);
       return;
     }
@@ -325,6 +327,7 @@ export class GardenGatewayClient {
       if (this.ws === ws) {
         this.ws = null;
         this.loggedIn = false;
+        this.inGarden = false;
         this.rejectWaiters(new Error('Garden connection closed'));
         this.cb.onStatus('disconnected');
       }
@@ -339,6 +342,7 @@ export class GardenGatewayClient {
 
   disconnect(): void {
     this.loggedIn = false;
+    this.inGarden = false;
     this.rejectWaiters(new Error('Garden disconnected'));
     if (this.ws) {
       try {
@@ -437,6 +441,7 @@ export class GardenGatewayClient {
       case 1: {
         // hc_room_enter_res
         const res = pbFirstNumber(body, 1, 0);
+        if (res !== GARDEN_ENTER_OK && this.inGarden) this.cb.onStatus('ready'); // the player stays where they were
         if (res === GARDEN_ENTER_FRIENDS_ONLY) {
           this.cb.onEnterRefused('Only friends can visit this Garden.');
           return;
@@ -459,6 +464,7 @@ export class GardenGatewayClient {
         const npcs = decodeNpcList(pbFirstBytes(body, 3));
         const gatherInfos = pbAllBytes(body, 4).map(decodeGatherInfo);
         const footprint = decodeFootprintIcon(pbFirstBytes(body, 5));
+        this.inGarden = true;
         this.cb.onStatus('ready');
         const butler = decodeChiefButler(pbFirstBytes(body, 8));
         this.cb.onRelay({ players, npcs, gatherInfos, footprint, butler });

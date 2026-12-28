@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (handoff accepted: Phases 0–5 reviewed, UI rebuilt on original art and strings, native walking/facing, pets, MENU + SHOP and their screens; Phase 6 not started).
+Last revision: 2026-12-28 (handoff accepted: Phases 0–5 reviewed, UI rebuilt on original art and strings, native walking/facing, pets, MENU + SHOP and their screens, quests, attendance, spins, Lounge Chat, Circle room, Treasure World, butler skins and voices; Phase 6 not started).
 
 ---
 
@@ -67,16 +67,26 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 - MENU board and SHOP (`ui/screens/`): Profile, Diary (photo posts, likes, comments, guestbook), Friends, Chat, Gacha, Closet, Bag, Atelier, Edit Garden, Square, Butler (hire, auto-collect, chief standing in the Garden), Circle, Today's Best, Settings; shops Fashion (try-on), Face, Interior, Pets, Sets, Remodel, Gifts, Color Shop, Colorant Base Items. Mailbox opens from the Garden mailbox, News from the Home top bar.
 - Bridge: a late kick or 404 no longer ends a newer login; sign-ins and bootstrap are rate limited per browser IP; idle sessions are pruned; gzipped avatar-creation replies are read; no hard-coded sound version.
 
+**Second batch, 2026-12-28, done `[V]` with Berry and Peach in the lab:**
+- Quests (`net/quests.ts`, `ui/screens/quest.ts`): Tasks, Requests (accept, decline, claim, invite a neighbour, paid refresh), Episode. Opens from the QUEST button on Home, as in `HomeNew.plist`.
+- Attendance: the server's own skin; opens by itself on the first visit of a day and from "Today's Gift Log" in the quest list.
+- Lucky Spin and Jackpot Spin (`ui/screens/spin.ts`), free daily play, Gem and Cash wheels, odds in the Item List.
+- Lounge Chat (`ui/screens/lounge.ts`), Circle room with points, missions, skins, upgrade, roles and invites (`net/circleRoom.ts`, `ui/screens/circleRoom.ts`), Treasure World with all ten square types, quests, missions, ranking and rewards (`net/treasure.ts`, `ui/screens/treasure.ts`). Circle and Treasure World share `net/gateway.ts` (`AgentLink`).
+- Butler skins and Voice Collection (`ui/screens/garden.ts`, `net/zip.ts`).
+- MENU rows Lucky Spin, Jackpot Spin, Lounge Chat and Treasure World use the server's `/cherry/menu/` pictures: no archive has originals. They are not on the user's MENU screenshot.
+- Fixed on the way: map packs of versions 2014-02-07, 2016-11-25 and 2017-07-28 were refused, so older Squares and all Circle rooms had no map; a Garden request sent while the Garden reloaded was dropped by the server and timed out.
+- Not reached in the lab: a finished Circle point step or mission claim, the season-end screen of Treasure World, the broken-link resume of a Circle room, a full exchange square's Gem reset.
+
 **User decisions 2026-12-28:** goal is feature parity with the official clients. Leave out of MENU: VIP, Charge, Notices, LINE Official Account, Fashionistas Unite!, Cherry's Special Lesson, Cherry's Tips. Leave out of SHOP: Story, Select.
 
 **Parity gaps, next in order:**
 1. Event (MENU) is built and reads `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; Cherry still answers an empty list and the user will populate it. Row keys used: `title`, `description`, `image`, `eventPeriodTxt`, `linkType` (`goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`; unknown names show but do not open).
-2. Quests, attendance, Lucky/Jackpot Spin, Lounge Chat, Treasure World: Cherry serves them, no screen yet.
-3. Circle room (agent 8 live chat), points, invitations, leader tools beyond approve/decline.
-4. Butler skins, voices, memories, chat and special orders (agent 10 msgs 48/49, 59–66, 69/70).
+2. Butler memories (69/70), talk (48/49) and special orders (64-66).
+3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
+4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
 5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
 6. Square fishing, boss, race, soccer; selling items back; profile picture and profile editing.
-7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in. A bridge restart signs every browser out (sessions are in memory).
+7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in. A bridge restart signs every browser out (sessions are in memory). Two tabs of one login: Cherry binds the chat session to the newer one, and the older tab's chat calls fail without a message.
 
 ---
 

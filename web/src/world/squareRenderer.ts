@@ -48,6 +48,10 @@ export class SquareRenderer extends IsoView {
     if (stem) void this.loadMap('world', stem);
   }
 
+  loadCircleMap(stem: string): void {
+    void this.loadMap('circle', stem);
+  }
+
   setRoster(players: SquarePlayer[]): void {
     const keep = new Set(players.map((p) => p.aid));
     for (const aid of [...this.actors.keys()]) if (!keep.has(aid)) this.removePlayer(aid, true);

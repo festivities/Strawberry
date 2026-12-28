@@ -213,7 +213,7 @@ export abstract class IsoView {
 
   // ---- map ----
 
-  protected async loadMap(folder: 'garden' | 'world', stem: string): Promise<void> {
+  protected async loadMap(folder: 'garden' | 'world' | 'circle', stem: string): Promise<void> {
     if (this.loadedMap === stem) return;
     this.loadedMap = stem;
     this.ground = null;

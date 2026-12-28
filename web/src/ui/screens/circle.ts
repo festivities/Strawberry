@@ -1,6 +1,7 @@
 import { api } from '../../net/gameApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, ask, errorText, esc, tell } from '../dom';
+import { circleRoom } from './circleRoom';
 import { openProfiles } from './diary';
 import { tabs, type Screen, type ScreenHost } from './host';
 
@@ -54,11 +55,21 @@ const act = (host: ScreenHost, run: () => Promise<unknown>) => async (): Promise
 
 const post = (path: string, body: unknown = {}): Promise<unknown> => api(`/v4/circle/${path}`, body);
 
+const joinInfo = () => api<{ circleMasterExt?: CircleInfo; invitedCount?: number }>('/v4/circle/join/info');
+
+/** A member's own Circle, or the list of Circles for everyone else. */
 export const circleScreen: Screen = {
   title: 'Circle',
   async draw(body, host) {
-    const mine = await api<{ circleMasterExt?: CircleInfo; invitedCount?: number }>('/v4/circle/join/info');
-    if (mine.circleMasterExt?.circleId) return drawCircle(body, host, mine.circleMasterExt.circleId);
+    const mine = (await joinInfo()).circleMasterExt?.circleId;
+    return mine ? drawCircle(body, host, mine) : circleList.draw(body, host);
+  },
+};
+
+const circleList: Screen = {
+  title: 'Circle',
+  async draw(body, host) {
+    const mine = await joinInfo();
     body.innerHTML = `
       <form class="lp-search"><input class="sb-input" name="q" placeholder="Circle Name" aria-label="Circle Name" /></form>
       <div class="sb-subtabs"></div><div class="lp-list lp-grow"></div>
@@ -117,7 +128,7 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
   const row = (m: Member, extra: string) =>
     `<div class="lp-row"><button class="lp-link lp-grow" type="button" data-aid="${esc(m.avatarId)}">${esc(m.avatarName)}</button>${extra}</div>`;
   const button = own
-    ? `<button class="lp-btn lp-btn-white" type="button" data-act="leave">Leave Circle</button>`
+    ? `<button class="lp-btn lp-btn-white" type="button" data-act="leave">Leave Circle</button><button class="lp-btn lp-btn-coral" type="button" data-act="room">Visit</button>`
     : d.invitedYn
       ? `<button class="lp-btn lp-btn-white" type="button" data-act="decline">Decline</button><button class="lp-btn lp-btn-coral" type="button" data-act="accept">Accept Invite</button>`
       : d.appliedJoinCircleId === id
@@ -136,6 +147,9 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
   openProfiles(body, host);
   const on = (name: string, run: () => Promise<unknown>) =>
     body.querySelector(`[data-act="${name}"]`)?.addEventListener('click', act(host, run));
+  body.querySelector('[data-act="room"]')?.addEventListener('click', () =>
+    host.open(circleRoom({ id, name: c.circleName }, circleScreen, circleList)),
+  );
   on('join', async () => {
     await post(`apply/join/${id}`);
     await tell(`Sent request to ${c.circleName}.`);

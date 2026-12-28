@@ -97,6 +97,8 @@ Target host profile: **co-located on the same Linux `x86_64` VPS as Cherry** (Ub
 
 **Map packs.** World record: spawn, zoom limits, palette, collision byte blocked if `(v & 4) == 0 && (v & 3) != 0`. Sector: 20x20 tile bytes (index + 1) and 40-byte objects (dir at +38); an object spanning sectors repeats under one index. Atlas cell `(a % cols * 84 + 1, a / cols * 42 + 1, 82, 41)` (`GetTextureRect` 0x2ba60d0, `AddTile` 0x2ba6668).
 
+Pack magics 0x20140207, 0x20161125, 0x20170728 and 0x20190712 share this layout (checked on 35 packs: map size, spawn and objects read alike). Circle rooms are `/circle/<stem>.mworldpack`, mostly in the older versions.
+
 **Interior sprites.** Fields [4]/[5] size, [18] direction mask (2 bits per direction: layers l0, l1), [19..34] offsets; a missing direction uses its mirror `3 - dir`. `CalculateImageOffset` 0x29df888; z = `100 * (tx + 1000 * ty)`, categories 15 and 17 always lowest. Room walls: 80x356 strips repeating every 2 tiles, 7 rows of 45 px; `FloorPattern` 0x2ba0e00.
 
 **Pets.** DragonBones 2.3: bone transforms are global, back view is armature `<name>_b`, a rider sits in slot `ride_pos` between the pet's layers and plays `{h,a}_{f,b}_ride_idle_action.avb` from the pet's folder. World scale 1 is `[I]`.
@@ -104,5 +106,11 @@ Target host profile: **co-located on the same Linux `x86_64` VPS as Cherry** (Ub
 **Actor states** (`ct_actor.awd` record order): 1 idle, 2 walk, 14 joy, 30 love, 31 smile, 33 cry, 43 wave, 54 dance, 89 high five.
 
 **MENU.** `HomeNew_Menu.plist` (board), `HomeNew_MenuList_cell.plist` (4 x 64x84). Icons are server art cached in `hmmn_icn_img/<row>_dp.png` and `mdsp_icn_img/<row>_dp.png`.
+
+**Gateway agents.** Byte 1 is `((agent - 1) << 3) | kind`: kind 1 open, 0 data, 5 closed by the server. Circle is agent 8, Treasure World agent 9; `InjectGatewayLogin` stamps the login (message 0) of every agent. Request and reply numbers differ; the tables are in Cherry `lpn/circle.go`, `lpn/treasure.go` and `lpn/treasure_points.go`.
+
+**Treasure World board.** `MarbleMain.plist`: 28 squares of 36.5 pt on a 292 pt ring; square 0 is the bottom left, 1-7 run right, 8-14 up, 15-21 left, 22-27 down. Types: 0 start, 1 coin, 2 exchange, 3 buff, 4 bonus, 5 secret quest, 6 trap, 7 Mystery Card, 8 broom, 9 mini-game. Cherry posts a player's quests at the first quest list request, so the board asks on entry.
+
+**Spins.** Slot `p` stops under the arrow with the wheel turned `(9 - p) * 45 - 22.5` degrees clockwise.
 
 **Cherry behaviour worth knowing.** Garden move requests (agent 10 ch 7) are ignored from every client and Cherry simulates wandering, so Strawberry sends none. Skin tone is `"000"`..`"016"`; anything else is tone 0. A shop purchase takes one currency per request. Diary photos: multipart field `filedata`, `params` JSON with `name == oid == <aid>_<unix seconds>`, post with `imageTypeKind: "obs"`.

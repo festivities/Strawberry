@@ -65,11 +65,12 @@ export function emoteButtons(): string {
 }
 
 /** The original's message box. Resolves true for the first button; Esc and `cancel` give false. */
-export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL'): Promise<boolean> {
+export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL', picture = ''): Promise<boolean> {
   const box = document.createElement('dialog');
   box.className = 'lp-popup lp-ask';
   box.innerHTML = `
     <form method="dialog" class="lp-popup-body">
+      ${picture && `<span class="lp-shop-art">${picture}</span>`}
       <p>${esc(text)}</p>
       <div class="sb-btn-row">
         ${cancel ? `<button class="lp-btn lp-btn-white" value="">${esc(cancel)}</button>` : ''}
@@ -91,4 +92,4 @@ export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL'): 
   });
 }
 
-export const tell = (text: string): Promise<boolean> => ask(text, 'OK', null);
+export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);

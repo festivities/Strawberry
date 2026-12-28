@@ -15,6 +15,8 @@
 import { tileKey } from './iso';
 
 export const MWORLDPACK_MAGIC = 0x20190712;
+/** Earlier versions with the same records: Circle rooms and older Squares use them. */
+const OLDER_PACKS: ReadonlySet<number> = new Set([0x20140207, 0x20161125, 0x20170728]);
 
 export interface MapPackObject {
   idx: number;
@@ -184,7 +186,7 @@ export async function parseWorldPack(
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const magic = view.getUint32(0, true);
-  if (magic !== MWORLDPACK_MAGIC) {
+  if (magic !== MWORLDPACK_MAGIC && !OLDER_PACKS.has(magic)) {
     throw new Error(`Invalid .mworldpack magic 0x${magic.toString(16)}`);
   }
 

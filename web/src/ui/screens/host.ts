@@ -1,3 +1,4 @@
+import type { ChatReplyEnvelope, PushNotification } from '../../net/sessionWs';
 import { errorText, esc, icon } from '../dom';
 
 /** What a MENU screen may use from the shell. */
@@ -8,6 +9,11 @@ export interface GameContext {
   /** Request on the player's own Garden connection; opens the Garden first when needed. */
   garden(msgid: number, body: Uint8Array, replyId: number): Promise<Uint8Array>;
   reloadGarden(): void;
+  /** One command on the live chat session. */
+  chat(command: number, payload: Record<string, unknown>): Promise<ChatReplyEnvelope>;
+  onPush(listener: (push: PushNotification) => void): () => void;
+  /** Back to the music of the scene under the screens. */
+  sceneMusic(): void;
   go(tab: 'garden' | 'dressup' | 'dm' | 'room' | 'square'): void;
   studio(mode: 'closet' | 'fashion' | 'faceshop' | 'dye'): void;
   friends(tab: 'talks' | 'friends'): void;
@@ -21,6 +27,10 @@ export interface Screen {
   draw(body: HTMLElement, host: ScreenHost): void | Promise<void>;
   /** Draws its own frame instead of the green title bar. */
   bare?: boolean;
+  /** Extra class of the frame, for a screen with its own colours. */
+  look?: string;
+  /** Called when another screen covers this one, or with `gone` when it is closed for good. */
+  hide?(gone: boolean, host: ScreenHost): void;
 }
 
 /** The stack of MENU screens over the current scene. Going back draws the screen below afresh. */
@@ -38,29 +48,36 @@ export class ScreenHost {
     });
   }
 
+  private get top(): Screen | undefined {
+    return this.stack[this.stack.length - 1];
+  }
+
   get isOpen(): boolean {
     return this.stack.length > 0;
   }
 
   open(screen: Screen): void {
     if (!this.isOpen) this.opener = document.activeElement;
+    this.top?.hide?.(false, this);
     this.stack.push(screen);
     this.show();
   }
 
   back(): void {
-    this.stack.pop();
+    this.stack.pop()?.hide?.(true, this);
     this.show();
   }
 
   close(): void {
+    const all = this.stack;
     this.stack = [];
+    for (const screen of all) screen.hide?.(true, this);
     this.show();
   }
 
   /** Draws the current screen again, for example after a purchase. */
   show(): void {
-    const screen = this.stack[this.stack.length - 1];
+    const screen = this.top;
     this.root.hidden = !screen;
     const scene = document.getElementById('sb-main');
     if (scene) scene.inert = Boolean(screen); // no keyboard focus behind the screen
@@ -73,7 +90,7 @@ export class ScreenHost {
     const depth = this.stack.length;
     this.root.innerHTML = screen.bare
       ? '<div class="lp-screen-body" tabindex="-1"></div>'
-      : `<section class="lp-sheet lp-screen">
+      : `<section class="lp-sheet lp-screen ${screen.look ?? ''}">
           <header class="lp-sheet-head">
             ${depth > 1 ? `<button class="lp-head-btn" type="button" data-nav="back" aria-label="Back">${icon('common_top_back_x_01')}</button>` : ''}
             <h2>${esc(screen.title)}</h2>

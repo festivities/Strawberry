@@ -25,6 +25,7 @@ import { ScreenHost } from './ui/screens/host';
 import { diaryScreen } from './ui/screens/diary';
 import { butlerScreen } from './ui/screens/garden';
 import { mailbox, mainMenu, news } from './ui/screens/menu';
+import { attendanceScreen, attendToday, questScreen } from './ui/screens/quest';
 import { GardenController } from './ui/gardenView';
 import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
@@ -217,6 +218,7 @@ function initShell(): void {
     onMailbox: () => screens?.open(mailbox),
     onButler: () => screens?.open(butlerScreen),
     onNews: () => screens?.open(news),
+    onQuest: () => screens?.open(questScreen),
     onProfile: (aid) => {
       state.activeTab = 'dm';
       render();
@@ -262,6 +264,9 @@ function initShell(): void {
       return garden.request(msgid, body, replyId);
     },
     reloadGarden: () => garden?.reload(),
+    sceneMusic: updateStageBackdropAndFraming,
+    chat: (command, payload) => sessionWs!.sendChatCmd(command, payload),
+    onPush: (listener) => sessionWs!.onPush(listener),
     go,
     studio: (mode) => {
       dressup?.openAt(mode);
@@ -310,6 +315,12 @@ async function verifySession(): Promise<boolean> {
   }
   if (state.account) signedOut('Session period has ended. Please log in again.');
   return false;
+}
+
+/** The original opens the attendance calendar on the first visit of a day. */
+async function greet(): Promise<void> {
+  if (!state.account?.hasAvatar) return;
+  if ((await attendToday().catch(() => false)) && !screens?.isOpen) screens?.open(attendanceScreen);
 }
 
 async function refreshPhoto(): Promise<void> {
@@ -391,6 +402,7 @@ function renderToast(): void {
 }
 
 function handleGlobalPush(push: PushNotification): void {
+  if (push.catg === 'tchat') return; // Lounge Chat: its room listens itself
   const c = classifyPushNotification(push, brandName());
   soundEngine.playSfx(c.kind === 'chat_dm' ? 'chat' : 'push');
   if (c.badgeInfo) {
@@ -623,6 +635,7 @@ async function loadBootstrap(): Promise<void> {
       void refreshBalances();
       void refreshBadges();
       void refreshPhoto();
+      void greet();
     }
   } catch {
     state.error = 'Cannot connect to server. Please check your network.';
@@ -647,6 +660,7 @@ async function handleSignIn(): Promise<void> {
       void refreshBalances();
       void refreshBadges();
       void refreshPhoto();
+      void greet();
     }
   } catch (err) {
     state.error = errorText(err);

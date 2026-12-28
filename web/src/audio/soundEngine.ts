@@ -26,7 +26,8 @@ export type SceneBgm =
   | 'square_cafe'
   | 'square_island'
   | 'square_shibuya'
-  | 'square_ocean';
+  | 'square_ocean'
+  | 'treasure';
 
 export type GameSfx =
   | 'click'
@@ -41,6 +42,7 @@ export type GameSfx =
   | 'fish_hit'
   | 'fish_get'
   | 'reward'
+  | 'dice'
   | 'square_entry'
   | 'square_chat'
   | 'square_whisper'
@@ -62,6 +64,7 @@ export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
   square_island: ['BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
   square_shibuya: ['BGM_square_shibuya.ogg', 'BGM_square_global.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
   square_ocean: ['BGM_square_ocean.ogg', 'BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
+  treasure: ['BGM_tw_global.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
 };
 
 export function squareThemeBgm(themeId: number): SceneBgm {
@@ -94,6 +97,7 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   fish_hit: ['fx_gd_fishinghit.ogg', 'fx_fish_hit.ogg', 'FX_click_st.ogg'],
   fish_get: ['fx_fish_get.ogg', 'FX_quest_complete_st.ogg'],
   reward: ['FX_quest_complete_st.ogg', 'FX_buy_complete_st.ogg'],
+  dice: ['fx_tw_diceplay.ogg', 'FX_click_st.ogg'],
   square_entry: ['fx_square_entry.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   square_chat: ['fx_square_chatsend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
   square_whisper: ['fx_square_whispersend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
@@ -123,6 +127,7 @@ class SoundEngine {
   private bgmGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private currentBgmSource: AudioBufferSourceNode | null = null;
+  private voice: AudioBufferSourceNode | null = null;
   private currentBgmScene: SceneBgm | null = null;
   private desiredBgmScene: SceneBgm | null = null;
   private bgmLoadSeq = 0;
@@ -235,6 +240,18 @@ class SoundEngine {
         // Ignore transient WebAudio state errors
       }
     });
+  }
+
+  /** Plays a butler's voice line; a new line cuts the one before it. */
+  async playVoice(ogg: ArrayBuffer): Promise<void> {
+    this.ensureUnlocked();
+    const buf = await this.decodeOggBuffer(ogg);
+    if (!buf || this.muted || !this.ctx || !this.sfxGain) return;
+    this.voice?.stop();
+    this.voice = this.ctx.createBufferSource();
+    this.voice.buffer = buf;
+    this.voice.connect(this.sfxGain);
+    this.voice.start();
   }
 
   private async discoverSoundVersion(): Promise<void> {

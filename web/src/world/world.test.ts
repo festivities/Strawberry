@@ -119,6 +119,15 @@ describe('.mworldpack inflate', () => {
     );
     expect((await parseWorldPack(pack)).tiles.get('tile_1.png')).toEqual(big);
   });
+
+  it('reads the versions of older Squares and Circle rooms, and no others', async () => {
+    const u32 = (n: number) => new Uint8Array(new Uint32Array([n]).buffer);
+    const rest = pbConcat(await buildPackRecord('w', new Uint8Array([1])), u32(0), u32(0));
+    for (const magic of [0x20140207, 0x20161125, 0x20170728]) {
+      expect((await parseWorldPack(pbConcat(u32(magic), rest))).worldName).toBe('w');
+    }
+    await expect(parseWorldPack(pbConcat(u32(0x20140203), rest))).rejects.toThrow('magic');
+  });
 });
 
 describe('Garden Agent 10 protobuf decoders', () => {
