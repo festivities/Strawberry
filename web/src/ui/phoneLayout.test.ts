@@ -1,0 +1,79 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { gardenButtons } from '../net/gameApi';
+import { REL_BLOCKED, REL_FRIENDS, REL_RECEIVED, REL_SENT } from '../net/socialApi';
+import { PHONE_QUERY, backButton } from './dom';
+import { formatBirthdayGmt9, formatProfileCount, planetIconName, profileBottomTabs } from './profilePopup';
+
+describe('1:1 phone layout helpers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('uses a single 600px phone breakpoint that leaves tablets untouched', () => {
+    expect(PHONE_QUERY).toBe('(max-width: 600px)');
+  });
+
+  it('builds the original home_380_btn_back.png back button', () => {
+    const html = backButton('test-back', 'Back', 'lp-phone-only');
+    expect(html).toContain('id="test-back"');
+    expect(html).toContain('home_380_btn_back.png');
+    expect(html).toContain('lp-phone-only');
+  });
+
+  it('places home_icon buttons in right slots and avatarBirthday in left slots', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          result: {
+            home_icon: [
+              { iconSeq: 1, iconId: 'ev_1', iconName: 'Event', linkTypeCode: 'goSomewhere(subMoreEvent)', linkDetail: '' },
+            ],
+            birthday_home: { displayYn: true },
+          },
+        }),
+      }),
+    );
+    const buttons = await gardenButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toMatchObject({ icon: 'ev_1', side: 'right' });
+    expect(buttons[1]).toMatchObject({ icon: '80_home_l_birthday', linkType: 'avatarBirthday', side: 'left' });
+  });
+
+  it('formats Profile_popup_main birthday in GMT+9, capped counts, and planet element icons', () => {
+    // 2019-09-01T15:00:00Z == 2019-09-02 00:00:00 GMT+9
+    expect(formatBirthdayGmt9(Date.UTC(2019, 8, 1, 15, 0, 0))).toBe('2019.9.2');
+    expect(formatBirthdayGmt9(0)).toBe('');
+    expect(formatProfileCount(1234, 999999)).toBe('1,234');
+    expect(formatProfileCount(1500000, 999999)).toBe('999,999+');
+    expect(planetIconName(0)).toBe('profile_popup_ico_element_common_s');
+    expect(planetIconName(1)).toBe('profile_popup_ico_element_blue_s');
+    expect(planetIconName(2)).toBe('profile_popup_ico_element_yellow_s');
+    expect(planetIconName(3)).toBe('profile_popup_ico_element_red_s');
+  });
+
+  it('builds 1:1 NaProfilePopup bottom tabs for own and other avatars', () => {
+    const ownInGarden = profileBottomTabs({ friendStatus: -1, isBirthday: false }, { own: true, inTargetGarden: true });
+    expect(ownInGarden.map((t) => t.label)).toEqual(['MY GARDEN', 'FRIENDS', 'DIARY', 'SETTING']);
+    expect(ownInGarden[0].disabled).toBe(true);
+    expect(ownInGarden[0].icon).toBe('profile_popup_deco_visit_off');
+
+    const ownAway = profileBottomTabs({ friendStatus: -1, isBirthday: false }, { own: true, inTargetGarden: false });
+    expect(ownAway[0].disabled).toBe(false);
+
+    const friendBday = profileBottomTabs({ friendStatus: REL_FRIENDS, isBirthday: true }, { own: false, inTargetGarden: false });
+    expect(friendBday.map((t) => t.label)).toEqual(['VISIT', 'CHAT', 'DIARY', 'GIFT']);
+    expect(friendBday[3].icon).toBe('profile_popup_deco_gift_birthday');
+
+    const received = profileBottomTabs({ friendStatus: REL_RECEIVED, isBirthday: false }, { own: false, inTargetGarden: false });
+    expect(received.map((t) => t.label)).toEqual(['VISIT', 'ACCEPT', 'DIARY', 'GIFT']);
+
+    const sent = profileBottomTabs({ friendStatus: REL_SENT, isBirthday: false }, { own: false, inTargetGarden: false });
+    expect(sent[1]).toMatchObject({ label: 'ADD', disabled: true, icon: 'profile_popup_deco_add_off' });
+
+    const blocked = profileBottomTabs({ friendStatus: REL_BLOCKED, isBirthday: false }, { own: false, inTargetGarden: false });
+    expect(blocked.map((t) => t.label)).toEqual(['VISIT', 'DIARY']);
+  });
+});

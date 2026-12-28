@@ -37,10 +37,11 @@ const mailText = (m: MailRow): string =>
 
 export const mailbox: Screen = {
   title: 'Mailbox',
+  look: 'lp-theme-postbox',
   async draw(body, host) {
     const mail = await mailList();
     if (mail.length === 0) {
-      body.innerHTML = '<div class="sb-empty">You have no messages.</div>';
+      body.innerHTML = `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/gift_img_nomsg.png')}<span>You have no messages.</span></div>`;
       return;
     }
     body.innerHTML = `
@@ -87,13 +88,14 @@ const NEWS: Record<string, (name: string) => string> = {
 
 export const news: Screen = {
   title: 'News',
+  look: 'lp-theme-news',
   async draw(body, host) {
     const rows = (await newsList()).filter((n) => NEWS[n.type]);
     body.innerHTML = rows.length
-      ? `<div class="lp-list">${rows
-          .map((n) => `<div class="lp-row lp-row-text"><button class="lp-link" type="button" data-aid="${esc(n.avatarId)}">${esc(n.name)}</button><p>${esc(NEWS[n.type](n.name))}</p><time>${esc(when(n.regDate))}</time></div>`)
+      ? `<div class="lp-list lp-news-list">${rows
+          .map((n) => `<div class="lp-row lp-row-text"><button class="lp-link lp-news-name" type="button" data-aid="${esc(n.avatarId)}">${esc(n.name)}</button><p>${esc(NEWS[n.type](n.name))}</p><time>${esc(when(n.regDate))}</time></div>`)
           .join('')}</div>`
-      : '<div class="sb-empty">You have no notifications.</div>';
+      : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>You have no notifications.</span></div>`;
     openProfiles(body, host);
   },
 };
@@ -114,6 +116,7 @@ const PRIVACY: ReadonlyArray<readonly [string, string]> = [
 
 const settings: Screen = {
   title: 'Settings',
+  look: 'lp-theme-settings',
   async draw(body, host) {
     const cfg = await loadSettings();
     const row = (kind: string, id: string, label: string, on: boolean) =>
@@ -299,6 +302,7 @@ async function visitRandomRoom(host: ScreenHost): Promise<void> {
 /** A list of the server (`more_shop_cell3.plist`): banner, title, period and text; a tap follows the row's link. */
 const listScreen = (title: string, load: () => Promise<EventRow[]>, empty: string): Screen => ({
   title,
+  look: 'lp-theme-news',
   async draw(body, host) {
     const rows = await load();
     if (rows.length === 0) {
@@ -324,16 +328,27 @@ const listScreen = (title: string, load: () => Promise<EventRow[]>, empty: strin
   },
 });
 
+/** `[S]` `NaHomeMoreViewCell::UpdateBadge` 0x172ff38 & `GetBadgeInfoType` 0x16a1a60. */
+function menuCellBadge(linkType: string, host: ScreenHost): boolean {
+  const b = host.game.badges();
+  if (linkType === 'goSomewhere(avatarChat)') return (b.CHAT || 0) > 0;
+  if (linkType === 'goSomewhere(myfriends)') return (b.NFRD || 0) + (b.IFRD || 0) > 0;
+  if (linkType === 'goSomewhere(closet)') return (b.CSET || 0) + (b.FACE || 0) > 0;
+  return false;
+}
+
 /** The server alone chooses the cells, their order, names and pictures. One without a screen here says so when tapped. */
-const cells = (rows: MenuRow[], cdn: string): GridEntry[] =>
+const cells = (rows: MenuRow[], cdn: string, host?: ScreenHost): GridEntry[] =>
   rows.map((r) => ({
     label: r.name,
     icon: r.image && resolveAssetUrl(/^https?:/.test(r.image) ? r.image : `/${r.image}`, cdn),
+    badge: host ? menuCellBadge(r.linkType, host) : false,
     run: linkTarget(r.linkType, r.name) ?? (() => void tell('Coming soon.\nPlease wait.')),
   }));
 
 const shopMenu: Screen = {
   title: 'SHOP',
+  look: 'lp-theme-postbox',
   async draw(body, host) {
     const grid = iconGrid(host, cells(await shopRows(), host.game.cdnHost()));
     grid.classList.add('lp-shop-menu');
@@ -348,19 +363,27 @@ export const mainMenu: Screen = {
   async draw(body, host) {
     body.innerHTML = `
       <div class="lp-menu" role="dialog" aria-label="MENU">
-        <button class="lp-menu-x" type="button" aria-label="Close"></button>
-        <div class="lp-menu-frame"><h2>MENU</h2><div class="lp-menu-list"></div></div>
+        <button class="lp-menu-x" type="button" aria-label="Close" tabindex="-1"></button>
+        <button class="lp-menu-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/storygacha_btn_close.png')}</button>
+        <div class="lp-menu-frame">
+          <h2>MENU</h2>
+          <div class="lp-menu-list"></div>
+          <i class="lp-menu-mask-top" aria-hidden="true"></i>
+          <i class="lp-menu-mask-foot" aria-hidden="true"></i>
+        </div>
       </div>`;
     body.querySelector('.lp-menu-x')?.addEventListener('click', () => host.close());
+    body.querySelector('.lp-menu-close')?.addEventListener('click', () => host.close());
     const profile: GridEntry = {
       label: 'Profile',
-      icon: 'UIImage_hd/homenew_menu_profile_common',
+      icon: host.game.photo() ?? 'UIImage_hd/homenew_menu_profile_common',
+      profile: true,
       run: (h) => {
         h.close();
         h.game.profile(h.game.aid());
       },
     };
     const rows = await menuRows();
-    body.querySelector('.lp-menu-list')?.append(iconGrid(host, [profile, ...cells(rows, host.game.cdnHost())]));
+    body.querySelector('.lp-menu-list')?.append(iconGrid(host, [profile, ...cells(rows, host.game.cdnHost(), host)]));
   },
 };

@@ -60,6 +60,7 @@ const joinInfo = () => api<{ circleMasterExt?: CircleInfo; invitedCount?: number
 /** A member's own Circle, or the list of Circles for everyone else. */
 export const circleScreen: Screen = {
   title: 'Circle',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const mine = (await joinInfo()).circleMasterExt?.circleId;
     return mine ? drawCircle(body, host, mine) : circleList.draw(body, host);
@@ -68,6 +69,7 @@ export const circleScreen: Screen = {
 
 const circleList: Screen = {
   title: 'Circle',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const mine = await joinInfo();
     body.innerHTML = `
@@ -85,7 +87,7 @@ const circleList: Screen = {
         list.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
           b.addEventListener('click', () => {
             const id = rows[Number(b.dataset.i)].circleId;
-            host.open({ title: 'Circle', draw: (el, h) => drawCircle(el, h, id) });
+            host.open({ title: 'Circle', look: 'lp-theme-circle', draw: (el, h) => drawCircle(el, h, id) });
           }),
         );
       } catch (err) {
@@ -174,6 +176,7 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
 
 const createScreen: Screen = {
   title: 'Create Circle',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const [offer, symbols, backs] = await Promise.all([
       api<{ productCode: string; finalPrice: number; cpId: string }>('/v4/circle/create/default/item'),

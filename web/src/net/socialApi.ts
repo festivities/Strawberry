@@ -78,11 +78,17 @@ export interface FriendSearchItem {
 export interface AvatarProfile {
   /** Footprints left in this player's Garden, all told. */
   footprints: number;
+  craftLevel: number;
+  userPlanet: number;
   avatarId: string;
   name: string;
   gender?: string;
   online?: boolean;
+  bot?: boolean;
+  useBrthYn?: boolean;
   friendStatus: number;
+  friendOnlyVisit?: boolean;
+  friendApplyYn?: boolean;
   friendsCount: number;
   diaryCount: number;
   guestBookCount: number;
@@ -91,8 +97,12 @@ export interface AvatarProfile {
   heartReceivable: boolean;
   haveHeartBalance: number;
   intro?: string;
+  badgeIcon?: string;
   avatarCode?: string;
-  birthday?: string;
+  createdMs: number;
+  isBirthday: boolean;
+  circleId: number;
+  circleName?: string;
   bg?: string;
   profileImageUrl?: string;
   obsProfileImagePath?: string;
@@ -229,16 +239,25 @@ export async function toggleFriendBookmark(aid: string, remove: boolean): Promis
 }
 
 export async function fetchProfile(aid: string): Promise<AvatarProfile> {
-  const data = await jsonReq<{ result?: Partial<AvatarProfile> & { wholeProfile?: string; myGardenAvatarInfo?: { footprintCount?: number } } }>(
-    `/v4/profile/${encodeURIComponent(aid)}`,
-  );
+  const data = await jsonReq<{
+    result?: Partial<AvatarProfile> & {
+      wholeProfile?: string;
+      created?: string | number;
+      birthday?: boolean | string;
+      myGardenAvatarInfo?: { level?: number; footprintCount?: number; userPlanet?: number };
+    };
+  }>(`/v4/profile/${encodeURIComponent(aid)}`);
   const r = data.result ?? {};
   return {
     avatarId: String(r.avatarId ?? aid),
     name: r.name ?? 'Avatar',
     gender: r.gender,
     online: Boolean(r.online),
+    bot: Boolean(r.bot),
+    useBrthYn: Boolean(r.useBrthYn),
     friendStatus: r.friendStatus ?? -1,
+    friendOnlyVisit: Boolean(r.friendOnlyVisit),
+    friendApplyYn: r.friendApplyYn !== false,
     friendsCount: r.friendsCount ?? 0,
     diaryCount: r.diaryCount ?? 0,
     guestBookCount: r.guestBookCount ?? 0,
@@ -247,11 +266,17 @@ export async function fetchProfile(aid: string): Promise<AvatarProfile> {
     heartReceivable: Boolean(r.heartReceivable),
     haveHeartBalance: r.haveHeartBalance ?? 0,
     intro: r.intro ?? '',
+    badgeIcon: r.badgeIcon || undefined,
     avatarCode: r.avatarCode,
-    birthday: r.birthday,
+    createdMs: Number(r.created) || 0,
+    isBirthday: r.birthday === true || r.birthday === 'true',
+    circleId: Number(r.circleId) || 0,
+    circleName: r.circleName || undefined,
     bg: r.bg,
     profileImageUrl: r.profileImageUrl,
     footprints: r.myGardenAvatarInfo?.footprintCount ?? 0,
+    craftLevel: r.myGardenAvatarInfo?.level ?? 1,
+    userPlanet: r.myGardenAvatarInfo?.userPlanet ?? 0,
     // Without a photo: the server's own drawing of what the avatar wears now.
     obsProfileImagePath: r.obsProfileImagePath || (r.wholeProfile ? `/${r.wholeProfile}` : undefined),
   };

@@ -29,7 +29,7 @@ import { fetchFriendsSync, REL_FRIENDS } from '../../net/socialApi';
 import { encodeSquareMove } from '../../net/squareWs';
 import { resolveAssetUrl } from '../../net/urls';
 import { SquareRenderer } from '../../world/squareRenderer';
-import { art, ask, emoteButtons, esc, icon, tell } from '../dom';
+import { art, ask, backButton, emoteButtons, esc, icon, tell } from '../dom';
 import { transition } from '../transition';
 import { openProfiles } from './diary';
 import { guard, refused } from './garden';
@@ -80,12 +80,13 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
           <canvas class="sb-sq-canvas"></canvas>
           <div class="sb-sq-overlay">
             <div class="sb-garden-bar-top">
+              ${backButton('circle-btn-back', 'Leave', 'lp-phone-only')}
               <div class="lp-title"><strong>${esc(circle.name)}</strong><span data-count></span></div>
               <div class="sb-garden-top-actions">
                 <button class="lp-top" type="button" data-act="points">${art('/ui_assets/UIImage_hd/circle_main_right_point_icon2.png', 'lp-coin')}<span data-points></span></button>
-                <button class="lp-top" type="button" data-act="mission">Circle Missions</button>
+                <button class="lp-top" type="button" data-act="mission">Missions</button>
                 <button class="lp-top" type="button" data-act="menu">MENU</button>
-                <button class="lp-top" type="button" data-act="leave">${icon('room_party_end_icon')}Leave</button>
+                <button class="lp-top lp-desk-only" type="button" data-act="leave">${icon('room_party_end_icon')}Leave</button>
               </div>
             </div>
             <div class="sb-sq-bottom">
@@ -138,6 +139,9 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
         paint();
       };
 
+      body.querySelector('#circle-btn-back')?.addEventListener('click', () => {
+        body.querySelector<HTMLButtonElement>('[data-act="leave"]')?.click();
+      });
       const act = (name: string, run: () => void) => body.querySelector(`[data-act="${name}"]`)?.addEventListener('click', run);
       act('leave', () => host.back());
       act('points', () => host.open(pointScreen(live)));
@@ -219,6 +223,7 @@ function menuScreen(link: AgentLink, circleId: string, role: number, profile: Sc
 
 const memberScreen = (link: AgentLink, role: number): Screen => ({
   title: 'Members',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const members = await circleMembers(link);
     const me = host.game.aid();
@@ -250,6 +255,7 @@ const memberScreen = (link: AgentLink, role: number): Screen => ({
 
 const skinScreen = (link: AgentLink, shop: boolean, role: number): Screen => ({
   title: shop ? 'Skin Shop' : 'Set Skin',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const skins = await (shop ? skinsOnSale(link) : ownedSkins(link));
     const label = (s: CircleSkin) => (s.inUse ? 'IN USE' : s.owned ? 'Owned' : `${coin('GEM')}${s.gems.toLocaleString()}`);
@@ -273,6 +279,7 @@ const skinScreen = (link: AgentLink, shop: boolean, role: number): Screen => ({
 
 const upgradeScreen = (link: AgentLink): Screen => ({
   title: 'Upgrade',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const u = await circleUpgrade(link);
     body.innerHTML = u?.possible
@@ -289,6 +296,7 @@ const upgradeScreen = (link: AgentLink): Screen => ({
 
 const inviteScreen = (circleId: string): Screen => ({
   title: 'Invite to Circle',
+  look: 'lp-theme-circle',
   async draw(body) {
     const friends = (await fetchFriendsSync()).buddyList.filter((b) => b.status === REL_FRIENDS);
     body.innerHTML = friends.length
@@ -305,6 +313,7 @@ const inviteScreen = (circleId: string): Screen => ({
 
 const pointScreen = (link: AgentLink): Screen => ({
   title: 'Circle points',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const p = decodePoints(pbFirstBytes(await link.ask(32, undefined, 48), 1) ?? new Uint8Array(0));
     const next = p.claimed + 1;
@@ -336,6 +345,7 @@ const pointScreen = (link: AgentLink): Screen => ({
 
 const missionScreen = (link: AgentLink): Screen => ({
   title: 'Circle Missions',
+  look: 'lp-theme-circle',
   async draw(body, host) {
     const m = await circleMission(link);
     if (!m) {

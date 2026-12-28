@@ -42,7 +42,7 @@ import {
   type StyleSlotListResponse,
 } from '../net/avatarApi';
 import { resolveAssetUrl } from '../net/urls';
-import { errorText, esc, icon, keepFocus } from './dom';
+import { backButton, errorText, esc, icon, keepFocus } from './dom';
 
 export type StudioMode = 'create' | 'closet' | 'fashion' | 'slots' | 'faceshop' | 'dye';
 
@@ -58,6 +58,7 @@ const FASHION_TABS = [
 ] as const;
 
 export interface DressupCallbacks {
+  onBack: () => void;
   onPurchase: () => void;
   onRecycle: () => void;
   /** The outfit was saved. */
@@ -644,30 +645,36 @@ export class DressupController {
     if (this.mode === 'closet') {
       bodyHtml = this.renderClosetBody();
       footerHtml = `
-        <div class="sb-panel-footer">
-          <button id="sb-btn-save-outfit" class="lp-btn lp-btn-coral" ${this.busy ? 'disabled' : ''}>
+        <div class="sb-panel-footer lp-closet-footer">
+          <button id="closet-btn-recycle" class="lp-closet-icon-btn" type="button" aria-label="Recycle"><img src="/ui_assets/UIImage_hd/common_btn_recycle.png" alt="" /></button>
+          <button id="sb-btn-save-outfit" class="lp-closet-save" type="button" ${this.busy ? 'disabled' : ''}>
             SAVE
           </button>
+          <button id="closet-btn-reset" class="lp-closet-icon-btn" type="button" aria-label="Reset"><img src="/ui_assets/UIImage_hd/common_btn_reset.png" alt="" /></button>
         </div>`;
     } else if (this.mode === 'fashion') {
       bodyHtml = this.renderFashionBody();
       const cost = (cash: boolean) =>
         this.cart.filter((r) => (r.paymentType === 'CASH') === cash).reduce((n, r) => n + priceOf(r), 0);
       footerHtml = `
-        <div class="sb-panel-footer">
-          <button id="sb-btn-fashion-buy" class="lp-btn lp-btn-coral" ${this.busy || this.cart.length === 0 ? 'disabled' : ''}>
+        <div class="sb-panel-footer lp-closet-footer">
+          <span></span>
+          <button id="sb-btn-fashion-buy" class="lp-closet-save" type="button" ${this.busy || this.cart.length === 0 ? 'disabled' : ''}>
             BUY ${cost(false) ? `${coin('GEM')}${cost(false).toLocaleString()}` : ''} ${cost(true) ? `${coin('CASH')}${cost(true).toLocaleString()}` : ''}
           </button>
+          <span></span>
         </div>`;
     } else if (this.mode === 'slots') {
       bodyHtml = this.renderSlotsBody();
     } else if (this.mode === 'faceshop') {
       bodyHtml = this.renderFaceShopBody();
       footerHtml = `
-        <div class="sb-panel-footer">
-          <button id="sb-btn-fs-buy" class="lp-btn lp-btn-coral" ${this.busy ? 'disabled' : ''}>
+        <div class="sb-panel-footer lp-closet-footer">
+          <span></span>
+          <button id="sb-btn-fs-buy" class="lp-closet-save" type="button" ${this.busy ? 'disabled' : ''}>
             BUY
           </button>
+          <span></span>
         </div>`;
     } else if (this.mode === 'dye') {
       bodyHtml = this.renderDyeBody();
@@ -676,7 +683,7 @@ export class DressupController {
     this.container.innerHTML = `
       <div class="sb-studio-layout">
         <div class="sb-stage-hud">
-          <div></div>
+          ${backButton('sb-studio-back', 'Back', 'lp-phone-only')}
           <div class="sb-stage-controls">
             <button id="sb-ctrl-flip" class="lp-top" type="button" aria-label="Rotate">${icon('myroom_ic_random')}</button>
             <button id="sb-ctrl-anim" class="lp-top" type="button" data-active="${this.animation === 'walk'}">Action</button>
@@ -747,7 +754,7 @@ export class DressupController {
     this.container.innerHTML = `
       <div class="sb-studio-layout">
         <div class="sb-stage-hud">
-          <div></div>
+          ${backButton('sb-studio-back', 'Back', 'lp-phone-only')}
           <div class="sb-stage-controls">
             <button id="sb-ctrl-flip" class="lp-top" type="button" aria-label="Rotate">${icon('myroom_ic_random')}</button>
             <button id="sb-ctrl-anim" class="lp-top" type="button" data-active="${this.animation === 'walk'}">Action</button>
@@ -902,7 +909,6 @@ export class DressupController {
           })
           .join('')}
       </div>
-      <button id="closet-btn-recycle" class="lp-link" type="button">Recycle</button>
       <div class="sb-item-grid">
         ${
           filtered.length > 0
@@ -930,6 +936,13 @@ export class DressupController {
   private bindClosetEvents(): void {
     if (!this.container) return;
     this.container.querySelector('#closet-btn-recycle')?.addEventListener('click', () => this.cb.onRecycle());
+    this.container.querySelector('#closet-btn-reset')?.addEventListener('click', () => {
+      if (this.avatar) {
+        this.equippedCodes = (this.avatar.items ?? []).map((i) => i.cd);
+        this.emitAppearance();
+        this.render();
+      }
+    });
     this.container.querySelectorAll<HTMLButtonElement>('[data-closet-filter]').forEach((b) => {
       b.addEventListener('click', () => {
         this.closetFilter = b.dataset.closetFilter ?? 'ALL';
@@ -1321,6 +1334,7 @@ export class DressupController {
   }
 
   private bindStageControls(): void {
+    this.container?.querySelector('#sb-studio-back')?.addEventListener('click', () => this.cb.onBack());
     this.container?.querySelector('#sb-ctrl-flip')?.addEventListener('click', () => this.toggleFacing());
     this.container?.querySelector('#sb-ctrl-anim')?.addEventListener('click', () => this.toggleAnimation());
   }

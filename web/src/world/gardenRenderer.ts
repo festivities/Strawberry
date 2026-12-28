@@ -10,6 +10,7 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
+import { isPhone } from '../ui/dom';
 import { interiorCorner } from './interior';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
@@ -68,6 +69,8 @@ export interface GardenButton {
   label: string;
   linkType: string;
   detail: string;
+  /** `[S]` `NaGardenEventManager::InitEventInfo` 0x1f84580: `home_icon` uses right slots `R01..R04`, birthday uses left `01..05`. */
+  side?: 'left' | 'right';
 }
 
 export interface GardenRendererCallbacks {
@@ -149,23 +152,40 @@ export class GardenRenderer extends IsoView {
     this.buttons = buttons;
   }
 
-  /** The right-hand event column of the own Garden (`NaGardenEventManager::ShowEventAniButton` 0x1f862ec). */
+  /**
+   * Event columns of the own Garden (`HomeNew.plist` + `NaGardenEventManager::ShowEventAniButton` 0x1f862ec `[S]`):
+   * `home_icon` rows (`posType=1`) stand in `L_BTN_POS_R01`..`R04` (`coordi=8`, x=34, y=99 + i*62);
+   * left-side events like birthday (`posType=0`) stand in `L_BTN_POS_01`..`05` (`coordi=6`, x=34, y=138.5 + i*58).
+   */
   private drawButtons(ctx: CanvasRenderingContext2D, now: number): void {
-    if (!this.isOwner) return;
-    const pt = Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6)); // as `--pt` in the stylesheet
-    this.buttons.forEach((b, i) => {
+    if (!this.isOwner || this.buttons.length === 0) return;
+    const phone = isPhone();
+    const pt = phone
+      ? Math.min(this.width / 320, this.height / 480)
+      : Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6));
+    const hud = document.getElementById('sb-hud-top');
+    const safeTop = hud ? parseFloat(getComputedStyle(hud).paddingTop) || 0 : 0;
+    let leftIdx = 0;
+    let rightIdx = 0;
+    for (const b of this.buttons) {
       const [file, symbol] = b.icon.includes('/') ? b.icon.split('/') : ['icon_effect', b.icon];
       let art = this.buttonArt.get(file);
       if (!art) this.buttonArt.set(file, (art = new EffectSet(this.cache, () => this.cdnHost, `${file}.aniproj`, `${file}/`)));
-      const x = this.width - 34 * pt;
-      const y = 130 + (48 + i * 58) * pt; // `L_BTN_POS_01` to `05` stand 58 points apart
+      const isLeft = b.side === 'left';
+      const idx = isLeft ? leftIdx++ : rightIdx++;
+      const x = isLeft ? 34 * pt : this.width - 34 * pt;
+      const y = isLeft
+        ? safeTop + (138.5 + idx * 58) * pt
+        : phone
+          ? safeTop + (99 + idx * 62) * pt
+          : Math.max(130, safeTop + 99 * pt) + idx * 62 * pt;
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(pt / 2, pt / 2);
       art.draw(ctx, symbol, now);
       ctx.restore();
       this.addHitBox(x - 28 * pt, y - 28 * pt, 56 * pt, 56 * pt, () => this.cb.onButton(b));
-    });
+    }
   }
 
   setLocalActor(aid: string, name: string, appearance: AvatarAppearance, tx: number, ty: number): void {

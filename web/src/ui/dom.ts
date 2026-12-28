@@ -1,3 +1,15 @@
+/** One switch shared between CSS and TypeScript for the 1:1 phone layout (`<= 600px`; tablets keep the dock). */
+export const PHONE_QUERY = '(max-width: 600px)';
+
+export function isPhone(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE_QUERY).matches;
+}
+
+/** The original's round back button (`home_380_btn_back.png`, 34×34 pt) used on phone scenes without a bottom dock. */
+export function backButton(id: string, label = 'Back', extraClass = ''): string {
+  return `<button id="${id}" class="lp-back-btn ${extraClass}" type="button" aria-label="${esc(label)}">${art('/ui_assets/UIImage_hd/home_380_btn_back.png')}</button>`;
+}
+
 export function esc(text: string): string {
   return text
     .replace(/&/g, '&amp;')

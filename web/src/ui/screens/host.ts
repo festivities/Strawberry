@@ -1,11 +1,16 @@
 import type { ChatReplyEnvelope, PushNotification } from '../../net/sessionWs';
+import type { BadgeInfos } from '../../net/socialApi';
 import { errorText, esc, icon } from '../dom';
 
 /** What a MENU screen may use from the shell. */
 export interface GameContext {
   aid(): string;
   cdnHost(): string;
+  photo(): string | null;
+  badges(): BadgeInfos;
   refreshBalances(): void;
+  setQuestBadge(on: boolean): void;
+  refreshQuestBadge(): void;
   /** Request on the player's own Garden connection; opens the Garden first when needed. */
   garden(msgid: number, body: Uint8Array, replyId: number): Promise<Uint8Array>;
   reloadGarden(): void;

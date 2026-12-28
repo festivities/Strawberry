@@ -37,6 +37,7 @@ export const questScreen: Screen = {
   look: 'lp-quest',
   async draw(body, host) {
     const book = await loadQuests(asker(host));
+    host.game.setQuestBadge([...book.tasks, ...book.requests, ...book.episodes].some((q) => q.status === 3));
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-quest-list lp-grow"></div>';
     const [bar1, list] = [...body.children] as HTMLElement[];
     const waiting = (rows: Quest[]) => (rows.some((q) => q.status === 3) ? ' •' : '');
@@ -84,7 +85,10 @@ function drawList(list: HTMLElement, host: ScreenHost, book: QuestBook, kind: Ki
     b.addEventListener('click', guard(async () => {
       const q = rows[Number(b.dataset.i)];
       if (q.status !== 3) return host.open(detailScreen(q, kind));
-      if (await claimQuest(asker(host), q.id)) await celebrate(q, host);
+      if (await claimQuest(asker(host), q.id)) {
+        await celebrate(q, host);
+        host.game.refreshQuestBadge();
+      }
       else await refused();
       host.show();
     })),

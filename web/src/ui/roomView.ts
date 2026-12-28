@@ -34,7 +34,7 @@ import {
 import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
-import { art, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import { art, backButton, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
@@ -42,6 +42,12 @@ import { RoomRenderer } from '../world/roomRenderer';
 export interface RoomControllerDeps {
   /** Out by the door, into the Garden of the room's owner. */
   onGarden: (aid: string, name: string) => void;
+  /** Back button on phones returns to the player's own Garden. */
+  onBack: () => void;
+  onQuest: () => void;
+  questBadge: () => boolean;
+  onStudio: (mode: 'closet' | 'fashion' | 'faceshop') => void;
+  onScreen: (kind: 'petbook' | 'petshop' | 'interior' | 'gacha') => void;
   /** The connection fell; the shell enters again. */
   onLost: () => void;
   cdnHost: () => string;
@@ -88,6 +94,7 @@ export class RoomController {
   private savedLayout: RoomLayoutData | null = null;
   private draftLayout: RoomLayoutData | null = null;
   private editMode = false;
+  private editDrawerOpen = true;
   private editFilter: EditFilter = 'all';
   private selectedSeq: string | null = null;
   private inventory: InteriorInventoryItem[] = [];
@@ -104,6 +111,8 @@ export class RoomController {
 
   private visitModalOpen = false;
   private inviteModalOpen = false;
+  private phoneMenuOpen = false;
+  private partyMenuOpen = false;
   private friends: BuddyEntry[] = [];
   private friendsLoading = false;
   private arrived = false;
@@ -158,11 +167,19 @@ export class RoomController {
   }
 
   unmount(): void {
+    delete document.body.dataset.roomMode;
+    this.phoneMenuOpen = false;
+    this.partyMenuOpen = false;
     this.rejoin = false;
     this.leaveParty();
     this.renderer?.destroy();
     this.renderer = null;
     this.container = null;
+  }
+
+  updateBadges(): void {
+    const dot = this.container?.querySelector<HTMLElement>('#room-btn-quest [data-dot="quest"]');
+    if (dot) dot.hidden = !this.deps.questBadge();
   }
 
   reset(): void {
@@ -248,6 +265,8 @@ export class RoomController {
       this.leaveParty();
     }
     this.editMode = true;
+    this.phoneMenuOpen = false;
+    this.partyMenuOpen = false;
     this.selectedSeq = null;
     this.draftLayout = cloneLayout(this.savedLayout);
     this.renderer?.setEditMode(true, null);
@@ -482,6 +501,8 @@ export class RoomController {
     if (this.editMode) {
       this.exitEditMode(true);
     }
+    this.phoneMenuOpen = false;
+    this.partyMenuOpen = false;
     this.notice = null;
     this.chatLog = [];
 
@@ -674,7 +695,7 @@ export class RoomController {
     }).join('');
 
     return `
-      <div class="sb-room-editor-drawer">
+      <div class="sb-room-editor-drawer${this.editDrawerOpen ? '' : ' is-collapsed'}">
         ${
           selected
             ? `<div class="sb-room-sel-bar">
@@ -683,52 +704,59 @@ export class RoomController {
                </div>`
             : ''
         }
-        <div class="sb-room-edit-tabs">
-          ${(['all', 'furn', 'decor', 'wall', 'floor', 'presets'] as EditFilter[])
-            .map(
-              (f) => `
-              <button class="sb-subtab" type="button" data-room-filter="${f}" data-active="${this.editFilter === f}">
-                ${{ all: 'All', furn: 'Interior', decor: 'Accessories', wall: 'Wallpaper', floor: 'Flooring', presets: 'Quick Picks' }[f]}
-              </button>
-            `,
-            )
-            .join('')}
-        </div>
-        <div class="sb-room-edit-scroll">
-          ${
-            this.editFilter === 'presets'
-              ? `<div class="sb-visit-list">${presetHtml}</div>`
-              : `<div class="sb-room-inv-grid">
-                  ${filtered
-                    .map((it) => {
-                      const active =
-                        placedSeqs.has(it.seq) ||
-                        this.draftLayout?.floor.seq === it.seq ||
-                        this.draftLayout?.wall.seq === it.seq;
-                      const otherFloor = this.usedOtherFloors.has(it.seq);
-                      return `
-                        <button
-                          class="sb-room-inv-tile"
-                          type="button"
-                          data-place-seq="${esc(it.seq)}"
-                          data-active="${active}"
-                          ${otherFloor ? 'disabled' : ''}
-                          aria-pressed="${active}"
-                          aria-label="${esc(it.cd)}"
-                        >
-                          ${art(`${artBase(it.cd)}/dp.png`, '', `${artBase(it.cd)}/fl_l0_a00.png`)}
-                          ${active || otherFloor ? '<small>In Use</small>' : ''}
-                        </button>
-                      `;
-                    })
-                    .join('')}
-                </div>`
-          }
-        </div>
-        <div class="sb-room-edit-footer">
-          <button id="room-btn-cancel-edit" class="lp-btn lp-btn-white lp-btn-sm" type="button">CANCEL</button>
-          <button id="room-btn-save" class="lp-btn lp-btn-coral lp-btn-sm" type="button" ${this.saving ? 'disabled' : ''}>
+        ${
+          this.editDrawerOpen
+            ? `<div class="sb-room-edit-tabs lp-room-edit-navy">
+                 ${(['all', 'furn', 'decor', 'wall', 'floor', 'presets'] as EditFilter[])
+                   .map(
+                     (f) => `
+                     <button class="sb-subtab" type="button" data-room-filter="${f}" data-active="${this.editFilter === f}">
+                       ${{ all: 'All', furn: 'Interior', decor: 'Accessories', wall: 'Wallpaper', floor: 'Flooring', presets: 'Quick Picks' }[f]}
+                     </button>
+                   `,
+                   )
+                   .join('')}
+               </div>
+               <div class="sb-room-edit-scroll">
+                 ${
+                   this.editFilter === 'presets'
+                     ? `<div class="sb-visit-list">${presetHtml}</div>`
+                     : `<div class="sb-room-inv-grid">
+                         ${filtered
+                           .map((it) => {
+                             const active =
+                               placedSeqs.has(it.seq) ||
+                               this.draftLayout?.floor.seq === it.seq ||
+                               this.draftLayout?.wall.seq === it.seq;
+                             const otherFloor = this.usedOtherFloors.has(it.seq);
+                             return `
+                               <button
+                                 class="sb-room-inv-tile"
+                                 type="button"
+                                 data-place-seq="${esc(it.seq)}"
+                                 data-active="${active}"
+                                 ${otherFloor ? 'disabled' : ''}
+                                 aria-pressed="${active}"
+                                 aria-label="${esc(it.cd)}"
+                               >
+                                 ${art(`${artBase(it.cd)}/dp.png`, '', `${artBase(it.cd)}/fl_l0_a00.png`)}
+                                 ${active || otherFloor ? '<small>In Use</small>' : ''}
+                               </button>
+                             `;
+                           })
+                           .join('')}
+                       </div>`
+                 }
+               </div>`
+            : ''
+        }
+        <div class="sb-room-edit-footer lp-room-edit-bar">
+          <button id="room-btn-cancel-edit" class="lp-closet-icon-btn" type="button" aria-label="Cancel"><img src="/ui_assets/UIImage_hd/common_btn_reset.png" alt="" /></button>
+          <button id="room-btn-save" class="lp-closet-save" type="button" ${this.saving ? 'disabled' : ''}>
             SAVE
+          </button>
+          <button id="room-btn-toggle-drawer" class="lp-closet-icon-btn" type="button" aria-label="${this.editDrawerOpen ? 'Hide items' : 'Show items'}">
+            <img src="/ui_assets/UIImage_hd/${this.editDrawerOpen ? 'myroom_btn_inventory_close.png' : 'myroom_btn_inventory_open.png'}" alt="" />
           </button>
         </div>
       </div>
@@ -744,14 +772,94 @@ export class RoomController {
     const owner = this.isOwner();
     const isLive = this.partyStatus === 'live';
     const memberCount = isLive ? Math.max(1, this.partyMembers.length) : 1;
+    document.body.dataset.roomMode = this.editMode ? 'edit' : isLive ? 'party' : 'view';
+    const questDot = this.deps.questBadge();
+
+    const phoneFloorHtml =
+      this.maxFloors > 1 && !this.editMode && !isLive
+        ? `<div class="lp-room-floors lp-phone-only" aria-label="Floor">
+             ${Array.from({ length: this.maxFloors }, (_, idx) => {
+               const f = this.maxFloors - idx;
+               const on = f === this.currentFloor;
+               const pic = f === 1 ? `myroom_btn_icon_1f_${on ? 'on' : 'off'}` : `myroom_btn_icon_2f_${on ? 'on' : 'off'}`;
+               return `<button type="button" data-floor="${f}" data-active="${on}" aria-label="${f}F">${art(`/ui_assets/UIImage_hd/${pic}.png`)}<span>${f}F</span></button>`;
+             }).join('')}
+           </div>`
+        : '';
+
+    const phoneMenuBtnHtml =
+      !this.editMode && !isLive
+        ? `<button id="room-phone-menu-btn" class="lp-room-menu-btn lp-phone-only" type="button" aria-label="Menu" aria-expanded="${this.phoneMenuOpen}">
+             ${art('/ui_assets/UIImage_hd/myroom_menu_btnicon_380.png')}
+           </button>`
+        : '';
+
+    const phoneMenuSheetHtml =
+      this.phoneMenuOpen && !this.editMode && !isLive
+        ? `<div id="room-phone-menu-bg" class="lp-myroom-sheet-bg lp-phone-only">
+             <div class="lp-myroom-sheet" role="dialog" aria-label="Room Menu">
+               <div class="lp-myroom-bar">
+                 ${
+                   owner
+                     ? `<button type="button" data-rm-act="closet">${art('/ui_assets/UIImage_hd/myroom_ic_closet.png')}<span>Closet</span></button>
+                        <button type="button" data-rm-act="deco">${art('/ui_assets/UIImage_hd/myroom_ic_roomdeco.png')}<span>Room Deco</span></button>
+                        <button type="button" data-rm-act="petbook">${art('/ui_assets/UIImage_hd/myroom_ic_petbook.png')}<span>Pet Book</span></button>
+                        <button type="button" data-rm-act="party">${art('/ui_assets/UIImage_hd/myroom_ic_roomparty.png')}<span>Room Party</span></button>`
+                     : `<button type="button" data-rm-act="owner-garden">${art('/ui_assets/UIImage_hd/myroom_ic_frdgarden.png')}<span>To Garden</span></button>
+                        <button type="button" data-rm-act="home">${art('/ui_assets/UIImage_hd/myroom_ic_home.png')}<span>My Garden</span></button>
+                        <button type="button" data-rm-act="myroom">${art('/ui_assets/UIImage_hd/myroom_ic_myroom.png')}<span>My Room</span></button>
+                        <button type="button" data-rm-act="random">${art('/ui_assets/UIImage_hd/myroom_ic_random.png')}<span>Random Room</span></button>`
+                 }
+               </div>
+               <div class="lp-myroom-shops">
+                 <button type="button" data-rm-act="petshop">${art('/ui_assets/UIImage_hd/myroom_ic_petshop.png')}<span>Pets</span></button>
+                 <button type="button" data-rm-act="fashion">${art('/ui_assets/UIImage_hd/myroom_ic_fashion.png')}<span>Fashion</span></button>
+                 <button type="button" data-rm-act="face">${art('/ui_assets/UIImage_hd/myroom_ic_face.png')}<span>Face</span></button>
+                 <button type="button" data-rm-act="interior">${art('/ui_assets/UIImage_hd/myroom_ic_interior.png')}<span>Interior</span></button>
+                 <button type="button" data-rm-act="gacha">${art('/ui_assets/UIImage_hd/myroom_ic_gacha.png')}<span>Gacha</span></button>
+               </div>
+               <button class="lp-myroom-visit" type="button" data-rm-act="visit">VISIT</button>
+             </div>
+           </div>`
+        : '';
+
+    const partyMenuHtml =
+      this.partyMenuOpen && isLive && !this.editMode
+        ? `<div class="lp-party-menu lp-phone-only">
+             ${owner ? '<button type="button" data-party-act="invite">INVITE</button>' : ''}
+             ${
+               this.maxFloors > 1
+                 ? Array.from({ length: this.maxFloors }, (_, idx) => {
+                     const f = idx + 1;
+                     return `<button type="button" data-floor="${f}" data-active="${f === this.currentFloor}">${f}F</button>`;
+                   }).join('')
+                 : ''
+             }
+             <button type="button" data-party-act="visit">VISIT</button>
+             ${owner ? '<button type="button" data-party-act="end">End Party</button>' : '<button type="button" data-party-act="leave">Leave</button>'}
+           </div>`
+        : '';
 
     host.innerHTML = `
       <div class="sb-garden-bar-top">
-        <div class="lp-title">
+        ${backButton('room-btn-back', 'Back', 'lp-phone-only')}
+        <div class="lp-title" data-own="${owner && !this.editMode && !isLive}">
           <strong>${esc(this.editMode ? 'EDIT ROOM' : owner ? 'My Room' : `${this.hostName}'s Room`)}</strong>
           ${isLive ? `<span>Room Party · ${memberCount}</span>` : ''}
         </div>
-        <div class="sb-garden-top-actions">
+        ${
+          !this.editMode
+            ? `<div class="lp-room-phone-top lp-phone-only" data-party="${isLive}">
+                 <button id="room-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}<i class="lp-notidot" data-dot="quest" ${questDot ? '' : 'hidden'}></i></button>
+                 ${
+                   isLive
+                     ? `<button id="room-btn-party-set" class="lp-party-set" type="button" aria-label="Party Settings" aria-expanded="${this.partyMenuOpen}">${art('/ui_assets/UIImage_hd/roomparty_380_icon_setting.png')}</button>`
+                     : ''
+                 }
+               </div>`
+            : ''
+        }
+        <div class="sb-garden-top-actions lp-desk-only">
           ${
             this.maxFloors > 1 && !this.editMode
               ? Array.from({ length: this.maxFloors }, (_, idx) => {
@@ -774,6 +882,11 @@ export class RoomController {
           ${this.editMode ? '' : `<button id="room-btn-visit" class="lp-top" type="button">${icon('myroom_ic_random')}VISIT</button>`}
         </div>
       </div>
+
+      ${partyMenuHtml}
+      ${phoneFloorHtml}
+      ${phoneMenuBtnHtml}
+      ${phoneMenuSheetHtml}
 
       ${
         this.notice
@@ -871,9 +984,63 @@ export class RoomController {
       }
     `;
 
+    host.querySelector('#room-btn-back')?.addEventListener('click', () => {
+      if (this.editMode) this.exitEditMode(true);
+      else if (isLive) this.leaveParty();
+      else this.deps.onBack();
+    });
+    host.querySelector('#room-btn-quest')?.addEventListener('click', () => this.deps.onQuest());
+    host.querySelector('#room-btn-party-set')?.addEventListener('click', () => {
+      this.partyMenuOpen = !this.partyMenuOpen;
+      this.renderOverlay();
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-party-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.partyAct;
+        this.partyMenuOpen = false;
+        if (act === 'invite') void this.openFriendsModal('invite');
+        else if (act === 'visit') void this.openFriendsModal('visit');
+        else if (act === 'end') this.handleEndParty();
+        else if (act === 'leave') this.leaveParty();
+      });
+    });
+    host.querySelector('#room-phone-menu-btn')?.addEventListener('click', () => {
+      this.phoneMenuOpen = !this.phoneMenuOpen;
+      this.renderOverlay();
+    });
+    host.querySelector('#room-phone-menu-bg')?.addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) {
+        this.phoneMenuOpen = false;
+        this.renderOverlay();
+      }
+    });
+    host.querySelectorAll<HTMLButtonElement>('[data-rm-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.rmAct;
+        this.phoneMenuOpen = false;
+        if (act === 'closet') this.deps.onStudio('closet');
+        else if (act === 'deco') void this.enterEditMode();
+        else if (act === 'petbook') this.deps.onScreen('petbook');
+        else if (act === 'party') this.startOrJoinParty();
+        else if (act === 'owner-garden') this.deps.onGarden(this.hostAid || this.selfAid, this.hostName);
+        else if (act === 'home') this.deps.onBack();
+        else if (act === 'myroom') {
+          this.leaveParty();
+          void this.loadRoom(this.selfAid, 1);
+        } else if (act === 'random') void this.handleRandomRoom();
+        else if (act === 'petshop') this.deps.onScreen('petshop');
+        else if (act === 'fashion') this.deps.onStudio('fashion');
+        else if (act === 'face') this.deps.onStudio('faceshop');
+        else if (act === 'interior') this.deps.onScreen('interior');
+        else if (act === 'gacha') this.deps.onScreen('gacha');
+        else if (act === 'visit') void this.openFriendsModal('visit');
+      });
+    });
+
     host.querySelectorAll<HTMLButtonElement>('[data-floor]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const f = Number(btn.dataset.floor);
+        this.partyMenuOpen = false;
         if (f) void this.switchFloor(f);
       });
     });
@@ -910,6 +1077,10 @@ export class RoomController {
     });
     host.querySelector('#room-btn-cancel-edit')?.addEventListener('click', () => {
       this.exitEditMode(true);
+    });
+    host.querySelector('#room-btn-toggle-drawer')?.addEventListener('click', () => {
+      this.editDrawerOpen = !this.editDrawerOpen;
+      this.renderOverlay();
     });
     host.querySelector('#room-btn-save')?.addEventListener('click', () => {
       void this.handleSaveRoom();

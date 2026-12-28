@@ -38,6 +38,7 @@ const FIELDS = [
 /** The avatar's head on one of the nine backgrounds (`profile_avatar_background`). */
 export const pictureScreen = (taken: () => void): Screen => ({
   title: 'Select background',
+  look: 'lp-theme-settings',
   draw(body, host) {
     let picked = 1;
     body.innerHTML = `
@@ -71,6 +72,7 @@ export const pictureScreen = (taken: () => void): Screen => ({
 /** Name, Status Message and badge, then the Diary profile with its secret marks (`NaDiaryProfileEditView`). */
 export const editProfile = (saved: (name: string) => void, pictureTaken: () => void): Screen => ({
   title: 'Edit Profile',
+  look: 'lp-theme-settings',
   async draw(body, host) {
     const aid = host.game.aid();
     const [p, about, badges] = await Promise.all([fetchProfile(aid), loadAbout(aid), badgeList()]);
@@ -85,7 +87,12 @@ export const editProfile = (saved: (name: string) => void, pictureTaken: () => v
     };
     body.innerHTML = `
       <form class="lp-form">
-        <button class="lp-btn lp-btn-blue" type="button" data-picture>Take profile picture</button>
+        ${p.avatarCode ? `<p class="lp-bar">Avatar Code <strong>${esc(p.avatarCode)}</strong></p>` : ''}
+        <div class="sb-btn-row">
+          <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-picture>Take profile picture</button>
+          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-worn>Worn items</button>
+          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-wishes>Wish List</button>
+        </div>
         <label class="sb-field">Avatar Name<input class="sb-input" name="name" maxlength="20" required value="${esc(p.name)}" /></label>
         <label class="sb-field">Status Message<input class="sb-input" name="intro" maxlength="50" value="${esc(p.intro ?? '')}" /></label>
         ${
@@ -102,6 +109,8 @@ export const editProfile = (saved: (name: string) => void, pictureTaken: () => v
         <button class="lp-btn lp-btn-coral" type="submit">SAVE</button>
       </form>`;
     body.querySelector('[data-picture]')!.addEventListener('click', () => host.open(pictureScreen(pictureTaken)));
+    body.querySelector('[data-worn]')!.addEventListener('click', () => host.open(wornScreen(aid, p.name)));
+    body.querySelector('[data-wishes]')!.addEventListener('click', () => host.open(wishScreen(aid, p.name)));
     const form = body.querySelector('form')!;
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -128,6 +137,7 @@ export const editProfile = (saved: (name: string) => void, pictureTaken: () => v
 /** The items a player wears; those on sale can be bought (`NaFollowFashionBaseLayer`). */
 export const wornScreen = (aid: string, name: string): Screen => ({
   title: 'Worn items',
+  look: 'lp-theme-wearing',
   async draw(body, host) {
     const [rows, wishes] = await Promise.all([wornItems(aid), wishList(host.game.aid())]);
     const wished = new Set(wishes.map((w) => w.itemCode));
@@ -162,6 +172,7 @@ export const wornScreen = (aid: string, name: string): Screen => ({
 /** A wish list; only friends may read another player's. */
 export const wishScreen = (aid: string, name: string): Screen => ({
   title: 'Wish List',
+  look: 'lp-theme-wearing',
   async draw(body, host) {
     const mine = aid === host.game.aid();
     const rows = await wishList(aid);
@@ -186,6 +197,7 @@ export const wishScreen = (aid: string, name: string): Screen => ({
 /** Settings > Delete Avatar: the server names a code, and the player types it back. There is no way to undo it. */
 export const deleteAvatarScreen = (gone: () => void): Screen => ({
   title: 'Delete Avatar',
+  look: 'lp-theme-settings',
   async draw(body, host) {
     const aid = host.game.aid();
     const { key, code } = await removeCode(aid);

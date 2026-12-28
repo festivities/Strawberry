@@ -84,6 +84,7 @@ export function diaryScreen(aid: string, name: string): Screen {
   let tab: string = DIARY_TABS[0][0];
   return {
     title: 'Diary',
+    look: 'lp-theme-diary',
     async draw(body, host) {
       const own = aid === host.game.aid();
       const [intro, player] = await Promise.all([diaryIntro(aid), fetchProfile(aid)]);
@@ -124,6 +125,7 @@ export function diaryScreen(aid: string, name: string): Screen {
 /** Diary Title and Self-Introduction (`Diary2setting_introduction`). */
 const introScreen = (intro: DiaryIntro): Screen => ({
   title: 'Diary Intro Settings',
+  look: 'lp-theme-diary',
   draw(body, host) {
     body.innerHTML = `
       <form class="lp-form">
@@ -407,6 +409,7 @@ export function openProfiles(root: HTMLElement, host: ScreenHost): void {
 
 export const todaysBest: Screen = {
   title: 'Today’s Best',
+  look: 'lp-theme-hotpost',
   async draw(body, host) {
     const posts = await bestPosts();
     body.innerHTML = posts.length

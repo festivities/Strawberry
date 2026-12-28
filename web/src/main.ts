@@ -20,11 +20,14 @@ import {
 } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
-import { ask, errorText, esc, icon } from './ui/dom';
+import { PHONE_QUERY, ask, errorText, esc, icon, isPhone } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { diaryScreen } from './ui/screens/diary';
+import { circleScreen } from './ui/screens/circle';
 import { butlerScreen } from './ui/screens/garden';
 import { mailbox, mainMenu, news } from './ui/screens/menu';
+import { gachaShop, interiorShop, petBookScreen, petShop } from './ui/screens/shop';
+import { loadQuests } from './net/quests';
 import { nameTiles } from './net/itemNames';
 import { transition } from './ui/transition';
 import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens/profile';
@@ -34,6 +37,7 @@ import { openLink, showPopups } from './ui/screens/menu';
 import { loadVersions } from './net/versions';
 import { attendanceScreen, attendToday, neighborCall, questScreen } from './ui/screens/quest';
 import { GardenController } from './ui/gardenView';
+import { ProfilePopup } from './ui/profilePopup';
 import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
 import { SquareController } from './ui/squareView';
@@ -51,6 +55,7 @@ interface AppState {
   photo: string | null;
   footprints: number;
   badges: BadgeInfos;
+  questBadge: boolean;
   toast: { title: string; text: string; roomId?: string; senderAid?: string } | null;
   busy: boolean;
   error: string | null;
@@ -80,6 +85,7 @@ const state: AppState = {
   photo: null,
   footprints: 0,
   badges: emptyBadges(),
+  questBadge: false,
   toast: null,
   busy: false,
   error: null,
@@ -94,6 +100,7 @@ let garden: GardenController | null = null;
 let roomCtrl: RoomController | null = null;
 let squareCtrl: SquareController | null = null;
 let screens: ScreenHost | null = null;
+let profilePopup: ProfilePopup | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let pendingRoomTarget: { aid: string; name?: string } | null = null;
 /** The chat session dropped and has not come back yet. */
@@ -113,6 +120,25 @@ function installVisualViewportTracking(): void {
   vv.addEventListener('resize', sync);
   vv.addEventListener('scroll', sync);
   sync();
+}
+
+function installPhoneTracking(): void {
+  const sync = () => {
+    document.body.dataset.phone = isPhone() ? 'true' : '';
+    syncMoneySpotWidth();
+  };
+  const mq = window.matchMedia?.(PHONE_QUERY);
+  mq?.addEventListener?.('change', sync);
+  window.addEventListener('resize', sync);
+  sync();
+}
+
+/** Keeps `--money-w` in sync with `.lp-money` so NEWS & QUEST sit flush beside it (`NaMoneySpotManager::ResetPosMoneySpotGroup` 0x20dd138 `[S]`). */
+function syncMoneySpotWidth(): void {
+  const el = document.querySelector<HTMLElement>('#sb-hud-top .lp-money');
+  if (el && el.offsetWidth > 0) {
+    document.documentElement.style.setProperty('--money-w', `${el.offsetWidth}px`);
+  }
 }
 
 function updateStageBackdropAndFraming(): void {
@@ -160,6 +186,7 @@ function initShell(): void {
       <div id="sb-toast-host" class="sb-toast-host" aria-live="polite"></div>
       <main id="sb-main" class="sb-main"></main>
       <div id="sb-screens" class="lp-screens" hidden></div>
+      <div id="sb-profile-popup" class="lp-prof-host" hidden></div>
       <nav id="sb-dock" class="sb-dock" aria-label="Game Navigation"></nav>
     </div>
   `;
@@ -168,6 +195,7 @@ function initShell(): void {
   stage = new StageRenderer(canvas);
 
   dressup = new DressupController({
+    onBack: () => go('garden'),
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onAppearanceChange: (appearance) => {
       stage?.setAvatar(appearance);
@@ -215,6 +243,8 @@ function initShell(): void {
 
   social = new SocialController({
     sessionWs,
+    onBack: () => go('garden'),
+    onOpenProfile: (aid) => void profilePopup?.open(aid),
     onBadgesChanged: () => {
       void refreshBadges();
     },
@@ -254,11 +284,12 @@ function initShell(): void {
     onButler: () => screens?.open(butlerScreen),
     onNews: () => screens?.open(news),
     onQuest: () => screens?.open(questScreen),
+    onMenu: () => screens?.open(mainMenu),
     onNeighborCall: () => screens?.open(neighborCall()),
+    badges: () => state.badges,
+    questBadge: () => state.questBadge,
     onProfile: (aid) => {
-      state.activeTab = 'dm';
-      render();
-      void social?.openProfile(aid);
+      void profilePopup?.open(aid);
     },
   });
 
@@ -266,6 +297,17 @@ function initShell(): void {
     onGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
       go('garden');
+    },
+    onBack: () => go('garden'),
+    onQuest: () => screens?.open(questScreen),
+    questBadge: () => state.questBadge,
+    onStudio: (mode) => {
+      dressup?.openAt(mode);
+      go('dressup');
+    },
+    onScreen: (kind) => {
+      const target = { petbook: petBookScreen, petshop: petShop, interior: interiorShop, gacha: gachaShop }[kind];
+      screens?.open(target);
     },
     onLost: recoverScene,
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
@@ -276,6 +318,9 @@ function initShell(): void {
 
   squareCtrl = new SquareController({
     onLost: recoverScene,
+    onBack: () => go('garden'),
+    onQuest: () => screens?.open(questScreen),
+    questBadge: () => state.questBadge,
     openScreen: (screen) => screens?.open(screen),
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
@@ -294,7 +339,14 @@ function initShell(): void {
   screens = new ScreenHost(document.getElementById('sb-screens')!, {
     aid: () => state.account?.aid ?? '',
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
+    photo: () => state.photo,
+    badges: () => state.badges,
     refreshBalances: () => void refreshBalances(),
+    setQuestBadge: (on) => {
+      state.questBadge = on;
+      renderDockBadges();
+    },
+    refreshQuestBadge: () => void refreshQuestBadge(),
     garden: async (msgid, body, replyId) => {
       if (state.activeTab !== 'garden') {
         state.activeTab = 'garden'; // at once: the request below needs its connection
@@ -321,10 +373,48 @@ function initShell(): void {
       go('dm');
     },
     profile: (aid) => {
-      go('dm');
-      void social?.openProfile(aid);
+      screens?.close();
+      void profilePopup?.open(aid);
     },
     logout: () => void handleLogout(),
+  });
+
+  const openEditProfile = () =>
+    screens?.open(
+      editProfile((name) => {
+        if (state.account) state.account = { ...state.account, name };
+        renderTopHud();
+        void refreshPhoto();
+      }, () => void refreshPhoto()),
+    );
+
+  profilePopup = new ProfilePopup(document.getElementById('sb-profile-popup')!, {
+    selfAid: () => state.account?.aid ?? '',
+    cdnHost: () => state.bootstrap?.cdnHost ?? '',
+    isInGardenOf: (aid) => state.activeTab === 'garden' && garden?.currentOwnerAid === aid,
+    onVisitGarden: (aid, name) => {
+      pendingGardenTarget = { aid, name };
+      go('garden');
+    },
+    onFriends: () => {
+      social?.showTab('friends');
+      go('dm');
+    },
+    onChat: (aid) => {
+      social?.showTab('talks');
+      go('dm');
+      void social?.openChatWith(aid);
+    },
+    onDiary: (aid, name) => screens?.open(diaryScreen(aid, name)),
+    onEditProfile: openEditProfile,
+    onWorn: (aid, name) => screens?.open(wornScreen(aid, name)),
+    onWishes: (aid, name) => screens?.open(wishScreen(aid, name)),
+    onCircle: () => screens?.open(circleScreen),
+    onSocialChanged: () => {
+      void refreshBadges();
+      if (state.activeTab === 'dm') void social?.refreshAll();
+    },
+    onBalanceChanged: () => void refreshBalances(),
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -354,6 +444,7 @@ function leaveScenes(): void {
   garden?.reset();
   roomCtrl?.reset();
   squareCtrl?.reset();
+  profilePopup?.close();
   screens?.close();
 }
 
@@ -364,6 +455,7 @@ function signedOut(message: string | null): void {
   state.account = null;
   state.photo = null;
   state.badges = emptyBadges();
+  state.questBadge = false;
   state.error = message;
   render();
 }
@@ -439,6 +531,17 @@ async function refreshBadges(): Promise<void> {
   }
 }
 
+async function refreshQuestBadge(): Promise<void> {
+  if (!state.account?.hasAvatar || !garden || state.activeTab !== 'garden' || document.body.dataset.gardenOwner === 'other') return;
+  try {
+    const book = await loadQuests((m, b, r) => garden!.request(m, b, r));
+    state.questBadge = [...book.tasks, ...book.requests, ...book.episodes].some((q) => q.status === 3);
+    renderDockBadges();
+  } catch {
+    // Garden may not be open yet
+  }
+}
+
 function showPushToast(title: string, text: string, roomId?: string, senderAid?: string): void {
   state.toast = { title, text, roomId, senderAid };
   renderToast();
@@ -509,6 +612,9 @@ async function answerInvite(aid: string, text: string, raid: boolean): Promise<v
 }
 
 function renderDockBadges(): void {
+  garden?.updateBadges();
+  roomCtrl?.updateBadges();
+  squareCtrl?.updateBadges();
   const dmTab = document.querySelector<HTMLElement>('.sb-tab[data-tab="dm"]');
   if (!dmTab) return;
   const count = (state.badges.CHAT || 0) + (state.badges.IFRD || 0);
@@ -550,8 +656,9 @@ function renderTopHud(): void {
         ${
           acc.hasAvatar
             ? `<div class="lp-top lp-money" aria-label="Gems and Cash">
-                 <img src="/ui_assets/UIImage_hd/home_380_icon_gem.png" alt="Gems" /><span>${state.gems.toLocaleString()}</span>
-                 <img src="/ui_assets/UIImage_hd/home_380_icon_cash.png" alt="Cash" /><span>${state.cash.toLocaleString()}</span>
+                 <span class="lp-money-part lp-money-gem"><img src="/ui_assets/UIImage_hd/home_380_icon_gem.png" alt="Gems" /><span>${state.gems.toLocaleString()}</span></span>
+                 <i class="lp-money-sep" aria-hidden="true"></i>
+                 <span class="lp-money-part lp-money-cash"><img src="/ui_assets/UIImage_hd/home_380_icon_cash.png" alt="Cash" /><span>${state.cash.toLocaleString()}</span></span>
                </div>`
             : ''
         }
@@ -564,13 +671,12 @@ function renderTopHud(): void {
     renderTopHud();
   });
   hud.querySelector('#hud-btn-profile')?.addEventListener('click', () => {
-    state.activeTab = 'dm';
-    render();
-    if (acc) void social?.openProfile(acc.aid);
+    if (acc) void profilePopup?.open(acc.aid);
   });
   hud.querySelector('#hud-btn-logout')?.addEventListener('click', () => {
     void handleLogout();
   });
+  requestAnimationFrame(syncMoneySpotWidth);
 }
 
 /** Changes the scene as the original does: leaves over a Garden, clouds over a room, the Square's own page. */
@@ -609,6 +715,7 @@ function render(): void {
 
   if (!boot) {
     dockEl.innerHTML = '';
+    document.body.dataset.scene = '';
     mainEl.className = 'sb-main';
     mainEl.innerHTML = `
       <section class="lp-popup">
@@ -628,14 +735,18 @@ function render(): void {
   if (!state.account) {
     stage?.setAvatar(null);
     dockEl.innerHTML = '';
-    mainEl.className = 'sb-main';
+    document.body.dataset.scene = 'login';
+    mainEl.className = 'sb-main sb-main-login';
     const mode = boot.authModes[0] ?? 'unknown';
     const isDevFake = mode === 'dev-fake';
     mainEl.innerHTML = `
-      <section class="lp-popup">
-        <header class="lp-popup-head"><h1>${esc(brandName())}</h1></header>
-        <div class="lp-popup-body">
-          ${errHtml || `<p>Create your own avatar<br />to represent yourself.</p>`}
+      <section class="lp-login-screen">
+        <div class="lp-login-hero">
+          <h1 class="lp-login-brand">${esc(brandName())}</h1>
+          <p class="lp-login-sub">${errHtml ? '' : 'Create your own avatar<br />to represent yourself.'}</p>
+        </div>
+        <div class="lp-login-card">
+          ${errHtml}
           ${
             isDevFake
               ? `<label class="sb-field">Test account
@@ -643,7 +754,7 @@ function render(): void {
                  </label>`
               : ''
           }
-          <button id="btn-signin" class="lp-btn lp-btn-green" type="button" ${state.busy ? 'disabled' : ''}>
+          <button id="btn-signin" class="lp-btn lp-btn-green lp-login-go" type="button" ${state.busy ? 'disabled' : ''}>
             ${mode === 'discord' ? 'Log In with Discord' : isDevFake ? 'START' : 'Start as Guest'}
           </button>
         </div>
@@ -745,7 +856,7 @@ async function loadBootstrap(): Promise<void> {
       void refreshBalances();
       void refreshBadges();
       void refreshPhoto();
-      void greet();
+      void greet().then(() => refreshQuestBadge());
     }
   } catch {
     state.error = 'Cannot connect to server. Please check your network.';
@@ -777,7 +888,7 @@ async function handleSignIn(): Promise<void> {
   state.busy = false;
   if (state.account?.hasAvatar) transition.run('mygarden', render, () => garden?.ready ?? true);
   else render();
-  void greet();
+  void greet().then(() => refreshQuestBadge());
 }
 
 async function handleLogout(): Promise<void> {
@@ -786,6 +897,7 @@ async function handleLogout(): Promise<void> {
 }
 
 installVisualViewportTracking();
+installPhoneTracking();
 soundEngine.installGlobalHooks();
 initShell();
 render();

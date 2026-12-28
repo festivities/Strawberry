@@ -97,9 +97,11 @@ function tileShop(
   tabList: ReadonlyArray<readonly [string, string]>,
   load: (tab: string) => Promise<ShopRow[]>,
   onTap: (row: ShopRow, host: ScreenHost) => void | Promise<void>,
+  look = 'lp-theme-navy',
 ): Screen {
   return {
     title,
+    look,
     async draw(body, host) {
       body.innerHTML = `${searchBox()}<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>`;
       const [box, bar, grid] = [...body.children] as [HTMLInputElement, HTMLElement, HTMLElement];
@@ -173,6 +175,7 @@ const petTiles = tileShop(
 
 export const petShop: Screen = {
   title: petTiles.title,
+  look: 'lp-theme-navy',
   draw(body, host) {
     void petTiles.draw(body, host);
     body.insertAdjacentHTML('afterbegin', '<button class="lp-bar" type="button" data-book><span>Minipet Book</span></button>');
@@ -183,6 +186,7 @@ export const petShop: Screen = {
 /** The pet book: every species, and which of them live here. */
 export const petBookScreen: Screen = {
   title: 'Minipet Book',
+  look: 'lp-theme-navy',
   draw(body, host) {
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>';
     const [bar, grid] = [...body.children] as HTMLElement[];
@@ -219,6 +223,7 @@ export const baseItemShop = tileShop('Colorant Base Items', [['', 'All']], dyeBa
 
 export const remodelShop: Screen = {
   title: 'Remodel',
+  look: 'lp-theme-navy',
   async draw(body, host) {
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-list"></div>';
     const [bar, list] = [...body.children] as HTMLElement[];
@@ -270,12 +275,14 @@ export const giftShop = tileShop(
   ],
   (tab) => giftItems(tab as 'DRESS' | 'ROOM'),
   (r, host) => host.open(giftSend(r)),
+  'lp-theme-postbox',
 );
 
 /** GiftShop send popup: To, message, total. */
 function giftSend(row: ShopRow): Screen {
   return {
     title: 'Gifts',
+    look: 'lp-theme-postbox',
     async draw(body, host) {
       const sync = await fetchFriendsSync();
       const friends = sync.buddyList.filter((f) => f.friendStatus === REL_FRIENDS && !f.bot);
@@ -305,6 +312,7 @@ function giftSend(row: ShopRow): Screen {
 
 export const gachaShop: Screen = {
   title: 'Gacha',
+  look: 'lp-theme-gacha',
   async draw(body, host) {
     const list = await gachaList();
     body.innerHTML = list.length
@@ -347,6 +355,7 @@ export const gachaShop: Screen = {
 function gachaResult(rewards: GachaReward[]): Screen {
   return {
     title: 'Gacha',
+    look: 'lp-theme-gacha',
     draw(body, host) {
       body.innerHTML = `
         <div class="lp-gacha-result" data-one="${rewards.length === 1}">
@@ -370,6 +379,10 @@ export interface GridEntry {
   label: string;
   /** Address of the picture, or an original icon file below `/ui_assets/`. */
   icon: string;
+  /** Red NEW badge (`HomeNew_MenuList_cell.plist` `IMG_NEW_ICON`, `homenew_menu_icon_new.png`). */
+  badge?: boolean;
+  /** Client's own Profile cell framed by `homenew_menu_profile_line.png`. */
+  profile?: boolean;
   run: (host: ScreenHost) => void;
 }
 
@@ -378,7 +391,15 @@ export function iconGrid(host: ScreenHost, entries: readonly GridEntry[]): HTMLE
   const nav = document.createElement('nav');
   nav.className = 'lp-icon-grid';
   nav.innerHTML = entries
-    .map((e) => `<button type="button">${!e.icon ? '' : art(/^(\/|https?:)/.test(e.icon) ? e.icon : `/ui_assets/${e.icon}.png`)}<span>${esc(e.label)}</span></button>`)
+    .map((e) => {
+      const pic = !e.icon
+        ? ''
+        : e.profile
+          ? `<span class="lp-menu-prof"><span class="lp-menu-prof-clip">${art(/^(\/|https?:)/.test(e.icon) ? e.icon : `/ui_assets/${e.icon}.png`, '', '/ui_assets/UIImage_hd/homenew_menu_profile_common.png')}</span></span>`
+          : art(/^(\/|https?:)/.test(e.icon) ? e.icon : `/ui_assets/${e.icon}.png`);
+      const dot = e.badge ? `<i class="lp-menu-new" aria-label="New"></i>` : '';
+      return `<button type="button">${pic}${dot}<span>${esc(e.label)}</span></button>`;
+    })
     .join('');
   [...nav.children].forEach((b, i) => b.addEventListener('click', () => entries[i].run(host)));
   return nav;

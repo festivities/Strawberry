@@ -45,6 +45,7 @@ async function call<T>(host: ScreenHost, command: number, payload: Record<string
 
 export const loungeScreen: Screen = {
   title: 'LOUNGE',
+  look: 'lp-theme-lounge',
   async draw(body, host) {
     const { data } = await call<{ catgList?: Array<{ catgId: number; catgName: string }> }>(host, CATEGORIES, {});
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-list lp-grow"></div>';
@@ -70,6 +71,7 @@ function roomScreen(room: Room): Screen {
   const id = room.roomId;
   return {
     title: room.roomName,
+    look: 'lp-theme-lounge-room',
     async draw(body, host) {
       const me = host.game.aid();
       const log = new Map<number, Message>();
@@ -86,7 +88,7 @@ function roomScreen(room: Room): Screen {
         <div class="sb-chat-pane lp-lounge lp-grow">
           <button class="lp-bar" type="button" data-members><span>Members</span><span data-count>${online}/${room.limitMemberCnt}</span></button>
           <div class="sb-chat-messages" data-log aria-live="polite"></div>
-          <form class="sb-chat-composer"><input class="sb-input" name="text" maxlength="500" autocomplete="off" placeholder="Write a message" aria-label="Write a message" /><button class="lp-btn lp-btn-green lp-btn-sm" type="submit">Send</button></form>
+          <form class="sb-chat-composer"><input class="sb-input" name="text" maxlength="500" autocomplete="off" placeholder="Write a message" aria-label="Write a message" /><button class="lp-chat-send lp-lounge-send" type="submit">Send</button></form>
         </div>`;
       const box = body.querySelector<HTMLElement>('[data-log]')!;
       const show = () => {
@@ -165,6 +167,7 @@ function roomScreen(room: Room): Screen {
 
 const memberScreen = (room: Room): Screen => ({
   title: 'Members',
+  look: 'lp-theme-lounge-room',
   async draw(body, host) {
     const { data } = await call<{ memberList?: Array<{ memberId: string; nickname: string; profileUrl: string }> }>(host, MEMBERS, { roomId: room.roomId });
     body.innerHTML = `<div class="lp-list">${(data.memberList ?? [])

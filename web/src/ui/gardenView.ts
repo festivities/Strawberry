@@ -17,8 +17,8 @@ import {
 } from '../net/gardenWs';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { api } from '../net/gameApi';
-import { fetchProfile, sendHeart } from '../net/socialApi';
-import { art, errorText, esc, icon, keepFocus } from './dom';
+import { fetchProfile, sendHeart, type BadgeInfos } from '../net/socialApi';
+import { art, backButton, errorText, esc, icon, keepFocus } from './dom';
 import { transition } from './transition';
 import { GardenRenderer, classifyGardenNpc, type GardenNpcKind, type GardenNpcLabel } from '../world/gardenRenderer';
 
@@ -43,7 +43,10 @@ export interface GardenControllerDeps {
   onButler: () => void;
   onNews: () => void;
   onQuest: () => void;
+  onMenu: () => void;
   onNeighborCall: () => void;
+  badges: () => BadgeInfos;
+  questBadge: () => boolean;
 }
 
 interface ActiveGatherGame {
@@ -229,6 +232,7 @@ export class GardenController {
   }
 
   unmount(): void {
+    delete document.body.dataset.gardenOwner;
     this.renderer?.destroy();
     this.renderer = null;
     this.canvas = null;
@@ -236,6 +240,20 @@ export class GardenController {
     this.client?.disconnect();
     this.client = null;
     this.wsStatus = 'disconnected';
+  }
+
+  /** Syncs the HomeNew red dots without tearing down the overlay. */
+  updateBadges(): void {
+    const host = this.container?.querySelector<HTMLElement>('#sb-garden-overlay');
+    if (!host) return;
+    const b = this.deps.badges();
+    const show = (sel: string, on: boolean) => {
+      const el = host.querySelector<HTMLElement>(sel);
+      if (el) el.hidden = !on;
+    };
+    show('[data-dot="news"]', (b.NEWS || 0) + (b.ALERT || 0) > 0);
+    show('[data-dot="quest"]', this.deps.questBadge());
+    show('[data-dot="menu"]', (b.CHAT || 0) + (b.IFRD || 0) + (b.NFRD || 0) + (b.CSET || 0) + (b.FACE || 0) > 0);
   }
 
   reset(): void {
@@ -265,6 +283,11 @@ export class GardenController {
   /** Enters the own Garden again after its map or objects changed. */
   reload(): void {
     this.visitGarden(this.selfAid, this.selfName);
+  }
+
+  /** Owner of the Garden currently open (or `selfAid` while entering own Garden). */
+  get currentOwnerAid(): string {
+    return this.ownerAid || this.selfAid;
   }
 
   /** Whether the scene can be shown: entered with everything loaded, or not coming. */
@@ -477,6 +500,11 @@ export class GardenController {
   private drawOverlay(host: HTMLElement): void {
 
     const isOwner = !this.ownerAid || this.ownerAid === this.selfAid;
+    document.body.dataset.gardenOwner = isOwner ? 'self' : 'other';
+    const b = this.deps.badges();
+    const newsDot = (b.NEWS || 0) + (b.ALERT || 0) > 0;
+    const questDot = this.deps.questBadge();
+    const menuDot = (b.CHAT || 0) + (b.IFRD || 0) + (b.NFRD || 0) + (b.CSET || 0) + (b.FACE || 0) > 0;
     const gatherRest = this.gatherInfos[0]?.rest ?? 0;
     const gatherMax = this.gatherInfos[0]?.max ?? 0;
 
@@ -498,15 +526,25 @@ export class GardenController {
     const newPrints = isOwner ? this.footprintPad.newCount : 0;
     host.innerHTML = `
       <div class="sb-garden-bar-top">
+        ${isOwner ? '' : backButton('garden-btn-back', 'Back', 'lp-phone-only')}
         <div class="lp-title">
           <strong>${esc(title)}</strong>
           ${this.wsStatus === 'ready' ? '' : `<span>${this.wsStatus === 'error' ? 'Cannot connect to server.' : 'Connecting to the server...'}</span>`}
         </div>
         <div class="sb-garden-top-actions lp-garden-top">
-          ${isOwner ? `<button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button><button id="garden-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}</button>` : ''}
-          ${isOwner ? '' : `<button id="garden-btn-home" class="lp-top" type="button">${icon('myroom_ic_home')}To Garden</button>`}
+          ${
+            isOwner
+              ? `<button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}<i class="lp-notidot" data-dot="news" ${newsDot ? '' : 'hidden'}></i></button><button id="garden-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}<i class="lp-notidot" data-dot="quest" ${questDot ? '' : 'hidden'}></i></button>`
+              : `<button id="garden-btn-quest" class="lp-news lp-phone-only" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}<i class="lp-notidot" data-dot="quest" ${questDot ? '' : 'hidden'}></i></button><button id="garden-btn-home" class="lp-top lp-desk-only" type="button">${icon('myroom_ic_home')}To Garden</button>`
+          }
         </div>
       </div>
+
+      ${
+        isOwner
+          ? `<button id="garden-btn-menu" class="lp-home-menu lp-phone-only" type="button" aria-label="MENU" aria-haspopup="dialog">${art('/ui_assets/UIImage_hd/homenew_btn_menu.png')}<i class="lp-notidot" data-dot="menu" ${menuDot ? '' : 'hidden'}></i></button>`
+          : ''
+      }
 
       ${this.notice ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}" role="status">${esc(this.notice.text)}</div>` : ''}
 
@@ -564,27 +602,30 @@ export class GardenController {
         this.footprintModalRows !== null
           ? `
         <div class="sb-modal-backdrop" id="garden-fp-backdrop">
-          <div class="sb-garden-modal">
-            <div class="sb-modal-head-row">
-              <h3>Footprints List</h3>
-              <button id="garden-fp-close" class="lp-btn lp-btn-white lp-btn-xs" type="button">Close</button>
-            </div>
-            <div class="sb-visit-list">
+          <div class="lp-visit-popup" role="dialog" aria-modal="true" aria-label="Footprints List">
+            <button id="garden-fp-close" class="lp-visit-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/homenew_visiterpopup_btn_close.png')}</button>
+            <div class="lp-visit-head">${art('/ui_assets/UIImage_hd/homenew_visiterpopup_title.png')}</div>
+            <div class="lp-visit-list">
               ${
                 this.footprintModalRows.length === 0
-                  ? `<p class="sb-hint">No record of Footprints.<br />Would you like to go leave Footprints on a friends Garden?</p>`
+                  ? `<div class="lp-visit-empty">
+                       ${art('/ui_assets/UIImage_hd/homenew_visiterpopup_err_cherry.png')}
+                       <p>No record of Footprints.<br />Would you like to go leave Footprints on a friends Garden?</p>
+                     </div>`
                   : this.footprintModalRows
                       .map(
                         (row) => `
-                      <div class="sb-visit-row">
-                        <span>
-                          <strong>${esc(row.name)}</strong>${row.isNew ? '<em class="lp-new">N</em>' : ''}
+                      <div class="lp-visit-cell">
+                        <button class="lp-visit-ava" type="button" data-fp-profile="${esc(row.aid)}" aria-label="${esc(row.name)}">
+                          ${art('/ui_assets/UIImage_hd/homenew_profile_thum.png')}
+                          ${row.isNew ? art('/ui_assets/UIImage_hd/homenew_visiterpopup_list_thum_newicon.png', 'lp-visit-new') : ''}
+                        </button>
+                        <button class="lp-visit-heart" type="button" aria-label="Give Hearts" data-fp-heart="${esc(row.aid)}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button>
+                        <div class="lp-visit-info">
+                          <strong>${esc(row.name)}</strong>
                           <small>${esc(formatElapsed(row.elapsedSec))}</small>
-                        </span>
-                        <div class="sb-friend-actions">
-                          <button class="lp-btn lp-btn-coral lp-btn-xs" type="button" aria-label="Give Hearts" data-fp-heart="${esc(row.aid)}">Hearts</button>
-                          <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-visit-aid="${esc(row.aid)}" data-visit-name="${esc(row.name)}">Visit</button>
                         </div>
+                        <button class="lp-visit-go" type="button" aria-label="Visit ${esc(row.name)}" data-visit-aid="${esc(row.aid)}" data-visit-name="${esc(row.name)}">${art('/ui_assets/UIImage_hd/homenew_visiterpopup_btn_visit01.png')}</button>
                       </div>
                     `,
                       )
@@ -601,6 +642,10 @@ export class GardenController {
     host.querySelector('#garden-btn-home')?.addEventListener('click', () => {
       this.visitGarden(this.selfAid, this.selfName);
     });
+    host.querySelector('#garden-btn-back')?.addEventListener('click', () => {
+      this.visitGarden(this.selfAid, this.selfName);
+    });
+    host.querySelector('#garden-btn-menu')?.addEventListener('click', () => this.deps.onMenu());
     host.querySelector('#garden-btn-quest')?.addEventListener('click', () => this.deps.onQuest());
     host.querySelector('#garden-btn-news')?.addEventListener('click', () => this.deps.onNews());
     host.querySelector('#garden-btn-mailbox')?.addEventListener('click', () => this.deps.onMailbox());
@@ -645,6 +690,12 @@ export class GardenController {
       }
     });
 
+    host.querySelectorAll<HTMLButtonElement>('[data-fp-profile]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const aid = btn.dataset.fpProfile;
+        if (aid) this.deps.onProfile(aid);
+      });
+    });
     host.querySelectorAll<HTMLButtonElement>('[data-visit-aid]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const aid = btn.dataset.visitAid;

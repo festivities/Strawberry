@@ -112,6 +112,7 @@ function spinScreen(jackpot: boolean): Screen {
 function prizeScreen(groups: Group[]): Screen {
   return {
     title: 'Item List',
+    look: 'lp-theme-wearing',
     draw(body, host: ScreenHost) {
       const rows = groups.flatMap((g) => g.detailList).sort((a, b) => a.showPriority - b.showPriority);
       const total = rows.reduce((n, r) => n + r.probability, 0) || 1;

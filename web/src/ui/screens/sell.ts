@@ -36,10 +36,11 @@ const sell = (kind: keyof typeof load, rows: Sale[]) =>
 /** Sells owned things back for Gems. The server refuses what is worn or placed. */
 export const sellScreen = (kindFirst: 'closet' | 'interior', sold: () => void): Screen => ({
   title: 'Recycle',
+  look: 'lp-theme-navy',
   draw(body, host) {
     body.innerHTML = `
       <div class="sb-subtabs"></div><div class="lp-shop-grid lp-grow"></div>
-      <div class="sb-panel-footer"><button class="lp-btn lp-btn-coral" type="button" disabled></button></div>`;
+      <div class="sb-panel-footer lp-recycle-footer"><button class="lp-closet-save" type="button" disabled></button></div>`;
     const grid = body.querySelector<HTMLElement>('.lp-shop-grid')!;
     const button = body.querySelector<HTMLButtonElement>('.sb-panel-footer button')!;
     const picked = new Set<Sale>();

@@ -31,7 +31,7 @@ import { BossRaid } from './bossRaid';
 import { FishingGame } from './fishing';
 import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
-import { art, ask as question, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
+import { art, ask as question, backButton, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
 import { transition } from './transition';
 import { reportAvatar } from './report';
 import { SquareRenderer } from '../world/squareRenderer';
@@ -42,6 +42,10 @@ const BOSS_HOME = 6;
 export interface SquareControllerDeps {
   /** The connection fell; the shell enters again. */
   onLost: () => void;
+  /** Back/Home button on phones returns to the player's own Garden. */
+  onBack: () => void;
+  onQuest: () => void;
+  questBadge: () => boolean;
   cdnHost: () => string;
   onBalanceChanged: () => void;
   onVisitGarden: (aid: string, name?: string) => void;
@@ -617,10 +621,16 @@ export class SquareController {
     }
   }
 
+  updateBadges(): void {
+    const dot = this.container?.querySelector<HTMLElement>('#sq-phone-quest [data-dot="quest"]');
+    if (dot) dot.hidden = !this.deps.questBadge();
+  }
+
   private syncPlayerCountOnly(): void {
-    const pill = this.container?.querySelector<HTMLElement>('#sq-player-count span');
-    if (pill) {
-      pill.textContent = `${this.players.size}/${this.roomCap}`;
+    const text = `${this.players.size}/${this.roomCap}`;
+    for (const sel of ['#sq-player-count span', '#sq-phone-roster span']) {
+      const el = this.container?.querySelector<HTMLElement>(sel);
+      if (el) el.textContent = text;
     }
   }
 
@@ -727,11 +737,17 @@ export class SquareController {
             <header class="lp-sheet-head">
               ${
                 this.inSquare
-                  ? `<button id="sq-close-picker" class="lp-head-btn" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>`
+                  ? `<button id="sq-close-picker" class="lp-head-btn lp-desk-only" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>`
                   : ''
               }
+              <button id="sq-go-home" class="lp-head-btn lp-phone-only lp-sq-home" type="button" aria-label="Home">${art('/ui_assets/UIImage_hd/common_top_home_01.png')}</button>
               <h2>Square</h2>
-              <button id="sq-refresh-list" class="lp-head-btn lp-head-right" type="button" aria-label="Refresh">${icon('myroom_ic_random')}</button>
+              ${
+                this.inSquare
+                  ? `<button id="sq-close-picker-phone" class="lp-head-btn lp-head-right lp-phone-only" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>`
+                  : ''
+              }
+              <button id="sq-refresh-list" class="lp-head-btn lp-head-right ${this.inSquare ? 'lp-desk-only' : ''}" type="button" aria-label="Refresh">${icon('myroom_ic_random')}</button>
             </header>
             ${noticeHtml}
             <div class="sb-sq-grid">
@@ -741,6 +757,9 @@ export class SquareController {
         </div>
       `;
 
+      overlay.querySelector('#sq-go-home')?.addEventListener('click', () => {
+        this.deps.onBack();
+      });
       overlay.querySelector('#sq-refresh-list')?.addEventListener('click', () => {
         if (!this.client?.isReady()) {
           this.client?.connect();
@@ -748,10 +767,12 @@ export class SquareController {
           this.client.requestThemeList();
         }
       });
-      overlay.querySelector('#sq-close-picker')?.addEventListener('click', () => {
+      const closePicker = () => {
         this.pickerOpen = false;
         this.renderOverlay();
-      });
+      };
+      overlay.querySelector('#sq-close-picker')?.addEventListener('click', closePicker);
+      overlay.querySelector('#sq-close-picker-phone')?.addEventListener('click', closePicker);
       const themeOf = (id?: string) => this.themes.find((x) => String(x.themeId) === id);
       overlay.querySelectorAll<HTMLButtonElement>('[data-theme]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -877,21 +898,30 @@ export class SquareController {
       `;
     }
 
+    const hasFishing = Boolean(this.activeEnter?.npcs.some((n) => n.kind === NPC_FISHING_SPOT));
+    const questDot = this.deps.questBadge();
     overlay.innerHTML = `
-      <div class="sb-garden-bar-top">
+      <div class="sb-garden-bar-top lp-desk-only">
         <div class="lp-title">
           <strong>${esc(sqName)}</strong>
           ${roomBadge ? `<span>${esc(roomBadge)}</span>` : ''}
         </div>
         <div class="sb-garden-top-actions">
           <button id="sq-player-count" class="lp-top" type="button" aria-label="Members">${icon('home_380_icon_friends')}<span>${this.players.size}/${this.roomCap}</span></button>
-          ${this.activeEnter?.npcs.some((n) => n.kind === NPC_FISHING_SPOT) ? `<button id="sq-btn-book" class="lp-top" type="button">${art('/ui_assets/UIImage_hd/btn_yellow_fishingshop.png', 'lp-coin')}Fish</button>` : ''}
+          ${hasFishing ? `<button id="sq-btn-book" class="lp-top" type="button">${art('/ui_assets/UIImage_hd/btn_yellow_fishingshop.png', 'lp-coin')}Fish</button>` : ''}
           <button id="sq-btn-switch" class="lp-top" type="button">${icon('home_380_playsub_btn_square')}Square</button>
           <button id="sq-btn-leave" class="lp-top" type="button">${icon('room_party_end_icon')}Leave</button>
         </div>
       </div>
+      <div class="lp-world-top lp-phone-only">
+        ${backButton('sq-phone-back', 'Square')}
+        <button id="sq-phone-roster" class="lp-world-roster" type="button" aria-label="Members">${icon('home_380_icon_friends')}<span>${this.players.size}/${this.roomCap}</span></button>
+        ${this.bossOpen ? `<button id="sq-phone-boss" class="lp-world-boss" type="button" aria-label="Boss Raid">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_boss_2.png')}</button>` : ''}
+        ${hasFishing ? `<button id="sq-phone-collect" class="lp-world-collect" type="button" aria-label="Fish Book">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_collect.png')}</button>` : ''}
+        <button id="sq-phone-quest" class="lp-world-quest" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_quest.png')}<i class="lp-notidot" data-dot="quest" ${questDot ? '' : 'hidden'}></i></button>
+      </div>
       <div class="sb-sq-mid">
-        ${this.bossOpen ? `<button id="sq-btn-boss" class="lp-boss-sign" type="button" aria-label="Boss Raid">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_boss_2.png')}</button>` : ''}
+        ${this.bossOpen ? `<button id="sq-btn-boss" class="lp-boss-sign lp-desk-only" type="button" aria-label="Boss Raid">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_boss_2.png')}</button>` : ''}
         ${noticeHtml}
         ${incomingHtml}
       </div>
@@ -918,19 +948,26 @@ export class SquareController {
       ${modalHtml}
     `;
 
-    overlay.querySelector('#sq-player-count')?.addEventListener('click', () => {
+    const openRoster = () => {
       this.rosterModalOpen = true;
       this.actorPopup = null;
       this.client?.requestPlayerList();
       this.renderOverlay();
-    });
-    overlay.querySelector('#sq-btn-boss')?.addEventListener('click', () => void this.callBoss());
-    overlay.querySelector('#sq-btn-book')?.addEventListener('click', () => this.deps.openScreen(fishBook(this.ask)));
-    overlay.querySelector('#sq-btn-switch')?.addEventListener('click', () => {
+    };
+    const openPicker = () => {
       this.pickerOpen = true;
       this.client?.requestThemeList();
       this.renderOverlay();
-    });
+    };
+    overlay.querySelector('#sq-player-count')?.addEventListener('click', openRoster);
+    overlay.querySelector('#sq-phone-roster')?.addEventListener('click', openRoster);
+    overlay.querySelector('#sq-btn-boss')?.addEventListener('click', () => void this.callBoss());
+    overlay.querySelector('#sq-phone-boss')?.addEventListener('click', () => void this.callBoss());
+    overlay.querySelector('#sq-btn-book')?.addEventListener('click', () => this.deps.openScreen(fishBook(this.ask)));
+    overlay.querySelector('#sq-phone-collect')?.addEventListener('click', () => this.deps.openScreen(fishBook(this.ask)));
+    overlay.querySelector('#sq-phone-quest')?.addEventListener('click', () => this.deps.onQuest());
+    overlay.querySelector('#sq-btn-switch')?.addEventListener('click', openPicker);
+    overlay.querySelector('#sq-phone-back')?.addEventListener('click', openPicker);
     overlay.querySelector('#sq-btn-leave')?.addEventListener('click', () => {
       this.leaveCurrentSquare();
     });

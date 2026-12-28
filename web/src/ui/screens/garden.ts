@@ -40,6 +40,7 @@ export const guard = (run: () => Promise<void>) => (): void =>
 
 export const bagScreen: Screen = {
   title: 'Bag',
+  look: 'lp-theme-craft',
   async draw(body, host) {
     const smiles = await loadSmiles(asker(host));
     const stacks = await loadBag(asker(host));
@@ -55,6 +56,7 @@ export const bagScreen: Screen = {
 
 export const atelierScreen: Screen = {
   title: 'Atelier',
+  look: 'lp-theme-craft',
   async draw(body, host) {
     const { state, themes } = await loadAtelier(asker(host));
     body.innerHTML = `
@@ -93,6 +95,7 @@ export const atelierScreen: Screen = {
 function craftScreen(d: CraftDesign): Screen {
   return {
     title: 'Atelier',
+    look: 'lp-theme-craft',
     async draw(body, host) {
       const inputs = await loadCraftInputs(asker(host), d);
       const ready = inputs.every((i) => i.have >= i.need);
@@ -138,6 +141,7 @@ const PARTS: ReadonlyArray<readonly [string, string]> = [
 
 export const gardenEditScreen: Screen = {
   title: 'Edit Garden',
+  look: 'lp-theme-garden-edit',
   async draw(body, host) {
     const parts = await loadGardenParts(asker(host));
     const using = new Map<string, GardenPart>();
@@ -187,6 +191,7 @@ const days = (sec: number): string => (sec >= 86400 ? `${Math.floor(sec / 86400)
 
 export const butlerScreen: Screen = {
   title: 'Butler',
+  look: 'lp-theme-butler',
   draw(body, host) {
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-butlers"></div>';
     const [bar, page] = [...body.children] as HTMLElement[];
@@ -286,6 +291,7 @@ async function offers(page: HTMLElement, host: ScreenHost): Promise<void> {
 function skinScreen(b: Butler): Screen {
   return {
     title: 'Butler Skin Shop',
+    look: 'lp-theme-butler',
     async draw(body, host) {
       const request = asker(host);
       const skins = await loadButlerSkins(request, b.id);
@@ -330,6 +336,7 @@ function voiceScreen(b: Butler): Screen {
   let pack: Promise<Map<string, ArrayBuffer>> | null = null;
   return {
     title: `${b.name}'s Voice Collection`,
+    look: 'lp-theme-butler',
     async draw(body, host) {
       const book = await loadVoiceBook(asker(host), b.id);
       const load = async () => {

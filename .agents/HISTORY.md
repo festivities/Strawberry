@@ -107,3 +107,54 @@ The list of finished work that followed the acceptance stays in PLAN.md, "State 
 Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. Committed and pushed on 2026-12-28 at the user's request. Gate green: 49 Vitest tests, Go race tests, Linux build, bundle 82 kB JS + 8 kB CSS gzip.
 
 **Corrections to the block above:** the scratch `ui-assets\` / `sound-assets\` folders are superseded by `bucket\` (AGENTS "Local lab"); there is no separate `Home` tab any more, because the 10.1.0 home screen is the player's own Garden.
+
+---
+
+## Archived Handoff Pair — 2026-12-28 (1:1 Phone Layout & All-Route UI)
+
+### HANDOFF INITIATED — 2026-12-28 (the original's own phone layout)
+
+**Resume here.**
+1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`, and in [REFERENCE.md](REFERENCE.md) the section "Phone layout files".
+2. Check Git: `main` = `origin/main`, clean, and `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry stay untouched.
+3. Append **HANDOFF ACCEPTED** below, then start the task.
+
+**Task (owner, 2026-12-28): the 1:1 phone layout.** On phones the client is to look like LINE PLAY 10.1.0 itself, not like a web page with a tab bar. The owner chose it after being told:
+- It goes screen by screen. **Garden and MENU come first**, then My Room, Squares, and the rest.
+- On phones there is **no bottom tab bar**. **Tablets and desktops keep today's layout.**
+- No Cocos2d source is needed; the layout files and `libgame.so` are enough.
+
+**First slice, suggested order:**
+1. One switch for "phone" in the stylesheet and in `main.ts`. Today `max-width: 860px` also covers small tablets, which must keep the tab bar, so it cannot be that rule. Suggested: `(max-width: 600px)`. A phone held sideways is undecided: ask the owner or keep today's layout there.
+2. Garden (`HomeNew.plist`): MENU button in the lower right corner, NEWS and QUEST at the top, profile picture at the upper left, event buttons in their slots. Hide `#sb-dock` and the pills of `#sb-hud-top` (Gems and Cash, SOUND, Logout).
+3. Everything those pills and tabs did needs another way in **before** they go: SOUND and Logout are already in Settings, My Room through the house, Squares through the gem, Closet and Friends through MENU. MENU cells come from Cherry and must not be added to, so check first which cells it serves. Every other screen needs the original's back button (`BTN_BACK`), because the tab bar was the way home. Unread badges (`renderDockBadges`) need a new place: the red dots of the layout.
+4. MENU (`HomeNew_Menu.plist`): the board fills the phone; close button at the upper right. The board is already built for the 320 pt screen (`mainMenu` in `ui/screens/menu.ts`), so this may only be placement.
+
+**Where the code is:** `web/src/main.ts`: `initShell` (page skeleton), `renderTopHud`, the dock (`tabs`, `renderDockBadges`), `go(tab)` (scene changes). `web/src/ui/gardenView.ts` `renderOverlay` (NEWS, QUEST). `web/src/world/gardenRenderer.ts` `drawButtons` (event buttons, drawn on the canvas). `web/src/styles.css`: `--pt` is one original point in CSS pixels; the block "phones and small tablets". `ui/bossRaid.ts` and `ui/intro.ts` already place an original 320 pt screen on a scaled stage.
+
+**Known difference to settle:** the event buttons stand on the right, but `L_BTN_POS_01` to `05` are anchored to the upper **left** in the file; the right side has its own slots `L_BTN_POS_R01` to `R04`. Find out in `libgame.so` which slots the event buttons use before moving them.
+
+**Owner's rules, do not regress:**
+- MENU, SHOP and Event show exactly what Cherry serves. Rely on Cherry wherever possible, and say so when it lacks something.
+- Brand name is configurable ("LINE REPLAY" in the lab); no "Cherry" in the UI, except as the name of the mascot. Noto Sans, original sounds, the original's wording.
+- **Never open the reference screenshots and recordings** in the archives (AGENTS, "Line PLAY archives"). Work from the layout files and the code.
+- Omitted on purpose: VIP, Charge, Notices, LINE Official Account, "Cherry's Special Lesson", "Cherry's Tips", Story and Select in the shop, "Visit Gardens", the "My Garden" title.
+- Order NEWS, then QUEST. Tapped things open after 0.5 s with the loading ring. A tap on the gramophone does nothing.
+- Commit and push only when asked. Production is off limits, and its addresses never enter the repo.
+- In the last session the owner asked the main agent to do everything itself, without subagents. Follow what they say in yours.
+
+**State:** gate green on 2026-12-28 (76 web tests, Go race tests, Linux build). Nothing half done.
+
+**Lab:** nothing is running. In `%TEMP%\opencode\strawberry\`, each in its own background shell: `pwsh -NoProfile -File lab.ps1` (Cherry), then `bridge.ps1` (page at `127.0.0.1:18088`). `bridge-wifi.ps1 -Address <this computer's Wi-Fi address>` serves the owner's iPhone; they allowed it for the lab and say when to close it. `npm run build` in `web/` is enough for changes to the page; for Go changes stop the bridges and build `strawberry.exe` there.
+- Players: `strawberry` = Berry 10, `peach` = Peach 11, `mint` = Mint 12. One login per account: signing in elsewhere logs the browser out.
+- `node layout.mjs bucket/static/ui/<File>.plist` prints a layout as names, anchors, positions and pictures.
+- A test tab in the background gets no frames, so scenes seem to hang. Run the contents of `frames.js` in the page first; it gives frames, `WW(ms)` for waiting, and the last drawing error in `ERR`.
+- `charlotte_viewport` prints very long output. For a phone, load the page in a 390 x 844 iframe inside the page instead.
+
+**Not tested yet:** any sound by ear since the tap effects, the Circle's loading page live, search in the Face, Pets, Sets, Gifts and Colorant shops, the one-minute phone lock after its fix, Android and iPad devices, a real `.apk`/`.ipa` in the same room, Discord sign-in, load.
+
+### HANDOFF ACCEPTED — 2026-12-28
+
+- **Context read:** `.agents/{AGENTS,PLAN,CONTRACT,REFERENCE,HISTORY,MASTERPROMPT}.md` in full.
+- **Git & repo hygiene verified:** `main...origin/main` clean at `0cd883a`; `.opencode/line-play-artifacts` confirmed ignored (`.gitignore:17:.opencode/`); `D:\Dev\projects\Cherry` and `D:\Dev\projects\Raspberry` untouched and strictly read-only; no stale lab daemons or IDA copies open.
+- **Proceeding:** 1:1 phone layout reconstruction (`HomeNew.plist`, `HomeNew_Menu.plist`, `CommonHomeRoomTop.plist`, `MyroomMenu.plist`, `WorldMain.plist`, and back/badge parity across phone screens while keeping tablet/desktop layout intact).

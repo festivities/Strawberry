@@ -43,6 +43,8 @@ type SocialSubTab = 'talks' | 'friends' | 'find';
 
 export interface SocialControllerDeps {
   sessionWs: SessionSocket;
+  onBack?: () => void;
+  onOpenProfile?: (aid: string) => void;
   onBadgesChanged: () => void;
   onBalanceChanged: () => void;
   onVisitGarden?: (aid: string, name: string) => void;
@@ -94,6 +96,7 @@ export class SocialController {
   private searchPerformed = false;
 
   private thread: ActiveThread | null = null;
+  private threadMenuOpen = false;
   private draft = '';
   private sending = false;
 
@@ -420,11 +423,21 @@ export class SocialController {
     }
   }
 
+  /** Opens (or creates) the 1:1 chat thread with a friend (`ProfilePopup` CHAT button). */
+  async openChatWith(friendAid: string): Promise<void> {
+    if (!this.rooms.length) await this.refreshAll();
+    await this.openChatWithFriend(friendAid);
+  }
+
   showTab(tab: 'talks' | 'friends'): void {
     this.subTab = tab;
   }
 
   async openProfile(aid: string): Promise<void> {
+    if (this.deps.onOpenProfile) {
+      this.deps.onOpenProfile(aid);
+      return;
+    }
     this.profileLoading = true;
     this.profileModal = null;
     this.notice = null;
@@ -559,8 +572,8 @@ export class SocialController {
     if (this.subTab === 'talks') {
       if (this.rooms.length === 0) {
         bodyHtml = `
-          <div class="sb-social-empty">
-            ${icon('home_380_icon_chat')}
+          <div class="sb-social-empty lp-chat-empty">
+            <img src="/ui_assets/UIImage_hd/chatting_list_no_contents.png" alt="" onerror="this.remove()" />
             <strong>No messages.</strong>
           </div>
         `;
@@ -765,9 +778,14 @@ export class SocialController {
     return `
       <aside class="sb-social-sidebar">
         <div class="sb-social-top">
-          <header class="lp-sheet-head">
+          <header class="lp-sheet-head lp-head-cyan">
+            <button id="social-btn-back" class="lp-head-btn lp-phone-only" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>
             <h2>${this.subTab === 'talks' ? 'CHAT' : this.subTab === 'friends' ? 'FRIENDS' : 'ADD FRIENDS'}</h2>
-            <button id="social-btn-refresh" class="lp-head-btn lp-head-right" type="button" aria-label="Refresh" ${this.loadingList ? 'disabled' : ''}>${icon('myroom_ic_random')}</button>
+            ${
+              this.subTab === 'talks'
+                ? `<button id="social-btn-friendslist" class="lp-head-btn lp-head-right" type="button" aria-label="Friends"><img src="/ui_assets/UIImage_hd/chat_btn_friendslist.png" alt="" /></button>`
+                : `<button id="social-btn-refresh" class="lp-head-btn lp-head-right" type="button" aria-label="Refresh" ${this.loadingList ? 'disabled' : ''}>${icon('myroom_ic_random')}</button>`
+            }
           </header>
           <div class="sb-social-tabs">
             <button class="sb-subtab" type="button" data-social-tab="talks" data-active="${this.subTab === 'talks'}">
@@ -836,7 +854,7 @@ export class SocialController {
     return `
       <section class="sb-chat-pane">
         <header class="sb-chat-head">
-          <button id="dm-btn-back" class="lp-btn lp-btn-white lp-btn-xs sb-mobile-only" type="button" aria-label="Back">${icon('common_top_back_x_01')}</button>
+          <button id="dm-btn-back" class="lp-chat-head-btn sb-mobile-only" type="button" aria-label="Back"><img src="/ui_assets/UIImage_hd/chatting_btn_back.png" alt="" /></button>
           <button class="sb-chat-peer" type="button" data-profile="${esc(active.peerAid)}">
             ${this.renderAvatarCircle(active.peerName, active.peerPhoto, active.peerOnline)}
             <span>
@@ -844,8 +862,16 @@ export class SocialController {
             </span>
           </button>
           <div class="sb-chat-head-actions">
-            <button id="dm-btn-report" class="lp-btn lp-btn-white lp-btn-xs" type="button">Report</button>
-            <button id="dm-btn-delete-room" class="lp-btn lp-btn-white lp-btn-xs" type="button" >Delete chat</button>
+            <button id="dm-btn-setting" class="lp-chat-head-btn" type="button" aria-label="Chat settings" aria-expanded="${this.threadMenuOpen}"><img src="/ui_assets/UIImage_hd/chatting_btn_setting.png" alt="" /></button>
+            ${
+              this.threadMenuOpen
+                ? `<div class="lp-chat-menu" role="menu">
+                     <button type="button" data-profile="${esc(active.peerAid)}">Profile</button>
+                     <button id="dm-btn-report" type="button">Report</button>
+                     <button id="dm-btn-delete-room" type="button">Delete chat</button>
+                   </div>`
+                : ''
+            }
           </div>
         </header>
 
@@ -863,7 +889,7 @@ export class SocialController {
             value="${esc(this.draft)}"
             placeholder="Write a message"
           />
-          <button class="lp-btn lp-btn-green lp-btn-sm" type="submit" ${this.sending ? 'disabled' : ''}>
+          <button class="lp-chat-send" type="submit" ${this.sending ? 'disabled' : ''}>
             Send
           </button>
         </form>
@@ -1006,8 +1032,19 @@ export class SocialController {
         void this.refreshAll();
       });
     });
+    root.querySelector('#social-btn-back')?.addEventListener('click', () => {
+      this.deps.onBack?.();
+    });
+    root.querySelector('#social-btn-friendslist')?.addEventListener('click', () => {
+      this.subTab = 'friends';
+      this.render();
+    });
     root.querySelector('#social-btn-refresh')?.addEventListener('click', () => {
       void this.refreshAll();
+    });
+    root.querySelector('#dm-btn-setting')?.addEventListener('click', () => {
+      this.threadMenuOpen = !this.threadMenuOpen;
+      this.render();
     });
 
     root.querySelectorAll<HTMLButtonElement>('[data-social-tab]').forEach((btn) => {
@@ -1113,10 +1150,12 @@ export class SocialController {
 
     root.querySelector('#dm-btn-back')?.addEventListener('click', () => {
       this.thread = null;
+      this.threadMenuOpen = false;
       this.render();
     });
 
     root.querySelector('#dm-btn-delete-room')?.addEventListener('click', () => {
+      this.threadMenuOpen = false;
       void this.handleDeleteActiveRoom();
     });
 
