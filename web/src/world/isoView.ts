@@ -34,6 +34,7 @@ import {
   type TileCoord,
   type WorldPoint,
 } from './iso';
+import { NpcBrain, type NpcBody, type NpcKind, type Notice } from './npcBrain';
 import { PetPack, type PetLook, type PetScene } from './petPack';
 import { PetSprites } from './pets';
 import { parseWorldPack, type MapPackObject, type WorldGround } from './mworldpack';
@@ -153,6 +154,9 @@ type Mark = WorldPoint & { start: number };
 const LINE_OUT = new Set(['fish_casting_2', 'fish_wait', 'fish_hit', 'fish_hiting', 'fish_strike', 'nfish_throw_2', 'nfish_wait', 'nfish_hit', 'nfish_hitting', 'nfish_surprise', 'nfish_fight']);
 
 /** The kick: these wind up, and the swing is a clip of its own (states 126, 128 and 131 after 125, 127 and 130). */
+/** Clips that are also drawn from behind; all others are seen from the front. */
+const TURNED = /^(idle|away_|sit_|hello)/;
+const sameThing = (a: PlacedObject | undefined, b: PlacedObject): boolean => a?.code === b.code && a.tx === b.tx && a.ty === b.ty;
 const FOLLOW_UP: Readonly<Record<string, string>> = { w_pass_r: 'w_pass', w_shoot_r: 'w_shoot', w_s_shoot_r: 'w_s_shoot' };
 
 /** The yellow gem, the one that stands in every Square [S] `NaWorldStoneInterior::Create` 0x1866c54. */
@@ -421,6 +425,113 @@ export abstract class IsoView {
     actor.route = [target];
   }
 
+  // ---- those who are there without a player ----
+
+  private readonly brains = new Map<string, NpcBrain<PlacedObject>>();
+
+  /** Lets an avatar act by itself. */
+  protected enliven(aid: string, kind: NpcKind): void {
+    if (!this.brains.has(aid)) this.brains.set(aid, new NpcBrain(kind, this.body(aid)));
+  }
+
+  protected isNpc(aid: string): boolean {
+    return this.brains.has(aid);
+  }
+
+  /** Tells them what the player does. */
+  notice(what: Notice, at?: WorldPoint): void {
+    const tile = at && this.pxTile(at.px, at.py);
+    for (const brain of this.brains.values()) brain.notice(what, tile);
+  }
+
+  /** The player sets off to `end`. */
+  protected onHeroWalk(_end: WorldPoint): void {
+    this.notice('elsewhere');
+  }
+
+  /** The things of a category somebody can use; only those already loaded. */
+  protected usable(category: number): PlacedObject[] {
+    return [...this.mapObjects, ...this.objects()].filter((o) => this.sprites.get(o.code, o.dir)?.info.category === category);
+  }
+
+  /** The free tile closest to one [S] `MpPathManager::SearchAvatarWalkableTile` 0x2babd60. */
+  protected freeTile(near: TileCoord, but?: IsoActor): TileCoord {
+    const blocked = this.blockedNow();
+    for (const a of this.actors.values()) {
+      const t = this.pxTile(a.px, a.py);
+      if (a !== but) blocked.add(tileKey(Math.round(t.tx), Math.round(t.ty)));
+    }
+    let best = near;
+    let far = Infinity;
+    for (let tx = 0; tx < this.mapSize; tx++) {
+      for (let ty = 0; ty < this.mapSize; ty++) {
+        const d = Math.hypot(tx - near.tx, ty - near.ty);
+        if (d < far && !blocked.has(tileKey(tx, ty))) [best, far] = [{ tx, ty }, d];
+      }
+    }
+    return best;
+  }
+
+  private getUp(actor: IsoActor): void {
+    if (actor.seat) Object.assign(actor, actor.seat.up);
+    Object.assign(actor, { seat: undefined, pose: null, action: null, route: [], onArrive: undefined });
+  }
+
+  private body(aid: string): NpcBody<PlacedObject> {
+    const me = () => this.actors.get(aid);
+    const go = (to: WorldPoint, onArrive?: () => void): boolean => {
+      const actor = me();
+      if (!actor) return false;
+      this.getUp(actor);
+      actor.route = this.wayTo(actor, to);
+      if (actor.route.length > 0) {
+        actor.onArrive = onArrive;
+        this.startSegment(actor);
+      } else onArrive?.();
+      return true;
+    };
+    const look = (actor: IsoActor, px: number) => {
+      actor.dir = px >= actor.px ? 0 : 3;
+    };
+    return {
+      walk: (to) => go(this.tilePx(to.tx, to.ty)),
+      walking: () => (me()?.route.length ?? 0) > 0,
+      playing: () => me()?.action != null || (me()?.pose != null && !me()?.seat),
+      somewhere: () => this.freeTile({ tx: Math.floor(Math.random() * this.mapSize), ty: Math.floor(Math.random() * this.mapSize) }),
+      play: (clip, loop, at) => {
+        const actor = me();
+        if (!actor) return;
+        this.getUp(actor);
+        const target = at && this.tilePx(at.tx, at.ty);
+        if (target) actor.dir = dir4(target.px - actor.px, target.py - actor.py);
+        if (!TURNED.test(clip)) actor.dir = actor.dir <= 1 ? 0 : 3;
+        if (loop) actor.pose = { clip, start: performance.now() };
+        else if (clip === 'away_sleep') actor.pose = { clip, start: performance.now(), then: 'away_sleep_idle' }; // until the next idea
+        else if (clip !== 'idle') actor.action = { clip, start: performance.now(), then: FOLLOW_UP[clip] };
+      },
+      find: (category) => {
+        const free = this.usable(category).filter((o) => ![...this.actors.values()].some((a) => a.aid !== aid && sameThing(a.seat?.on, o)));
+        return free[Math.floor(Math.random() * free.length)] ?? null;
+      },
+      use: (o, clip) => {
+        const info = this.sprites.get(o.code, o.dir)?.info;
+        if (!info) return false;
+        const f = interiorFootprint(info, o.dir);
+        const c = this.tilePx(o.tx + (f.w - 1) / 2, o.ty + (f.h - 1) / 2);
+        const seat = !clip && this.seatOf(o);
+        return go(seat || c, () => {
+          const actor = me();
+          if (!actor) return;
+          if (seat) this.sit(actor, o, seat);
+          else if (clip) {
+            look(actor, c.px);
+            actor.action = { clip, start: performance.now() };
+          }
+        });
+      },
+    };
+  }
+
   say(aid: string, text: string, whisper = false): void {
     const actor = this.actors.get(aid);
     if (actor) actor.bubble = { text, until: performance.now() + 6500, whisper };
@@ -561,30 +672,30 @@ export abstract class IsoView {
       Object.assign(local, local.seat.up, { pose: null, seat: undefined });
     }
     if (local.pose) return;
-    const blocked = this.blockedNow();
-    const start = this.pxTile(local.px, local.py);
-    const last = this.mapSize - 1;
-    const path = findTilePath(
-      start,
-      this.pxTile(target.px, target.py),
-      blocked,
-      { minX: 0, maxX: last, minY: 0, maxY: last },
-      6000,
-    );
+    const route = this.wayTo(local, target);
     this.panned = false;
     local.action = null;
-    if (path.length === 0) {
+    if (route.length === 0) {
       onArrive?.();
       return;
     }
-    local.route = simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty));
+    local.route = route;
     local.onArrive = onArrive;
-    const { px, py } = over ?? local.route[local.route.length - 1];
+    this.onHeroWalk(route[route.length - 1]);
+    const { px, py } = over ?? route[route.length - 1];
     const mark = { px, py: py + 30, start: performance.now() };
     this.goal = over ? mark : null;
     this.tapped = over ? null : mark;
     soundEngine.playSfx(over ? 'move_npc' : 'move_point');
     this.startSegment(local);
+  }
+
+  private wayTo(from: WorldPoint, target: WorldPoint): WorldPoint[] {
+    const blocked = this.blockedNow();
+    const start = this.pxTile(from.px, from.py);
+    const last = this.mapSize - 1;
+    const path = findTilePath(start, this.pxTile(target.px, target.py), blocked, { minX: 0, maxX: last, minY: 0, maxY: last }, 6000);
+    return path.length ? simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty)) : [];
   }
 
   private startSegment(actor: IsoActor): void {
@@ -612,8 +723,8 @@ export abstract class IsoView {
       actor.route.shift();
       if (actor.route.length > 0) {
         this.startSegment(actor);
-      } else if (actor.isLocal) {
-        this.goal = null;
+      } else {
+        if (actor.isLocal) this.goal = null;
         const done = actor.onArrive;
         actor.onArrive = undefined;
         done?.();
@@ -840,16 +951,25 @@ export abstract class IsoView {
 
   /** Walks to a chair and sits down on it; the next walk stands up again. */
   protected sitOn(o: PlacedObject): void {
-    const info = this.sprites.get(o.code, o.dir)?.info;
-    const c = this.tilePx(o.tx, o.ty);
-    const seat = info && interiorSeat(info, o.dir, c.px, c.py);
+    const seat = this.seatOf(o);
     if (!seat) return;
     this.walkTo(seat, () => {
       const me = this.actors.get(this.localAid);
-      if (!me || this.blockedByRide()) return;
-      me.seat = { up: { px: me.px, py: me.py }, on: o };
-      Object.assign(me, seat, { dir: o.dir, action: null, pose: { clip: 'sit_chair', start: performance.now(), then: 'sit_chair_idle' } });
+      if (me && !this.blockedByRide()) this.sit(me, o, seat);
     }, seat);
+  }
+
+  private seatOf(o: PlacedObject): WorldPoint | null {
+    const info = this.sprites.get(o.code, o.dir)?.info;
+    const c = this.tilePx(o.tx, o.ty);
+    return info ? interiorSeat(info, o.dir, c.px, c.py) : null;
+  }
+
+  private sit(actor: IsoActor, o: PlacedObject, at: WorldPoint): void {
+    const clip = this.sprites.get(o.code, o.dir)?.info.seat?.clip ?? 'sit_chair';
+    actor.seat = { up: { px: actor.px, py: actor.py }, on: o };
+    const dir = TURNED.test(clip) ? o.dir : o.dir <= 1 ? 0 : 3;
+    Object.assign(actor, { px: at.px, py: at.py, dir, action: null, pose: { clip, start: performance.now(), then: clip === 'fish_idle' ? undefined : `${clip}_idle` } });
   }
 
   // ---- drawing ----
@@ -859,6 +979,10 @@ export abstract class IsoView {
     this.lastTime = now;
     this.calm = this.mapLoading || this.sprites.pending > 0 ? 0 : this.calm + 1;
     for (const actor of this.actors.values()) this.stepActor(actor, dt, now);
+    for (const [aid, brain] of this.brains) {
+      if (this.actors.has(aid)) brain.step(dt, now);
+      else this.brains.delete(aid);
+    }
     this.pets.step(dt, now);
     const local = this.actors.get(this.localAid);
     this.stepShot(now, local);
@@ -934,7 +1058,8 @@ export abstract class IsoView {
     }
   }
 
-  protected drawSprite(ctx: CanvasRenderingContext2D, sprite: InteriorSprite, o: PlacedObject): void {
+  /** `inside` draws who sits there: before the back layer, behind the front one (z 500000000 between -800000000 and 700000000) [S] `AddInSprite` 0x29f4974. */
+  protected drawSprite(ctx: CanvasRenderingContext2D, sprite: InteriorSprite, o: PlacedObject, inside?: () => void): void {
     const c = this.tilePx(o.tx, o.ty);
     const corner = interiorCorner(sprite.info, c.px, c.py);
     const { anis, plays, playsAlone } = sprite.info;
@@ -964,6 +1089,7 @@ export abstract class IsoView {
       if (middle) return;
       middle = true;
       animate(1);
+      inside?.();
       animate(3);
     };
     let x0 = Infinity;
@@ -1061,7 +1187,6 @@ export abstract class IsoView {
     for (const { o, s } of solid) {
       const b = tileBox(o, s);
       const front = this.tilePx(b.x1, b.y1).py;
-      const isOn = (on?: PlacedObject) => on?.code === o.code && on.tx === o.tx && on.ty === o.ty;
       // Before the first thing that stands in front of them [S] `MpIObj::GetZValue` 0x2ba5bdc.
       for (let i = 0; i < actors.length; ) {
         const t = tiles.get(actors[i])!;
@@ -1070,9 +1195,14 @@ export abstract class IsoView {
         if (behind && !actors[i].on) actors.splice(i, 1)[0].draw();
         else i++;
       }
-      this.drawSprite(ctx, s, o);
-      const sitter = actors.findIndex((a) => isOn(a.on));
-      if (sitter >= 0) actors.splice(sitter, 1)[0].draw();
+      const sitter = actors.findIndex((a) => sameThing(a.on, o));
+      const boxes: HitBox[] = [];
+      this.drawSprite(ctx, s, o, sitter < 0 ? undefined : () => {
+        const from = this.hitBoxes.length;
+        actors.splice(sitter, 1)[0].draw();
+        boxes.push(...this.hitBoxes.splice(from));
+      });
+      this.hitBoxes.push(...boxes); // a tap reaches the sitter, not the seat
     }
     for (const a of actors) a.draw();
     // Labels stay readable above scenery, as the original's bubble layer does.

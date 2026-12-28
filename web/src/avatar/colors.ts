@@ -58,6 +58,7 @@ export const ACTION_CLIPS: Readonly<Record<number, string>> = {
   14: 'away_joy',
   15: 'away_sneeze',
   16: 'heart_get',
+  17: 'welcome',
   26: 'ct_question',
   27: 'ct_tumbling',
   28: 'ct_surprise',
@@ -94,6 +95,7 @@ export const ACTION_CLIPS: Readonly<Record<number, string>> = {
   84: 'pride',
   89: 'highfive',
   105: 'idle_soul',
+  146: 'pet_pat',
   210: 'room_hi',
   // LINE Stadium [S] `NaWorldManager::_ReceiveKickBall_2_0` 0x18dafbc.
   125: 'w_pass_r',

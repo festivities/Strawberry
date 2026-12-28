@@ -208,4 +208,13 @@ The original draws every screen on a page 320 points wide from NHNArts `.plist` 
   - *Quest card* (`NaQuestInfoProgress` 0x2261e30, `QuestLayerPopup.plist`, `ui/questProgress.ts`): waits 1 s, counts up after 1 s, goes after 1 s. The goal and Gems come from Cherry: `D` frame, agent 5, message 0, quest 7, master fields 13 and 21.
   - *Greeting* at a Room Party (type 401, `25_room_party_hi_r`): over everybody not greeted yet, before the owner's heart. Message 17, answer 21, both play state 210 `room_hi` (`QuestDoneForBow` 0x228c96c). Cherry pays nothing for it.
   - *Heart* over a room's owner (type 3, `08_heart_give_r`): when the profile says `haveHeart` and `heartReceivable`. The app is told by a push instead; the condition is the same.
-- **A visited room shows its owner** (`NaMyRoomNPCManager::MoveNPCDefaultPos` 0x222703c) at tile (5, 4) or the nearest free one. `[?]` the original has them walk about by themselves (`SbAINpc`); ours stand.
+- **Who sits or lies** is drawn between an item's back and front layer (`AddInSprite` 0x29f4974). Kinds (`GetInteractionActionType` 0x29f7f80, field 35): 5 seat (`sit_chair`, or `sit_field` when field 9 is 0), 6 bed `lie`, 7 bath `shower`, 13 floor, 14 `fish_idle`; each then `<clip>_idle`.
+
+## People without a player (`world/npcBrain.ts`, 2026-12-29) `[S]` `[V]`
+
+`SbAINpc` (0x2b16624-0x2b18fac) with `SbAINpcEventBuffer` runs three: the owner of a visited room (`NaMyRoomNPCManager::RegistNPC` 0x22272b4, tile (5, 4)), the owner of a visited Garden nobody else is in (`AddAIOwnerPlayer` 0x1f479f0, tile (30, 39)) and the chief butler in one's own Garden (`AddButler` 0x1fc465c; in others' he stands).
+- 3.5 s after the last action one idea, all alike (0x2b125b0): idle or nap for 1 to 5.4 s, stretch, joy, sneeze, five dances, sit-ups, a stroll to a random tile, and things: rooms chair 4, food 22, bath 9, bed 7; Gardens tree 94, crystal 95 (while they can be gathered), bench 85. None of the last three again. The butler: idle, stroll, bench; his own actions (`ButlerAction` field 1) Cherry does not send.
+- They notice (`GenerateEnvironmentalChageEvent` 0x2b18928, actions 0x3014978): arrival `welcome` / `hello`, a heart or Footprints `heart_get`, petting `pet_pat`. In a Garden they come along to pond, tree and crystal, cheer (454-456) until the end, then `congratu` or idle, and stay until the player walks elsewhere. In a room they come along to a pet.
+- The visitor starts at (8, 2) with `welcome` in a room (0x2222f74), with `hello` in a Garden (0x1f47704).
+- `[I]` a seat somebody has is not chosen; the side they stand on by the pond.
+- Cherry itself moves everybody in a visited Garden every 6 s (`garden.go` `gardenWanderTick`), app and browser alike: that is not this.

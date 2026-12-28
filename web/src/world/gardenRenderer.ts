@@ -12,10 +12,10 @@ import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
 import { isPhone } from '../ui/dom';
 import { GatherGame, PondGame, type SceneGame } from './gatherGame';
-import { interiorCorner } from './interior';
+import { interiorCorner, interiorFootprint } from './interior';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
-import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx, nativeScale, type WorldPoint } from './iso';
+import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx, nativeScale, tileKey, type TileCoord, type WorldPoint } from './iso';
 import { Wallpaper } from './wallpaper';
 
 export type GardenNpcKind = 'house' | 'mailbox' | 'warp' | 'footprints' | 'essence' | 'ore' | 'fish' | 'hole' | 'bench' | 'circle' | 'workshop' | 'events' | 'bell' | 'music' | 'decor';
@@ -230,12 +230,78 @@ export class GardenRenderer extends IsoView {
     remotes: Array<{ aid: string; name: string; appearance: AvatarAppearance; px: number; py: number }>,
   ): void {
     const keep = new Set([this.localAid, ...remotes.map((r) => r.aid)]);
-    for (const aid of [...this.actors.keys()]) if (!keep.has(aid)) this.actors.delete(aid);
+    if (keep.has(this.host)) this.dropHost(); // here in person
+    for (const aid of [...this.actors.keys()]) if (!keep.has(aid) && aid !== this.host) this.actors.delete(aid);
     for (const r of remotes) if (r.aid !== this.localAid) this.putActor(r.aid, r.name, r.appearance, r);
   }
 
+  private host = '';
+
+  /**
+   * The owner of a visited Garden nobody else is in, acting by themselves [S] `NaGardenEnterConnector::SetAvatarList` 0x1fc5a08,
+   * `NaGardenActorManager::AddAIOwnerPlayer` 0x1f479f0: where owners start, with a greeting.
+   */
+  setHost(aid: string, name: string, appearance: AvatarAppearance): void {
+    if (this.actors.has(aid)) return;
+    const { tx, ty } = this.freeTile({ tx: 30, ty: 39 });
+    this.putActor(aid, name, appearance, gardenTileToPx(tx, ty), true);
+    this.host = aid;
+    this.enliven(aid, 'garden');
+    this.notice('arrive');
+  }
+
+  hasHost(aid: string): boolean {
+    return this.host === aid;
+  }
+
+  dropHost(): void {
+    if (this.host) this.actors.delete(this.host);
+    this.host = '';
+  }
+
+  /** The chief butler does the same in one's own Garden (`AddButler` 0x1fc465c). */
+  setButler(aid: string): void {
+    if (this.isOwner && this.actors.has(aid)) this.enliven(aid, 'butler');
+  }
+
+  /** Where the player goes to fish, dig or gather; whoever is there comes along [S] `MoveAIOwnerPlayer` 0x1f96c6c. */
+  private toward: { kind: string; o: PlacedObject } | null = null;
+
+  protected override onHeroWalk(end: WorldPoint): void {
+    const { toward } = this;
+    if (!toward) return this.notice('elsewhere');
+    const hero = this.pxTile(end.px, end.py);
+    const npc = [...this.actors.values()].find((a) => this.isNpc(a.aid));
+    if (!npc) return;
+    const at = this.pxTile(npc.px, npc.py);
+    if (toward.kind === 'fish') {
+      // Three tiles from the player, on the side they come from.
+      const side = [Math.sign(Math.round(at.tx - hero.tx)), Math.sign(Math.round(at.ty - hero.ty))];
+      return this.notice('come', this.tileAt(this.freeTile({ tx: hero.tx + 3 * side[0], ty: hero.ty + 3 * side[1] }, npc)));
+    }
+    const info = this.sprites.get(toward.o.code, toward.o.dir)?.info;
+    const f = info ? interiorFootprint(info, toward.o.dir) : { w: 1, h: 1 };
+    const beside: TileCoord[] = [];
+    for (let i = 0; i < f.w; i++) beside.push({ tx: toward.o.tx + i, ty: toward.o.ty - 1 }, { tx: toward.o.tx + i, ty: toward.o.ty + f.h });
+    for (let i = 0; i < f.h; i++) beside.push({ tx: toward.o.tx - 1, ty: toward.o.ty + i }, { tx: toward.o.tx + f.w, ty: toward.o.ty + i });
+    const blocked = this.blockedNow();
+    const spot = beside
+      .filter((t) => !blocked.has(tileKey(t.tx, t.ty)) && Math.hypot(t.tx - hero.tx, t.ty - hero.ty) > 1)
+      .sort((a, b) => Math.hypot(a.tx - at.tx, a.ty - at.ty) - Math.hypot(b.tx - at.tx, b.ty - at.ty))[0];
+    this.notice('come', this.tileAt(spot ?? hero));
+  }
+
+  private tileAt(t: TileCoord): WorldPoint {
+    return this.tilePx(t.tx, t.ty);
+  }
+
+  /** Tree and crystal only while there is something to gather. */
+  protected override usable(category: number): PlacedObject[] {
+    return (category === 94 || category === 95) && !this.gatherable ? [] : super.usable(category);
+  }
+
   removeActor(aid: string): void {
-    if (aid !== this.localAid) this.actors.delete(aid);
+    if (aid !== this.localAid && aid !== this.host) this.actors.delete(aid);
   }
 
   moveRemoteActor(aid: string, px: number, py: number): void {
@@ -247,7 +313,10 @@ export class GardenRenderer extends IsoView {
     const o = this.npcs.find((n) => n.npc.serial === npc.serial) ?? this.mapObjects.find((m) => this.fishSpots.get(m.idx)?.serial === npc.serial);
     // In front of the ore or tree on its right, so that the tool in the hand reaches it.
     const info = o && ['ore', 'essence'].includes(classifyGardenNpc(npc).kind) && this.sprites.get(o.code, o.dir)?.info;
+    const { kind } = classifyGardenNpc(npc);
+    this.toward = o && ['ore', 'essence', 'fish'].includes(kind) ? { kind, o } : null;
     this.walkTo(o && info ? this.tilePx(o.tx + info.sizeX, o.ty + 1) : { px: npc.px, py: npc.py - 40 }, done, o ? this.markOver(o) : npc);
+    this.toward = null;
   }
 
   /**
@@ -295,6 +364,9 @@ export class GardenRenderer extends IsoView {
       this.lookAt(at, 1.5, 400);
     }
     this.game = { play: game, at, zoom };
+    // [S] callers of `NaGardenActorManager::OnAIActionEvent` 0x1f296c0.
+    if (kind !== 'fish') this.notice('watch', me);
+    this.notice(kind, me);
     this.grab = (type, x, y) => game.pointer(type, x, y, this.scale / this.zoom);
   }
 

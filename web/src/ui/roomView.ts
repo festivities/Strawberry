@@ -279,7 +279,7 @@ export class RoomController {
       soundEngine.setSceneBgm(this.isOwner() ? 'myroom' : 'friendroom');
       this.renderer?.setEditMode(false, null);
       this.renderer?.setLayout(this.draftLayout, true);
-      this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance);
+      this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, hostAid !== this.selfAid);
       this.renderOverlay();
       void this.loadPets();
     } catch (err) {
@@ -694,6 +694,7 @@ export class RoomController {
       if (this.heartFor === aid) this.heartFor = '';
       soundEngine.playSfx('heart');
       this.renderer?.playAction(this.selfAid, 16);
+      this.renderer?.notice('glad');
       this.deps.onBalanceChanged();
       this.setNotice('ok', `You gave ${name} a Heart.`);
     } catch (err) {

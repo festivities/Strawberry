@@ -21,8 +21,8 @@ export interface InteriorInfo {
   playsAlone: boolean;
   /** The animation shows the whole object: its still picture is hidden [S] `UpdateAnimationDir` 0x29f036c. */
   replaced: boolean;
-  /** Where one sits, from the object's own upper left corner; null when it is no chair. */
-  seat: { x: number; y: number } | null;
+  /** Where one sits or lies, from the object's own upper left corner, and how; null when one does not. */
+  seat: { x: number; y: number; clip: string } | null;
   height: number;
 }
 
@@ -64,6 +64,12 @@ export interface InteriorSprite {
 
 export const INTERIOR_DIRS = ['fr', 'br', 'bl', 'fl'] as const;
 
+/** [S] `CInObject::GetInteractionActionType` 0x29f7f80: 5 a seat, 13 always on the floor, 6 a bed, 7 a bath. */
+function rest(type: number, high: boolean, x: number, y: number): InteriorInfo['seat'] {
+  const clip = { 5: high ? 'sit_chair' : 'sit_field', 6: 'lie', 7: 'shower', 13: 'sit_field', 14: 'fish_idle' }[type];
+  return clip ? { x, y, clip } : null;
+}
+
 export function parseInteriorInfo(text: string, category = 0): InteriorInfo | null {
   const raw = text.trim().split(';');
   const f = raw.map((v) => Number.parseInt(v, 10) || 0);
@@ -81,7 +87,7 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
   };
   const anis = list();
   const plays = list();
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: f[35] === 5 ? { x: f[36], y: f[37] } : null, height: HEIGHTS[f[6]] ?? 0 };
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: rest(f[35], f[9] !== 0, f[36], f[37]), height: HEIGHTS[f[6]] ?? 0 };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */

@@ -166,8 +166,10 @@ export class GardenController {
           const spawnX = isOwner ? 30 : 34;
           const spawnY = isOwner ? 39 : 36;
           this.arrived = true;
+          this.renderer?.dropHost();
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
+          if (!isOwner) this.renderer?.playAction(this.selfAid, 68); // a visitor says hello (`SetAvatarDefaultSpawn` 0x1f47704)
           this.loadPet(this.selfAid);
           this.renderOverlay();
         },
@@ -197,6 +199,8 @@ export class GardenController {
               py: p.py,
             })),
           );
+          this.renderer?.setButler(BUTLER_AID);
+          if (!isOwner && relay.players.every((p) => p.aid === this.selfAid)) void this.showOwner(this.ownerAid);
           for (const p of relay.players) if (!known.has(p.aid) && p.aid !== this.selfAid) this.loadPet(p.aid);
           this.renderOverlay();
         },
@@ -355,6 +359,19 @@ export class GardenController {
     if (aids.length && this.footprintModalRows) this.renderOverlay();
   }
 
+  /** The owner of a Garden nobody else is in walks about by themselves. */
+  private async showOwner(aid: string): Promise<void> {
+    if (this.renderer?.hasHost(aid)) return;
+    const av = await fetchAvatarInfo(aid).catch(() => null);
+    if (!av || aid !== this.ownerAid) return;
+    this.renderer?.setHost(aid, this.ownerName, {
+      animal: av.gender === 'ANIMAL',
+      skin: skinNumber(av.skin),
+      items: av.items.map((it) => ({ code: it.cd, dyes: it.colorAndTransparencies })),
+    });
+    this.loadPet(aid);
+  }
+
   private loadPet(aid: string): void {
     const { renderer } = this;
     void mainPet(aid).then((pet) => renderer?.setPetOf(aid, pet), () => undefined);
@@ -411,6 +428,7 @@ export class GardenController {
       }
       if (res.result === 0) {
         this.setNotice('ok', `${this.selfName} has left Footprints!`);
+        this.renderer?.notice('glad');
       } else if (res.result === FOOTPRINT_ALREADY_LEFT) {
         this.setNotice('err', footprintWait(res.pad.resetUnix));
       } else {
@@ -446,6 +464,7 @@ export class GardenController {
     this.gathering = true;
     this.renderOverlay();
     renderer.playGather(npc, grade, item, seconds * 1000, () => client.doGatherTouch(npc.serial), (won) => {
+      renderer.notice(won ? 'won' : 'lost');
       const end = client.endGather().then((r) => r.gatherInfo && this.upsertGatherInfo(r.gatherInfo), () => undefined);
       // The prize shows 2 s after the win (`OnShowSuccessPopup` 0x1f60cd0); the pond has had its pause. A loss ends at once.
       const fish = classifyGardenNpc(npc).kind === 'fish';
@@ -468,6 +487,7 @@ export class GardenController {
   }
 
   private async cancelGather(): Promise<void> {
+    this.renderer?.notice('lost');
     this.leaveGather();
     await this.client?.endGather().catch(() => {});
   }

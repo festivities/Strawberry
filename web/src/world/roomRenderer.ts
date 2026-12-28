@@ -9,7 +9,7 @@ import { resolveAssetUrl } from '../net/urls';
 import { INTERIOR_DIRS, decodePng, type InteriorSprite } from './interior';
 import { soundEngine } from '../audio/soundEngine';
 import { IsoView, nineSlice, uiImage, type IsoActor, type PlacedObject } from './isoView';
-import { tileKey, type Dir4, type WorldPoint } from './iso';
+import type { Dir4, WorldPoint } from './iso';
 
 /** World px per wall row: a wall is seven rows, and a wall item's `z` is its top row (z 3 = a door on the floor). */
 const WALL_ROW = 45;
@@ -130,26 +130,22 @@ export class RoomRenderer extends IsoView {
     }
   }
 
-  setLocalActor(aid: string, name: string, appearance: AvatarAppearance, px?: number, py?: number): void {
+  /** A visitor comes in farther up and greets [S] `NaMyRoomMapManager::DefaultHeroPosition` 0x2222f74. */
+  setLocalActor(aid: string, name: string, appearance: AvatarAppearance, visiting = false): void {
     this.localAid = aid;
-    const at = px !== undefined && py !== undefined ? { px, py } : null;
-    this.putActor(aid, name, appearance, at ?? this.tilePx(PARTY_SPAWN_TX, PARTY_SPAWN_TY), at !== null);
+    const { tx, ty } = this.freeTile({ tx: PARTY_SPAWN_TX, ty: visiting ? 2 : PARTY_SPAWN_TY });
+    this.putActor(aid, name, appearance, this.tilePx(tx, ty), visiting);
+    if (visiting) this.playAction(aid, 17);
     this.recenter();
   }
 
   /** The owner stands in the room while it is visited [S] `NaMyRoomNPCManager::MoveNPCDefaultPos` 0x222703c: tile (5, 4) or near it. */
   setHost(aid: string, name: string, appearance: AvatarAppearance): void {
     if (this.party || aid === this.localAid) return;
-    const blocked = this.blockedNow();
-    let at = { tx: 5, ty: 4 };
-    let far = Infinity;
-    for (let tx = 0; tx < this.mapSize; tx++) {
-      for (let ty = 0; ty < this.mapSize; ty++) {
-        const d = Math.hypot(tx - 5, ty - 4);
-        if (d < far && !blocked.has(tileKey(tx, ty))) [at, far] = [{ tx, ty }, d];
-      }
-    }
-    this.putActor(aid, name, appearance, this.tilePx(at.tx, at.ty), true);
+    const { tx, ty } = this.freeTile({ tx: 5, ty: 4 });
+    this.putActor(aid, name, appearance, this.tilePx(tx, ty), true);
+    this.enliven(aid, 'room');
+    this.notice('arrive');
     this.host = aid;
   }
 
@@ -197,6 +193,12 @@ export class RoomRenderer extends IsoView {
     if (pet) pet.busy = false;
   }
 
+  private toPet = false;
+
+  protected override onHeroWalk(end: WorldPoint): void {
+    this.notice(this.toPet ? 'come' : 'elsewhere', end);
+  }
+
   /** The round buttons over pets and their furniture [S] `NaPetStrokeMgr`: 601 call, 602 wait, 603 pat, 604 heart. */
   private drawPetButtons(ctx: CanvasRenderingContext2D, now: number): void {
     for (const pet of this.petRows) {
@@ -225,10 +227,19 @@ export class RoomRenderer extends IsoView {
       const r = Math.max(24, 45 * this.scale);
       this.addHitBox(p.x - r, p.y - r, 2 * r, 2 * r, () => {
         soundEngine.playSfx('click');
-        pet.busy = true;
-        if (symbol.startsWith('31')) pet.busy = false;
-        if (there) this.cb.onPetTouch(row, symbol.startsWith('40'));
-        else this.cb.onPetCall(row);
+        if (there) {
+          // The player goes to it first [S] `NaMyRoomMapManager::MoveActor` 0x2224564, and the owner comes along.
+          this.toPet = true;
+          this.walkTo({ px: there.px, py: there.py + 40 }, () => {
+            pet.busy = true;
+            this.notice('pet');
+            this.cb.onPetTouch(row, symbol.startsWith('40'));
+          }, there);
+          this.toPet = false;
+          return;
+        }
+        pet.busy = !symbol.startsWith('31');
+        this.cb.onPetCall(row);
       });
     }
     const c = this.petCheer;
