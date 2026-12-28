@@ -3,11 +3,12 @@
 Durable rules, architecture, baseline facts, and tooling policy for agents working on **Strawberry**. Keep this file current: update it as the LAST step of every meaningful change.
 
 Companion files in `.agents/`:
-- [PLAN.md](PLAN.md) — handoff protocol (`HANDOFF INITIATED` / `HANDOFF ACCEPTED`), prioritized feature roadmap, and active slice state.
+- [PLAN.md](PLAN.md) — handoff protocol (`HANDOFF INITIATED` / `HANDOFF ACCEPTED`), what is built and where, the owner's decisions, and open work.
 - [CONTRACT.md](CONTRACT.md) — Strawberry's conformance contract to Cherry, Raspberry, and the original LINE PLAY 10.1.0 client protocols (plus hard-boundary rules).
 - [REFERENCE.md](REFERENCE.md) — binary subsystem map (`libgame.so` / DEX / iOS), Cherry read-only code pointers, cross-browser/iOS-Safari compatibility matrix, and VPS/caching budgets.
 - [HISTORY.md](HISTORY.md) — dated evidence, superseded snapshots, and archived handoffs (verbatim; never overrides current files).
 - [MASTERPROMPT.md](MASTERPROMPT.md) — canonical bootstrap prompt for starting a fresh Strawberry agent session.
+- [../README.md](../README.md) — for players, hosts and contributors, in the shape of Cherry's. Change it with the settings, assets, features or gaps it names; its build and sandbox steps were tried from a fresh clone on 2026-12-29.
 
 **What to read every session:** this file, [PLAN.md](PLAN.md)'s top handoff block, and [CONTRACT.md](CONTRACT.md). Read [REFERENCE.md](REFERENCE.md) on demand for the subsystem you are building. Read Cherry's `D:\Dev\projects\Cherry\.agents\CONTRACT.md` and `REFERENCE.md` (strictly read-only) whenever verifying wire formats or server rules.
 
@@ -21,7 +22,7 @@ Core goals:
 1. **Cross-platform browser compatibility:** Must work smoothly across **PC (Windows/Linux), Mac, Android, iPhone, and iPad** browsers (Chrome/Edge, Firefox, Safari/WebKit) with adaptive portrait/landscape UI, touch + mouse + keyboard controls, and zero desktop-only API assumptions.
 2. **Second-/third-class citizen posture:** Strawberry ALWAYS conforms and adjusts to **Cherry**, **Raspberry**, and the **original LINE PLAY 10.1.0 binaries**. Strawberry's agent must **try NOT to ask for anything from Cherry's agent or Raspberry's agent**. Solve transport, framing, compatibility, and UI adaptation inside Strawberry (client + Strawberry's own thin bridge) first.
 3. **1:1 behavior and reconstruction wherever possible:** Reconstruct 1:1 algorithms, parsers, rendering math, state machines, wire payloads, and interaction rules directly from the original binaries (`libgame.so`, iOS `LINEPlay_Store`, Android DEX) using IDA and JADX — written as clean-room source code (never shipping or committing LINE binaries, assets, or decompiler dumps).
-4. **Minimal or modest VPS strain:** All rendering, animation, and UI run client-side in the browser. Immutable game assets are lazy-loaded on demand, cached persistently on device (`Cache-Control: immutable`, Cache API / IndexedDB), and served off the operator's CDN/static host whenever available so steady-state gameplay uses only lightweight WebSocket + JSON/Protobuf traffic.
+4. **Minimal or modest VPS strain:** All rendering, animation, and UI run client-side in the browser. Immutable game assets are lazy-loaded on demand, cached persistently on device (`Cache-Control: immutable`, Cache API), and served off the operator's CDN/static host whenever available so steady-state gameplay uses only lightweight WebSocket + JSON/Protobuf traffic.
 5. **Seamless cross-play & shared progression:** Ultimately, Strawberry is just another client for the same game. Same Discord identity, same `aid`, same outfits/inventory/currencies/rooms/Gardens/friends/chats — APK, IPA, and browser players share the same live rooms and state.
 
 Initial prioritized playability features (in order of user-visible milestones):
@@ -46,8 +47,9 @@ Initial prioritized playability features (in order of user-visible milestones):
 - **Pristine IDA database — NEVER OPEN DIRECTLY:**
   - Cherry's pristine arm64 database `%TEMP%\opencode\cherry\libgame.so.i64` (896,663,562 B) was corrupted twice in the past by shared opens; even opening and closing modifies it.
   - **ALWAYS copy it first** to a uniquely named file under `%TEMP%\opencode\strawberry\ida\libgame-<job>.i64`, open ONLY the copy via `ida-mcp`, close it cleanly, and delete the copy when done. Same rule for any iOS `LINEPlay_Store` `.i64` copy.
-- **Production VPS & live servers — HANDS OFF:**
-  - Cherry production has live public players (11,371+ avatars as of 2026-12-27). Never touch production via `festivity-vps-japan-unihost` or point dev/test browsers at production without explicit user approval.
+- **Production — Cherry is HANDS OFF; Strawberry only when the owner asks:**
+  - Since 2026-12-28 Strawberry runs on the owner's VPS beside Cherry, for real players. Deploy only on request, by the steps in PLAN; where and how stands in the agent's private memory (`production-deployment`), never in this repository.
+  - Never change or restart Cherry there. Its settings may be read. Its database and logs only read-only, and only when the owner allows it for a named question. Never sign in on the live site or point test browsers at it without approval.
   - Develop and test against an **isolated local Cherry instance** (running in `dev-fake` or `lab-guest` mode on Strawberry's own loopback ports with throwaway data/cache directories under `%TEMP%\opencode\strawberry\cherry-lab\`, built from a read-only `go build -o ...` output outside Cherry's repo) or a Strawberry unit-test mock server. Never touch Cherry's lab ports (`443/80/10000/10123/53`) or `%LOCALAPPDATA%\Cherry`.
 
 ---
@@ -71,14 +73,14 @@ Initial prioritized playability features (in order of user-visible milestones):
 
 Strawberry splits cleanly into two components so VPS resource usage stays minimal while keeping 100% protocol compatibility with an unmodified Cherry server:
 
-1. **Browser Frontend (`web/` — TypeScript + WebGL2/Canvas2D + Service Worker / IndexedDB):**
+1. **Browser Frontend (`web/` — TypeScript + Canvas 2D, no UI framework; there is no WebGL and no Service Worker):**
    - Runs entirely on the player's device (PC, Mac, Android, iPhone, iPad).
    - Implements 1:1 clean-room parsers and renderers reconstructed from `libgame.so` (cross-checked against Cherry's `internal/thumbs/`):
      - Avatar node tree, `.avb`/`.avc` skeletal poses & animations, masks, dyes, skin tones, pets (`AvObject` / `AvSprite`).
      - Isometric world/Garden/Square/My Room `.mworldpack`/`.mworld` loader, tile projection, depth sorting, furniture layers, walk interpolation.
      - Game protocol encoders/decoders (REST `/v4/*`, LO `:10123` JSON frames, LPN `:10000` protobuf frames).
    - Lazy-loads only the assets needed for the active screen/room (never forces the APK's ~293–348 MB upfront dump).
-   - Caches immutable assets persistently via HTTP cache (`Cache-Control: public, max-age=31536000, immutable`) + Service Worker Cache API / IndexedDB LRU (with graceful recovery from iOS Safari's 7-day unvisited eviction).
+   - Caches immutable assets persistently via HTTP cache (`Cache-Control: public, max-age=31536000, immutable`) + the Cache API (`net/cache.ts`: at most 4,000 files, the oldest go first; without the store the network answers alone, so Safari's 7-day eviction does no harm).
    - Loads immutable static assets directly from the operator's CDN/R2 static origin whenever configured (0 asset bytes through the VPS).
 
 2. **Thin Go Bridge (`cmd/strawberry` + `internal/bridge` — single static Go binary, `CGO_ENABLED=0`):**
@@ -94,7 +96,7 @@ Strawberry splits cleanly into two components so VPS resource usage stays minima
    - **Telling web players apart in Cherry's log** (`internal/bridge/tag.go`): every HTTP request to Cherry has `User-Agent="Strawberry/<build> (<device>) <browser>"` and `X-Strawberry="aid=<aid> ip=<address>"`, set by the bridge, never by the browser. The socket lines carry the address only: 127.77.0.x is Strawberry (one host with Cherry). For debugging, not proof: anyone who reaches Cherry directly can send the same.
    - Endpoint-agnostic: zero hard-coded domains, ports, CDN hosts, or secrets. All operator values come from flags/env/config file.
    - **MENU, SHOP and Event cells come from Cherry** (rows, order, names, pictures): never keep a list in Strawberry. Their pictures are Cherry's `/cherry/menu/*`. Square list icons come from `/arts_animation_…/world_icon/`. Missing files only lose the picture.
-   - **Interface pictures and sounds come from Cherry** (`/arts_ui_en_…`, `/arts_sound_en_…`), as in the app. `-ui-assets-dir` is for what the app carried inside itself and Cherry has not: sign-in, tutorial, loading and basic buttons (335 files, 4 MB), and the operator's `preview.jpg`; a file there wins. `-sound-dir` is a fallback nobody needs with a full Cherry. Interface pictures are kept a day, because their address has no version.
+   - **Interface pictures and sounds come from Cherry** (`/arts_ui_en_…`, `/arts_sound_en_…`), as in the app. `-ui-assets-dir` is for what the app carried inside itself and Cherry has not: sign-in, tutorial, loading and basic buttons (335 files, 4 MB; from the APK: `assets/UIResource`, `assets/en/UIResource`, `assets/animation`, see README "Assets"), and the operator's `preview.jpg` for link previews, in any size; a file there wins. `-sound-dir` is a fallback nobody needs with a full Cherry. Interface pictures are kept a day, because their address has no version.
    - **`-avatar-data-dir` needs the `.avc` files beside the `.avb` ones:** faces, blinking, tools in the hand, emote balloons and clip sounds. Emote pictures come from Cherry (`/arts_chatting_…`; lab: `bucket\static\chatting\action_hd`).
    - **Tutorial art the operator must serve (`-ui-assets-dir`):** `animation/cherry_closet.aniproj` and `animation/cherry_closet/*.png`, copied from the APK's `assets/animation/`: they ship inside the app, so no server has them. Without them Cherry herself stands there.
    - **UI & Audio Standards (locked in 2026-12-28):** Authentic bright LINE PLAY 10.1.0 visual chrome reusing original `UIImage_hd` textures, `/cherry/menu/*.png` icons, `.plist` layouts, and original game sprites wherever possible (never generic dark/vibecoded UI, never hardcode `"Cherry"` in user-facing copy); the original's own type (owner, later that day; replaces Noto Sans): Roboto, or the system font on Apple devices, in 400 and 700 only, other scripts from the device; no font from an outside service; authentic `ct_sound.awd` WebAudio BGM/SFX with lazy Safari WASM Ogg fallback.
@@ -112,7 +114,7 @@ Use the MCP tools available in the environment instead of ad-hoc CLI guesswork:
 | **`charlotte`** | Automated browser testing, DOM inspection, console/network error checks (`charlotte_tools` → `monitoring`, `evaluate`, `interaction`), visual screenshot verification (`charlotte_screenshot`), and responsive viewport testing (`session` → `viewport`: desktop 1440×900, iPad 820×1180, iPhone 390×844, Android portrait 360×800). | Verify real rendered canvas/UI screenshots yourself — do not assume "no console error" means pixels rendered correctly. |
 | **`wireshark-mcp`** | Analyzing local lab packet captures (`:10123` / `:10000` / HTTP) when verifying byte-exact framing against a lab client. | Keep captures in `%TEMP%\opencode\strawberry\` only; never commit pcaps or live tokens. |
 | **`android-mcp`** | Optional side-by-side visual/behavioral reference on an explicitly approved scratch emulator only. | Do NOT hijack Cherry's (`Cherry`/`Jerry`) or Raspberry's (`Raspberry`, port 5559) emulators without explicit user permission. |
-| **`festivity-vps-japan-unihost`** | **FORBIDDEN during normal development.** | Production VPS belongs to Cherry/owner. Never run commands or inspect live player data without explicit user approval. |
+| **`festivity-vps-japan-unihost`** | Only to deploy Strawberry or look into something live, when the owner asks. | Cherry there is never changed or restarted; player data only with the owner's explicit permission for that question. One-line commands; binary uploads do not work. |
 
 ---
 
@@ -128,11 +130,11 @@ Use the MCP tools available in the environment instead of ad-hoc CLI guesswork:
 - **No client-side economy/authority invention:** Never bypass or diverge from Cherry's validation, limits, or rules. Treat Cherry as authoritative for every balance, inventory item, room permission, and chat message.
 - **Dependencies:**
   - Go side (`cmd/strawberry`, `internal/`): prefer the Go standard library; keep third-party modules minimal (e.g., one small, audited WebSocket library such as `github.com/coder/websocket` or `nhooyr.io/websocket` — ask the user before adding Go modules or heavy JS frameworks).
-  - Web side (`web/`): prefer TypeScript + lean, well-maintained rendering/build tooling (e.g., Vite + PixiJS/WebGL2 or pure WebGL2/Canvas2D); avoid bloated runtime bundles that hurt mobile Safari load time and memory.
+  - Web side (`web/`): TypeScript, Vite, Vitest and Canvas 2D, with two runtime packages: Roboto and the Ogg decoder for Safari. Ask before adding any; avoid bloated bundles that hurt mobile Safari.
 - **Python isolation:** If helper scripts are needed, use a project-local `.venv` (git-ignored), never global host Python; IDAPython runs inside `ida-mcp`.
 - **Tool installation:** Ask before installing new global tools.
 - **Local lab (2026-12-28, all under `%TEMP%\opencode\strawberry\`, never in Git):** `bucket\` is a local asset bucket copied from the read-only archives. `cherry-lab\data\cloudflare.json` = `{"local_dir":"<bucket>"}` and `config\streaming.json` = `{"enabled":true}` make the lab Cherry serve the original catalog, so shops, gacha and thumbnails have content. `mapart.mjs` copies the art of every object on the maps (without it the pond and fences are missing). If start-up stops on "has no art", `fill.mjs` / `packs.mjs` / `addart.py` add the missing originals; delete `cache\static\.items.json` after adding items. Bridge: `-upstream-https https://127.0.0.1:28443 -upstream-insecure-tls -ui-assets-dir bucket\static\ui -sound-dir bucket\static\sound -avatar-data-dir avatar-data`. Two players in one browser: open one at `127.0.0.1` and one at `localhost` (separate cookies). Money: `POST 127.0.0.1:28099/admin/grant`. A hidden browser window pauses `requestAnimationFrame`; check `document.visibilityState` before calling a blank canvas a bug.
-- **Lab scripts:** `lab.ps1` (Cherry), `bridge.ps1`, `bridge-wifi.ps1 -Address <ip>`, `layout.mjs` (prints a `.plist`), `frames.js` (frames for a background test tab); see the handoff block in PLAN.
+- **Lab scripts:** `lab.ps1` (Cherry), `bridge.ps1`, `bridge-wifi.ps1 -Address <ip>`, `layout.mjs` (prints a `.plist`), `frames.js` (frames for a background test tab), `tools\` (scripted browsers, scenes without a server; its `README.txt`), `release\pack.sh` (update package); see the handoff block in PLAN.
 - **Private scratch:** All temporary extractions, IDA copies, lab Cherry instances, screenshots, and logs live under `%TEMP%\opencode\strawberry\` (never inside any repository).
 
 ---
