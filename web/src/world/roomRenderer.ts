@@ -7,7 +7,7 @@ import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo,
 import type { PetLook, PetScene } from './petPack';
 import { resolveAssetUrl } from '../net/urls';
 import { decodePng, type InteriorSprite } from './interior';
-import { WALL_ROW, WALL_ROWS, anchor, canTurn, dirIndex, fit, moveTo, onRight, pile, placed, ringSize, roomCorner, spot, wallCell, type InfoOf } from './roomEdit';
+import { WALL_ROW, WALL_ROWS, anchor, canTurn, dirIndex, fit, moveTo, onRight, placed, ringSize, roomCorner, spot, wallCell, type InfoOf } from './roomEdit';
 import { soundEngine } from '../audio/soundEngine';
 import { IsoView, nineSlice, opaqueNear, uiImage, type DrawnLayer, type Hold, type IsoActor, type PlacedObject } from './isoView';
 import type { Dir4, WorldPoint } from './iso';
@@ -24,7 +24,7 @@ export interface RoomRendererCallbacks {
   onDoor: () => void;
   /** Room Deco: a thing was touched, the ring's buttons, and a touch beside everything. */
   onEditSelect: (seq: string) => void;
-  onEdit: (what: 'done' | 'turn' | 'store') => void;
+  onEdit: (what: 'done' | 'turn' | 'store' | 'outside') => void;
   onEditTouch: () => void;
   onLocalWalk: (move: PartyMoveState) => void;
   /** One of the player's pets sets off, or does something where it is. */
@@ -435,21 +435,23 @@ export class RoomRenderer extends IsoView {
 
   protected override onObjectDrawn(o: PlacedObject, x: number, y: number, w: number, h: number, solid?: (x: number, y: number) => boolean): void {
     if (!this.editMode) return;
-    // What stands on the thing in hand moves with it.
     const { seq } = (o as RoomObject).placed;
-    const mine = this.layout && this.selectedSeq && pile(this.layout, this.selectedSeq).includes(seq);
-    this.addHitBox(x, y, w, h, () => undefined, mine ? undefined : solid, (px, py) => this.hold(mine ? this.selectedSeq! : seq, px, py));
+    this.addHitBox(x, y, w, h, () => undefined, seq === this.selectedSeq ? undefined : solid, (px, py) => this.hold(seq, px, py));
   }
 
   // ---- Room Deco ----
 
-  /** A finger on a thing takes it; it follows until the finger is lifted, and goes back when that is outside the room [S] `CInObjectSelectLayer::TouchEnd` 0x29fc1d0. */
+  /**
+   * The first touch takes a thing in hand and moves nothing, the camera neither; the next one drags it [S]
+   * `NaMyRoomMapLayer::ccTouchesBegan` 0x21d51b0. Let go outside the room it goes back (`TouchEnd` 0x29fc1d0).
+   */
   private hold(seq: string, x: number, y: number): Hold {
-    if (seq !== this.selectedSeq) this.cb.onEditSelect(seq);
     const l = this.layout!;
     const p = placed(l, seq);
-    if (!p) return { move: () => undefined, end: () => undefined };
-    const from = { ...p, on: p.on };
+    if (!p || seq !== this.selectedSeq) {
+      this.cb.onEditSelect(seq);
+      return { move: () => undefined, end: () => undefined };
+    }
     const start = this.toWorld(x, y);
     const at = anchor(l, p, this.infoOf);
     let moved = false;
@@ -469,9 +471,7 @@ export class RoomRenderer extends IsoView {
         this.rebuild();
       },
       end: () => {
-        if (!moved || !fit(l, p, this.infoOf).outside) return;
-        Object.assign(p, from);
-        this.rebuild();
+        if (moved && fit(l, p, this.infoOf).outside) this.cb.onEdit('outside');
       },
     };
   }

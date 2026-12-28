@@ -113,7 +113,7 @@ export class RoomController {
   private draftLayout: RoomLayoutData | null = null;
   private editMode = false;
   /** The drawer with the player's things, the slots, or neither, so that the whole room shows. */
-  private editPanel: 'items' | 'presets' | null = null;
+  private editPanel: 'items' | 'save' | 'load' | null = null;
   private editGroup = 0;
   /** One category of the group; empty for all of them. */
   private editKind = '';
@@ -121,6 +121,8 @@ export class RoomController {
   private selectedSeq: string | null = null;
   /** The room before the selected thing was picked up; it goes back there when it does not fit. */
   private beforeEdit: RoomLayoutData | null = null;
+  /** What the player wanted when the slots opened; it follows once the room is saved. */
+  private afterSave: () => void = () => undefined;
   private inventory: InteriorInventoryItem[] = [];
   private usedOtherFloors = new Set<string>();
   private presets: RoomPresetSlot[] = [];
@@ -337,13 +339,6 @@ export class RoomController {
         fetchRoomPresets().catch(() => ({ availableSlotCount: 9, slots: [] })),
       ]);
       this.inventory = inven;
-      // What was recycled meanwhile leaves the unsaved room as well; the server would refuse all of it.
-      const owned = new Set([...inven.map((i) => i.seq), ...(this.savedLayout ? allPlacedItems(this.savedLayout).map((p) => p.seq) : [])]);
-      const l = this.draftLayout;
-      if (l && allPlacedItems(l).some((p) => !owned.has(p.seq))) {
-        for (const key of ['floorItem', 'wallItem', 'item'] as const) l[key] = l[key].filter((p) => owned.has(p.seq));
-        this.renderer?.setLayout(l);
-      }
       this.usedOtherFloors.clear();
       usedFloors.forEach((seqs, idx) => {
         if (idx + 1 !== this.currentFloor) {
@@ -357,10 +352,22 @@ export class RoomController {
     }
   }
 
-  private async leaveEditor(): Promise<void> {
+  /**
+   * Every way out of the editor: at once when nothing has changed, else through the slots, where the room is saved
+   * [S] `CButtonHandlerForBackAndSave` 0x20f5284, `ShowSaveRoomMessageBox` 0x20e6f70. NO stays in the editor (`OnPopupButton`).
+   */
+  private async saveThen(question: string, then: () => void): Promise<void> {
     if (!(await this.allPlaced())) return;
-    const changed = JSON.stringify(this.draftLayout) !== JSON.stringify(this.savedLayout);
-    if (!changed || (await ask('Changes have not been saved. Continue?'))) this.exitEditMode(true);
+    if (!this.changed) return then();
+    if ((question && !(await ask(question, 'YES', 'NO'))) || !this.draftLayout || !this.renderer) return;
+    const problem = saveProblem(this.draftLayout, this.renderer.infoOf);
+    if (problem) return void tell(problem);
+    this.afterSave = then;
+    this.showPanel('save');
+  }
+
+  private get changed(): boolean {
+    return JSON.stringify(this.draftLayout) !== JSON.stringify(this.savedLayout);
   }
 
   private exitEditMode(discard: boolean): void {
@@ -383,7 +390,7 @@ export class RoomController {
     this.renderOverlay();
   }
 
-  private showPanel(panel: 'items' | 'presets' | null): void {
+  private showPanel(panel: 'items' | 'save' | 'load' | null): void {
     if (panel === this.editPanel) return;
     this.editPanel = panel;
     if (panel) {
@@ -411,7 +418,7 @@ export class RoomController {
     this.showDraft();
   }
 
-  private editSelected(what: 'done' | 'turn' | 'store'): void {
+  private editSelected(what: 'done' | 'turn' | 'store' | 'outside'): void {
     const l = this.draftLayout;
     const p = l && placed(l, this.selectedSeq ?? undefined);
     if (!p || !this.renderer) return;
@@ -421,6 +428,16 @@ export class RoomController {
     } else if (what === 'turn') {
       soundEngine.playSfx('turn');
       turn(l, p, this.renderer.infoOf);
+    } else if (what === 'outside') {
+      // Back to where it was taken from; a thing from the box comes out of it once more [S] `TouchEnd` 0x29fc1d0.
+      if (!this.beforeEdit) return;
+      this.draftLayout = cloneLayout(this.beforeEdit);
+      if (!placed(this.draftLayout, p.seq)) {
+        this.selectedSeq = null;
+        this.beforeEdit = null;
+        const it = this.inventory.find((i) => i.seq === p.seq);
+        if (it) return void this.placeInventoryItem(it);
+      }
     } else {
       soundEngine.playSfx('delete');
       const gone = new Set(pile(l, p.seq)); // what stands on it goes back to the box as well
@@ -475,64 +492,94 @@ export class RoomController {
     return true;
   }
 
-  private async handleSaveRoom(): Promise<void> {
-    if (!this.savedLayout || !this.draftLayout || !this.renderer || this.saving || !(await this.allPlaced())) return;
-    const problem = saveProblem(this.draftLayout, this.renderer.infoOf);
-    if (problem) return void tell(problem);
-    this.saving = true;
-    this.notice = null;
-    this.renderOverlay();
-    try {
-      const payload = buildRoomSavePayload(this.savedLayout, this.draftLayout);
-      const ok = await saveRoomLayout(payload);
-      if (!ok) {
-        this.setNotice('err', 'An error has occurred. Please try again.');
-        return;
-      }
-      soundEngine.playSfx('save');
-      this.savedLayout = cloneLayout(this.draftLayout);
-      this.editMode = false;
-      this.selectedSeq = null;
-      this.renderer?.setEditMode(false, null);
-      this.setNotice('ok', 'Room Decorated!');
-    } catch (err) {
-      this.setNotice('err', errorText(err));
-    } finally {
-      this.saving = false;
-      this.renderOverlay();
-    }
+  /** LOAD: without a full slot the original offers to save one [S] message 10368. */
+  private async openPresets(): Promise<void> {
+    this.settle();
+    this.showDraft();
+    if (this.presets.length) return this.showPanel('load');
+    if (!(await ask('No room data available.\nSave current room data?', 'YES', 'NO')) || !this.editMode) return;
+    this.afterSave = () => this.exitEditMode(false);
+    this.showPanel('save');
   }
 
-  /** A slot of the presets: an empty one takes the room, a full one is laid out, replaced or emptied. */
+  /** A tap on a slot [S] `NaMyRoomPresetLayer::MsgProc` 0x1fb69bc: it is laid out, or takes the room, which is saved with it. */
   private async usePreset(slot: number): Promise<void> {
-    if (!this.draftLayout) return;
+    const l = this.draftLayout;
+    if (!l || !this.savedLayout || !this.renderer || this.saving) return;
     const full = this.presets.some((s) => s.presetSeq === slot);
-    const pick = full ? await choose(`Presets ${slot}`, ['LOAD', 'SAVE', 'Delete']) : (await ask('Save current room setup?', 'SAVE')) ? 1 : -1;
-    const sure = ['Change your room layout to the selected preset?', 'Erase the old room data and\noverwrite with new data?', 'Delete saved room?'][pick];
-    if (!sure || (full && !(await ask(sure))) || !this.draftLayout) return;
+    if (this.editPanel === 'load' && !full) return;
+    if (this.editPanel === 'save') {
+      const problem = saveProblem(l, this.renderer.infoOf);
+      if (problem) return void tell(problem);
+      if (full && !(await ask('Erase the old room data and\noverwrite with new data?', 'YES', 'NO'))) return;
+    }
+    this.saving = true;
     try {
-      if (pick === 0) {
-        const loaded = await loadRoomPreset(slot, this.draftLayout.groundLevel);
-        if (loaded.tileSize > this.draftLayout.tileSize) return void tell('You cannot add items to rooms that exceed its current size.');
-        this.draftLayout = { ...loaded, groundLevel: this.draftLayout.groundLevel, tileSize: this.draftLayout.tileSize };
+      if (this.editPanel === 'load') {
+        const loaded = await loadRoomPreset(slot, l.groundLevel);
+        if (loaded.tileSize > l.tileSize) return void tell('You cannot add items to rooms that exceed its current size.');
+        this.draftLayout = { ...loaded, groundLevel: l.groundLevel, tileSize: l.tileSize };
         this.editPanel = null;
         return this.showDraft();
       }
-      if (pick === 2) await removeRoomPreset(slot);
-      else if (!(await saveRoomPreset(slot, this.draftLayout))) return void tell('Unable to save to Quick Picks.\nPlease try again from the Room Deco screen.');
-      else soundEngine.playSfx('save');
+      if (this.changed) {
+        if (!(await saveRoomLayout(buildRoomSavePayload(this.savedLayout, l)))) return void tell('Please try again later.');
+        this.savedLayout = cloneLayout(l);
+      }
+      if (!(await saveRoomPreset(slot, l))) return void tell('Unable to save to Quick Picks. \nPlease wait a moment before trying again.');
+      soundEngine.playSfx('save');
       this.presets = (await fetchRoomPresets()).slots;
-      this.renderOverlay();
+      this.showPanel(null);
+      this.afterSave();
+      this.setNotice('ok', 'Saved.');
     } catch (err) {
       await tell(errorText(err));
+    } finally {
+      this.saving = false;
     }
+  }
+
+  private async deletePreset(slot: number): Promise<void> {
+    if (!(await ask('Delete saved room?', 'YES', 'NO'))) return;
+    try {
+      await removeRoomPreset(slot);
+      this.presets = (await fetchRoomPresets()).slots;
+      this.setNotice('ok', 'Deleted.');
+    } catch {
+      this.setNotice('err', 'Failed to delete.');
+    }
+  }
+
+  /** RESET: the room as it was saved, or bare but for its floor and wallpaper [S] `ResetInObjectData` 0x29e8008. */
+  private async resetRoom(): Promise<void> {
+    const pick = await choose('', ['Reset', 'Empty']);
+    if (pick < 0 || !this.savedLayout || !this.draftLayout) return;
+    this.draftLayout = pick === 0 ? cloneLayout(this.savedLayout) : { ...this.draftLayout, floorItem: [], wallItem: [], item: [] };
+    this.selectedSeq = null;
+    this.beforeEdit = null;
+    this.showDraft();
+  }
+
+  /** The room is left for a shop. */
+  private shop(kind: Parameters<RoomControllerDeps['onScreen']>[0]): () => void {
+    return () => {
+      this.exitEditMode(false);
+      this.deps.onScreen(kind);
+    };
+  }
+
+  private async remodel(): Promise<void> {
+    this.settle();
+    this.showDraft();
+    if (this.changed) return this.saveThen('Save your changes and\ngo to the Remodeling Shop?', this.shop('remodel'));
+    if (await ask("Change your room's size in \nthe Remodeling Shop.\nGo there now?", 'YES', 'NO')) this.shop('remodel')();
   }
 
   /** The SHOP button's list [S] `NaMyRoomEditLayer::CButtonHandler` 0x21949b0, without Select and Story World. */
   private async goShopping(): Promise<void> {
     const shops = [['Remodel', 'remodel'], ['Sets', 'sets'], ['Interior', 'interior'], ['Pets', 'petshop'], ['Gacha', 'gacha']] as const;
     const pick = shops[await choose('SHOP', shops.map(([label]) => label))];
-    if (pick) this.deps.onScreen(pick[1]);
+    if (pick) await this.saveThen('Save and move to the shop?', this.shop(pick[1]));
   }
 
   // ---------------------------------------------------------------------------
@@ -870,24 +917,30 @@ export class RoomController {
             .join('') || '<p class="sb-empty">Empty</p>'}
           ${shown.length < rows.length ? '<i class="lp-edit-more"></i>' : ''}
         </div>`;
-    } else if (this.editPanel === 'presets') {
+    } else if (this.editPanel) {
+      // Which text belongs to which [S] `NaMyRoomPresetLayer::SetUI` 0x1eeea20.
       panel = `
-        <p class="lp-preset-head">Select a save slot.</p>
+        <p class="lp-preset-head">${this.editPanel === 'load' ? 'Select a save slot.' : 'No room data available. Save current room data?'}</p>
         <div class="lp-presets" data-keep="edit-presets">
           ${Array.from({ length: 9 }, (_, i) => {
             const slot = this.presets.find((s) => s.presetSeq === i + 1);
             const shot = slot?.representImagePath;
-            return `<button type="button" data-preset="${i + 1}" data-full="${Boolean(slot)}" aria-label="Presets ${i + 1}"><b>${i + 1}</b>${slot ? (shot ? art(`/${shot.replace(/^\//, '')}`) : `<span>${slot.tileSize}×${slot.tileSize}</span>`) : ui('roomedit_preset_empty')}</button>`;
+            return `<div><button type="button" data-preset="${i + 1}" data-full="${Boolean(slot)}" aria-label="Presets ${i + 1}"><b>${i + 1}</b>${slot ? (shot ? art(`/${shot.replace(/^\//, '')}`) : `<span>${slot.tileSize}×${slot.tileSize}</span>`) : ui('roomedit_preset_empty')}</button>${slot ? `<button class="lp-preset-x" type="button" data-preset-x="${i + 1}" aria-label="Delete ${i + 1}">${ui('roomedit_preset_btn_delete')}</button>` : ''}</div>`;
           }).join('')}
         </div>`;
     }
     return `
       <div class="sb-room-editor-drawer" data-panel="${this.editPanel ?? ''}">
+        ${this.editPanel === 'items' ? `<button id="room-btn-remodel" class="lp-edit-remodel" type="button" aria-label="Remodeling Shop">${ui('btn_remodelingshop')}</button>` : ''}
         ${panel}
         <div class="sb-room-edit-footer lp-room-edit-bar">
-          ${this.editPanel === 'items' ? button('room-btn-recycle', 'common_btn_recycle', 'Recycle') : button('room-btn-reset-edit', 'common_btn_reset', 'Reset')}
+          ${
+            this.editPanel === 'save' || this.editPanel === 'load'
+              ? '<span></span><span></span><span></span>'
+              : `${this.editPanel ? button('room-btn-recycle', 'common_btn_recycle', 'Recycle') : button('room-btn-reset-edit', 'common_btn_reset', 'Reset')}
           <button id="room-btn-load" class="lp-closet-save lp-edit-load" type="button">LOAD</button>
-          <button id="room-btn-save" class="lp-closet-save" type="button" ${this.saving ? 'disabled' : ''}>SAVE</button>
+          <button id="room-btn-save" class="lp-closet-save" type="button">SAVE</button>`
+          }
           ${this.editPanel ? button('room-btn-toggle-drawer', 'myroom_btn_inventory_close', 'Hide items') : button('room-btn-toggle-drawer', 'myroom_btn_inventory_open', 'Show items')}
         </div>
       </div>
@@ -1096,7 +1149,7 @@ export class RoomController {
     `;
 
     host.querySelector('#room-btn-back')?.addEventListener('click', () => {
-      if (this.editMode) void this.leaveEditor();
+      if (this.editMode) void this.saveThen('Save and move to your room?', () => this.exitEditMode(false));
       else if (isLive) this.leaveParty();
       else this.deps.onBack();
     });
@@ -1182,19 +1235,17 @@ export class RoomController {
 
     // Editor buttons
     const click = (selector: string, run: (b: HTMLElement) => void) => host.querySelectorAll<HTMLElement>(selector).forEach((b) => b.addEventListener('click', () => run(b)));
-    click('#room-btn-exit-edit', () => void this.leaveEditor());
+    click('#room-btn-exit-edit', () => void this.saveThen('Save and move to your room?', () => this.exitEditMode(false)));
     click('#room-btn-shop', () => void this.goShopping());
-    click('#room-btn-recycle', () => this.deps.onScreen('recycle'));
-    click('#room-btn-reset-edit', () => {
-      if (!this.savedLayout) return;
-      this.draftLayout = cloneLayout(this.savedLayout);
-      this.selectedSeq = null;
-      this.beforeEdit = null;
-      this.showDraft();
+    click('#room-btn-recycle', () => {
+      this.settle();
+      void this.saveThen('Save before moving?', () => this.deps.onScreen('recycle'));
     });
+    click('#room-btn-remodel', () => void this.remodel());
+    click('#room-btn-reset-edit', () => void this.resetRoom());
     click('#room-btn-toggle-drawer', () => this.showPanel(this.editPanel ? null : 'items'));
-    click('#room-btn-load', () => this.showPanel(this.editPanel === 'presets' ? null : 'presets'));
-    click('#room-btn-save', () => void this.handleSaveRoom());
+    click('#room-btn-load', () => void this.openPresets());
+    click('#room-btn-save', () => void this.saveThen('', () => this.exitEditMode(false)));
     click('[data-group]', (b) => {
       [this.editGroup, this.editKind, this.editShown] = [Number(b.dataset.group), '', EDIT_PAGE];
       this.renderOverlay();
@@ -1208,6 +1259,7 @@ export class RoomController {
       if (found) void this.placeInventoryItem(found);
     });
     click('[data-preset]', (b) => void this.usePreset(Number(b.dataset.preset)));
+    click('[data-preset-x]', (b) => void this.deletePreset(Number(b.dataset.presetX)));
     const end = host.querySelector('.lp-edit-more');
     if (end) {
       const watch = new IntersectionObserver((es) => {

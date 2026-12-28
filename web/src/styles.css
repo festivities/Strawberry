@@ -1002,9 +1002,9 @@ p {
 /* ---- Room Deco (RoomEdit.plist, RoomEditCell.plist, MyRoomPresetPopup.plist) ---- */
 
 .sb-room-editor-drawer {
+  position: relative;
   align-self: center;
   width: min(640px, 100%);
-  overflow: hidden;
   border-radius: 16px;
   background: #fff;
   touch-action: pan-x;
@@ -1152,15 +1152,44 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   touch-action: pan-y;
 }
 
-.lp-presets button {
+.lp-presets > div {
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  max-width: 128px;
+}
+
+.lp-presets .lp-preset-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  background: none;
+}
+
+.lp-presets .lp-preset-x img {
+  width: auto;
+  height: 22px;
+}
+
+.lp-edit-remodel {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+}
+
+.lp-edit-remodel img {
+  display: block;
+  max-height: 60px;
+}
+
+.lp-presets [data-preset] {
   position: relative;
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  max-height: 128px;
-  justify-self: center;
   width: 100%;
-  max-width: 128px;
   overflow: hidden;
   background: #e9edf1;
 }
@@ -11654,39 +11683,297 @@ button:disabled {
   height: 48px;
 }
 
-/* ---- Face Shop tickets (FaceshopTicketSpot.plist, FaceShopTicket_popup.plist) ---- */
+/* ---- Face Shop (CosmeticShop.plist, FaceshopTicketSpot.plist): places in points, from the layout; `--k` is how much taller than 480 the screen is ---- */
 
-.lp-ticket-spot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  margin: 4px 0 8px auto;
-  padding: 0 6px 0 10px;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-  color: #2e2e2e;
+.lp-face {
+  background: #f3ebdf;
+}
+
+.lp-face[data-busy] {
+  cursor: progress;
+}
+
+.lp-face .lp-boss-stage {
+  overflow: hidden;
+}
+
+.lp-face section,
+.lp-face-ok,
+.lp-face-spot,
+.lp-face[data-step='2'] .lp-face-spot {
+  display: none;
+}
+
+.lp-face[data-step='1'] .lp-face-1,
+.lp-face[data-step='2'] .lp-face-2,
+.lp-face[data-step='3'] .lp-face-3 {
+  display: block;
+}
+
+.lp-face-turn {
+  position: absolute;
+  top: 68px;
+  left: 85px;
+  width: 150px;
+  height: calc(100% * 185 / 480);
+}
+
+/* The parts hang on each other as in the layout: buttons on the small text, that on the title. */
+.lp-face h2 {
+  position: absolute;
+  top: calc(100% * 262 / 480);
+  left: 10px;
+  width: 300px;
+  margin: 0;
+  color: #fff;
+  font-size: 23px;
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.lp-face h2 p {
+  position: absolute;
+  left: 0;
+  width: 300px;
+  margin: 0;
+  color: #503420;
   font-size: 12px;
+  white-space: pre-line;
+}
+
+.lp-face-1 h2 p {
+  top: 62px;
+}
+
+.lp-face-3 h2 p {
+  bottom: -38px;
+  font-size: 11px;
+}
+
+.lp-face h2 button {
+  position: absolute;
+  height: 47px;
+  border: solid transparent;
+  border-width: 23px 19px;
+  border-image: url('/ui_assets/UIImage_hd/cosmetic_step3_btn_bg_complete.png') 46 37 fill;
+  color: #fff;
+  font-size: 18px;
+  line-height: 0;
+  white-space: nowrap;
+}
+
+.lp-face h2 .lp-face-go {
+  bottom: -64px;
+  left: 68.5px;
+  width: 163px;
+}
+
+.lp-face h2 .lp-face-prev {
+  bottom: -60px;
+  left: 5px;
+  width: 136px;
+  border-image-source: url('/ui_assets/UIImage_hd/cosmetic_step3_btn_bg_prev.png');
+}
+
+.lp-face h2 .lp-face-buy {
+  bottom: -60px;
+  left: 147px;
+  width: 148px;
+  color: #ffea04;
   font-weight: 700;
 }
 
-.lp-ticket-spot img,
-.lp-tickets-own img,
-.lp-closet-save img[src*='ticket'] {
-  height: 18px;
+.lp-face-back,
+.lp-face-ok,
+.lp-face-spot {
+  position: absolute;
+  top: calc(9px + var(--safe-t) / var(--s, 1));
+  height: 34px;
 }
 
-.lp-ticket-spot i {
-  width: 22px;
-  border-radius: 6px;
-  background: #00c8d2;
-  color: #fff;
-  font: 700 17px/22px inherit;
-  font-style: normal;
-  text-align: center;
+.lp-face-back {
+  left: 8px;
+  width: 34px;
 }
+
+.lp-face-back img {
+  display: block;
+  width: 34px;
+}
+
+.lp-face[data-step='2'] .lp-face-ok,
+.lp-face-reset,
+.lp-face-spot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: solid transparent;
+  border-width: 16px;
+  border-image: url('/ui_assets/UIImage_hd/home_380_btn_topui_red.png') 32 fill;
+  line-height: 0;
+}
+
+.lp-face-ok {
+  right: 8px;
+  width: 68px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lp-face .lp-face-ok:disabled {
+  border-image-source: url('/ui_assets/UIImage_hd/home_380_btn_topui_gray.png');
+  opacity: 1;
+}
+
+.lp-face-ok img {
+  width: 16px;
+}
+
+.lp-face-spot {
+  right: 8px;
+  min-width: 48px;
+  border-image-source: url('/ui_assets/UIImage_hd/home_380_btn_topui.png');
+  color: #2e2e2e;
+  font-size: 11px;
+}
+
+.lp-face-spot img {
+  width: 15px;
+}
+
+.lp-face-2 {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 320px;
+  height: 239px;
+}
+
+.lp-face-reset {
+  position: absolute;
+  right: 8px;
+  bottom: 247px;
+  width: 68px;
+  height: 34px;
+  border-image-source: url('/ui_assets/UIImage_hd/home_380_btn_topui.png');
+  color: #000;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lp-face-reset img {
+  width: 14px;
+}
+
+.lp-face-tabs {
+  display: flex;
+  height: 51px;
+  padding-left: 9px;
+  background: #420b1d;
+}
+
+.lp-face-tabs button {
+  flex: none;
+  width: 44.4px;
+  text-align: left;
+}
+
+.lp-face-tabs img {
+  display: block;
+  width: 35px;
+  height: 51px;
+}
+
+.lp-face-items {
+  display: flex;
+  height: 188px;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  background: #f5f5f4;
+  touch-action: pan-x;
+}
+
+.lp-face-items > div {
+  display: grid;
+  flex: none;
+  grid-template: repeat(2, 81px) / 77px 74px 77px 80px;
+  align-content: start;
+  width: 320px;
+  padding: 6px 6px 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.lp-face-items button {
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 81px;
+}
+
+.lp-face-items button[aria-pressed='true'] {
+  background: url('/ui_assets/UIImage_hd/cosmetic_item_select_bg.png') center / 80px 81px no-repeat;
+}
+
+.lp-face-items img {
+  max-width: 65px;
+  max-height: 50px;
+}
+
+.lp-face-items i {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.lp-face-tip {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 320px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fff;
+}
+
+.lp-face-tip > * {
+  position: absolute;
+}
+
+.lp-face-tip span {
+  bottom: 270px;
+  left: 24px;
+  width: 200px;
+  font-size: 14px;
+  text-align: left;
+}
+
+.lp-face-tip > img {
+  bottom: 226px;
+  left: 40px;
+  width: 11px;
+}
+
+.lp-face-tip strong {
+  bottom: 96px;
+  left: 30px;
+  width: 260px;
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.lp-face-tip strong img {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 92px;
+  width: 76px;
+}
+
+/* ---- Face Shop tickets (FaceShopTicket_popup.plist) ---- */
 
 .lp-tickets {
   width: min(400px, 100vw);
@@ -11737,15 +12024,23 @@ button:disabled {
   white-space: pre-line;
 }
 
-.lp-tickets-own {
+.lp-tickets footer {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 10px;
-  background: #f4f4f4;
-  font-size: 13px;
-  font-weight: 700;
+  padding: 12px;
+  color: #999;
+  font-size: 12px;
+}
+
+.lp-tickets footer img {
+  height: 14px;
+}
+
+.lp-tickets strong img {
+  height: 11px;
+  margin: 0 3px 0 5px;
 }
 
 .lp-tickets ul {
@@ -11774,11 +12069,6 @@ button:disabled {
 .lp-tickets li small {
   color: var(--red);
   font-weight: 700;
-}
-
-.lp-tickets li s {
-  color: #999;
-  font-weight: 400;
 }
 
 .lp-tickets li button {

@@ -29,7 +29,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 **Not tested:**
 - The high five's QUEST COMPLETE at 20, the owner's or butler's company at the pond and the tree, and the owner's reaction to petting and Footprints (their logic is covered by `npcBrain.test.ts`; mining, idling, furniture and greetings were watched).
 - Android, iPad, Mac, Firefox and Edge on real devices; landscape phones, which get the wide layout.
-- Search in the Face, Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
+- Search in the Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
 
 **Seen on the way, not asked for. Offer, do not just do:**
 - `npm audit` names three packages of the test runner (`vitest`, `tinypool`); nothing of them reaches players. A newer Vitest fixes it.
@@ -61,9 +61,9 @@ Verified: `main` = `cabc043`, clean; artifacts ignored; Cherry and Raspberry unt
 - **Floors** came from the wrong folder (`arts_item_interior_` for `arts_item_tile_`), so no room on the web ever showed its own.
 - **What's NEW** (`ui/screens/news.ts`): the feed first, the bell for the notifications, every row leads somewhere, a Heart can go back, stickers on entries, red dots are put out.
 
-**Differences on purpose, tell the owner before changing them:** SAVE saves the room at once (the original first shows the slots); a thing is picked up and dragged with one touch (the original wants a touch to select and another to drag); the ticket shop leaves out "saved for 90 days", which is not so with Cherry.
+**The owner wants the original's behaviour (2026-12-29): ask BEFORE deviating, never decide it alone.** Room Deco (select first, then drag; every way out through the slots), the bell list, the Face Shop with its three steps (`ui/faceShop.ts`) and the ticket shop follow it. Left out with the owner's word: Select (the Select Shop) and Story World in Room Deco's SHOP, for Cherry has no data for them. The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
 
-**Not tested:** a real phone; sounds by ear; an app player looking at a room with things stacked on the web; animals' ears and tails in the Face Shop; the friend request button in the bell list; hot posts and shared entries in the feed.
+**Not tested:** a real phone; sounds by ear; an app player looking at a room with things stacked on the web; the friend request button in the bell list; hot posts and shared entries in the feed.
 
 ---
 

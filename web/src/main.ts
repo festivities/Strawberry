@@ -20,7 +20,8 @@ import {
   type BadgeInfos,
 } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
-import { DressupController } from './ui/dressupView';
+import { DressupController, type StudioMode } from './ui/dressupView';
+import { FaceShop } from './ui/faceShop';
 import { PHONE_QUERY, ask, choose, errorText, esc, icon, isPhone, showMaintenance } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { picToDiary } from './ui/screens/avatarPic';
@@ -288,10 +289,7 @@ function initShell(): void {
     onQuest: () => screens?.open(questScreen),
     onProfile: (aid) => void profilePopup?.open(aid),
     questBadge: () => state.questBadge,
-    onStudio: (mode) => {
-      dressup?.openAt(mode);
-      go('dressup');
-    },
+    onStudio: openStudio,
     onScreen: (kind) => {
       const target = { petbook: petBookScreen, petshop: petShop, interior: interiorShop, gacha: gachaShop, sets: setShop, remodel: remodelShop, recycle: sellScreen('interior', () => void roomCtrl?.loadBox()) }[kind];
       screens?.open(target);
@@ -355,10 +353,7 @@ function initShell(): void {
       pendingRoomTarget = { aid };
       go('room');
     },
-    studio: (mode) => {
-      dressup?.openAt(mode);
-      go('dressup');
-    },
+    studio: openStudio,
     friends: (tab) => {
       social?.showTab(tab);
       go('dm');
@@ -486,7 +481,31 @@ async function offerPicture(): Promise<void> {
   void refreshPhoto(); // without a photo the server draws the new outfit
   const next = await choose('Saved!\nWhat next?', ['Take profile picture', 'Share to Diary']);
   if (next === 0) screens?.open(pictureScreen(() => void refreshPhoto()));
-  if (next === 1) screens?.open(picToDiary(() => state.account && screens?.open(diaryScreen(state.account.aid, state.account.name ?? ''))));
+  if (next === 1) shareLook();
+}
+
+/** The Closet's screens, and the Face Shop, which stands over the scene it was opened from. */
+function openStudio(mode: StudioMode | 'faceshop'): void {
+  if (mode !== 'faceshop') {
+    dressup?.openAt(mode);
+    return go('dressup');
+  }
+  if (!state.account) return;
+  new FaceShop({
+    aid: state.account.aid,
+    cdnHost: state.bootstrap?.cdnHost ?? '',
+    onMoney: () => void refreshBalances(),
+    onClose: (saved, share) => {
+      if (!saved) return;
+      void refreshPhoto();
+      go(state.activeTab); // the scene shows the new face
+      if (share) shareLook();
+    },
+  });
+}
+
+function shareLook(): void {
+  screens?.open(picToDiary(() => state.account && screens?.open(diaryScreen(state.account.aid, state.account.name ?? ''))));
 }
 
 async function refreshPhoto(): Promise<void> {

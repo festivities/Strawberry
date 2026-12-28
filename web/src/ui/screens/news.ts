@@ -181,7 +181,9 @@ export function newsScreen(link: LinkOpener): Screen {
         count.textContent = fresh > 999 ? '999+' : String(fresh);
         el.innerHTML = list.length
           ? `<div class="lp-nw">${list.map((n, i) => (bell ? alertCell(n, i, i < news.fresh) : isPost(n) ? postCell(n, i, me) : bannerCell(n, i))).join('')}</div>`
-          : `<div class="sb-empty lp-art-empty">${ui('news_err_cherry')}<span>${bell ? "It looks like nothing's new." : 'Make new friends \nto see all their updates here!'}</span></div>`;
+          : !alerts.length && !feed.length
+            ? `<div class="sb-empty lp-art-empty">${ui('news_img_girl_no')}<span>You have no notifications.</span></div>`
+            : `<div class="sb-empty lp-art-empty">${ui('news_err_cherry')}<span>${bell ? "It looks like nothing's new." : 'Make new friends \nto see all their updates here!'}</span></div>`;
         if (bell) playHearts(el.firstElementChild as HTMLElement, () => host.game.cdnHost());
       };
       button.addEventListener('click', () => {
@@ -258,7 +260,8 @@ async function openAlert(n: NewsEntry, host: ScreenHost): Promise<void> {
     host.close();
     return host.game.visitRoom(aid);
   }
-  host.game.profile(aid);
+  // While a heart can be given back, only its bubble does something.
+  if (n.type !== 'HEART_RECEIVE' || !n.heartReceivable) host.game.profile(aid);
 }
 
 /** The six stickers over the button (`NewsCell_diary_Emo.plist`); a tap on a given one takes it back. */

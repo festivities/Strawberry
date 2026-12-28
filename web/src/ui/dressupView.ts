@@ -3,7 +3,6 @@
  *   - Avatar Creation (Female / Male / Animal, 17 skin tones, preset sets, parts, nickname)
  *   - Closet & Dress Up (real fashion_deco_01..08 icons, coral-red checkmark tiles, PUT /v4/avatar/save/v2)
  *   - Styling Slots (list, apply, save named outfit, delete)
- *   - Face Shop (skin tones + face parts preview & purchase)
  *   - Colorant / Dye (Dye Shop, Dye Inventory, live two-tone dye preview & apply)
  */
 
@@ -11,7 +10,7 @@ import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance, AvatarRenderItem } from '../avatar/avatarRenderer';
 import { HUMAN_SKIN_COLORS, skinNumber, type DyeTone } from '../avatar/colors';
 import { itemAssetBasePath, itemSlot } from '../avatar/itemcode';
-import { buyRows, faceTickets, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
+import { buyRows, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
 import { askBuy, coin, findRows, onSearch, searchBox, shopTile } from './screens/shop';
 import {
   applyDyeItem,
@@ -27,9 +26,7 @@ import {
   fetchDyeInventory,
   fetchDyePalette,
   fetchDyeShop,
-  fetchFaceShop,
   fetchStyleSlots,
-  purchaseFaceShop,
   saveAvatarOutfit,
   saveStyleSlot,
   type AvatarInfo,
@@ -38,14 +35,12 @@ import {
   type CreationSetItem,
   type DyeBaseItem,
   type DyeShopItem,
-  type FaceShopData,
   type StyleSlotListResponse,
 } from '../net/avatarApi';
 import { resolveAssetUrl } from '../net/urls';
-import { art, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
-import { openTicketShop } from './faceTickets';
+import { backButton, errorText, esc, icon, keepFocus } from './dom';
 
-export type StudioMode = 'create' | 'closet' | 'fashion' | 'slots' | 'faceshop' | 'dye';
+export type StudioMode = 'create' | 'closet' | 'fashion' | 'slots' | 'dye';
 
 /** Tiles added per scroll step; a tab can hold thousands. */
 const FASHION_PAGE = 48;
@@ -119,10 +114,6 @@ const PART_LABELS: Record<string, string> = {
   ETC: 'Accessories',
 };
 
-function formatSkinCode(index: number): string {
-  return `SKN${String(index).padStart(3, '0')}`;
-}
-
 export class DressupController {
   private readonly cb: DressupCallbacks;
   private container: HTMLElement | null = null;
@@ -158,19 +149,10 @@ export class DressupController {
   fashionTab = 'TOPS';
   fashionRows: ShopRow[] = [];
   fashionShown = FASHION_PAGE;
-  /** Search text of the Fashion or Face shop, and what it found; both empty while browsing. */
+  /** Search text of the Fashion shop, and what it found; both empty while browsing. */
   shopQuery = '';
   private found: ShopRow[] | null = null;
-  private foundFace: Array<{ itemCode: string; name?: string }> | null = null;
   cart: ShopRow[] = [];
-
-  // Face Shop state
-  faceShop: FaceShopData | null = null;
-  faceShopTab = '';
-  facePreviewSkin = 0;
-  facePreviewParts = new Map<string, string>();
-  /** Face Shop tickets: one pays for a change, however many parts it has. Null until the server has told. */
-  tickets: number | null = null;
 
   // Dye state
   dyeShop: DyeShopItem[] = [];
@@ -237,18 +219,9 @@ export class DressupController {
     }
 
     const animal = (this.avatar?.gender ?? 'FEMALE').toUpperCase() === 'ANIMAL';
-    const skin = this.mode === 'faceshop' ? this.facePreviewSkin : skinNumber(this.avatar?.skin);
+    const skin = skinNumber(this.avatar?.skin);
 
-    let codes = this.mode === 'fashion' ? this.triedOn(this.cart) : [...this.equippedCodes];
-    if (this.mode === 'faceshop' && this.facePreviewParts.size > 0) {
-      const bySlot = new Map<string, string>();
-      for (const c of codes) bySlot.set(itemSlot(c), c);
-      for (const [slot, code] of this.facePreviewParts) {
-        bySlot.set(slot, code);
-      }
-      codes = Array.from(bySlot.values());
-    }
-
+    const codes = this.mode === 'fashion' ? this.triedOn(this.cart) : [...this.equippedCodes];
     const items: AvatarRenderItem[] = codes.map((code) => {
       let dyes = this.itemDyes.get(code);
       if (this.mode === 'dye' && this.selectedBaseSeq) {
@@ -332,7 +305,6 @@ export class DressupController {
           this.itemDyes.set(it.cd, it.colorAndTransparencies);
         }
       }
-      this.facePreviewSkin = skinNumber(av.skin);
       this.emitAppearance();
     } catch (err) {
       this.notice = { kind: 'err', text: errorText(err) };
@@ -360,20 +332,6 @@ export class DressupController {
       this.render();
       try {
         this.styleSlots = await fetchStyleSlots();
-      } catch (err) {
-        this.notice = { kind: 'err', text: errorText(err) };
-      } finally {
-        this.busy = false;
-      }
-    } else if (next === 'faceshop' && !this.faceShop) {
-      this.busy = true;
-      this.render();
-      try {
-        [this.faceShop, this.tickets] = await Promise.all([fetchFaceShop(), faceTickets()]);
-        this.facePreviewSkin = skinNumber(this.avatar?.skin);
-        this.facePreviewParts.clear();
-        const keys = this.getFaceShopCategoryKeys();
-        this.faceShopTab = keys[0] ?? '';
       } catch (err) {
         this.notice = { kind: 'err', text: errorText(err) };
       } finally {
@@ -446,7 +404,6 @@ export class DressupController {
   private clearSearch(): void {
     this.shopQuery = '';
     this.found = null;
-    this.foundFace = null;
   }
 
   /** Looks through every tab of the open shop. */
@@ -459,15 +416,9 @@ export class DressupController {
     if (!query) return;
     const current = () => this.shopQuery === query;
     try {
-      if (this.mode === 'faceshop') {
-        const parts = this.getFaceShopCategoryKeys().flatMap((k) => (this.faceShop?.[k] as { items: Array<{ cd: string }> }).items);
-        const found = await findRows(parts.map((p) => ({ itemCode: p.cd })), query);
-        if (current()) this.foundFace = found;
-      } else {
-        const all = await Promise.all(FASHION_TABS.map(([id]) => this.fashionOf(id)));
-        const found = await findRows(all.flat(), query);
-        if (current()) this.found = found;
-      }
+      const all = await Promise.all(FASHION_TABS.map(([id]) => this.fashionOf(id)));
+      const found = await findRows(all.flat(), query);
+      if (current()) this.found = found;
     } catch (err) {
       if (current()) this.notice = { kind: 'err', text: errorText(err) };
     }
@@ -554,19 +505,6 @@ export class DressupController {
     this.render();
   }
 
-  private getFaceShopCategoryKeys(): string[] {
-    if (!this.faceShop) return [];
-    const p = this.faceShop.avatarType || 'F';
-    const order =
-      p === 'A'
-        ? ['AFACE', 'AEYE', 'ANOSE', 'AMOUTH', 'AEAR', 'ATAIL']
-        : [`${p}FACE`, `${p}BROW`, `${p}EYE`, `${p}NOSE`, `${p}MOUTH`];
-    return order.filter((k) => {
-      const cat = this.faceShop?.[k] as { items?: Array<{ cd: string }> } | undefined;
-      return Array.isArray(cat?.items) && cat.items.length > 0;
-    });
-  }
-
   private equipOrToggleCode(code: string, list: string[]): string[] {
     const slot = itemSlot(code);
     const idx = list.indexOf(code);
@@ -639,7 +577,6 @@ export class DressupController {
       { id: 'closet', label: 'Closet' },
       { id: 'fashion', label: 'Fashion' },
       { id: 'slots', label: 'Styling' },
-      { id: 'faceshop', label: 'Face' },
       { id: 'dye', label: 'My Colorants' },
     ];
 
@@ -669,16 +606,6 @@ export class DressupController {
         </div>`;
     } else if (this.mode === 'slots') {
       bodyHtml = this.renderSlotsBody();
-    } else if (this.mode === 'faceshop') {
-      bodyHtml = this.renderFaceShopBody();
-      footerHtml = `
-        <div class="sb-panel-footer lp-closet-footer">
-          <span></span>
-          <button id="sb-btn-fs-buy" class="lp-closet-save" type="button" ${this.busy || !this.faceChanged ? 'disabled' : ''}>
-            ${art('/ui_assets/UIImage_hd/faceshop_icon_ticket.png')} BUY
-          </button>
-          <span></span>
-        </div>`;
     } else if (this.mode === 'dye') {
       bodyHtml = this.renderDyeBody();
     }
@@ -721,7 +648,6 @@ export class DressupController {
     if (this.mode === 'closet') this.bindClosetEvents();
     else if (this.mode === 'fashion') this.bindFashionEvents();
     else if (this.mode === 'slots') this.bindSlotsEvents();
-    else if (this.mode === 'faceshop') this.bindFaceShopEvents();
     else if (this.mode === 'dye') this.bindDyeEvents();
   }
 
@@ -1081,125 +1007,6 @@ export class DressupController {
           this.render();
         }
       });
-    });
-  }
-
-  private renderFaceShopBody(): string {
-    const keys = this.getFaceShopCategoryKeys();
-    const cat = this.faceShop?.[this.faceShopTab] as { items?: Array<{ cd: string }> } | undefined;
-    const all = this.shopQuery ? (this.foundFace ?? []) : (cat?.items ?? []).map((it) => ({ itemCode: it.cd, name: '' }));
-    const list = all.slice(0, this.fashionShown);
-    const isAnimal = this.faceShop?.avatarType === 'A';
-
-    return `
-      <button id="sb-face-tickets" class="lp-ticket-spot" type="button" aria-label="Buy Face Shop tickets">
-        ${art('/ui_assets/UIImage_hd/faceshop_icon_ticket.png')}MY TICKETS <b>${this.tickets ?? ''}</b><i>+</i>
-      </button>
-      ${
-        !isAnimal
-          ? `<div class="sb-field"><label>Skin</label>${this.renderSkinSwatches(this.facePreviewSkin, 'data-fs-skin')}</div>`
-          : ''
-      }
-      ${searchBox(this.shopQuery, 'sb-shop-search')}
-      <div class="sb-cat-strip" data-keep="cats" ${this.shopQuery ? 'hidden' : ''}>
-        ${keys
-          .map(
-            (k) =>
-              `<button class="sb-cat-btn" data-fs-tab="${esc(k)}" data-active="${this.faceShopTab === k}">${PART_LABELS[k.replace(/^[MFA]/, '')]}</button>`,
-          )
-          .join('')}
-      </div>
-      <div class="sb-item-grid">
-        ${list
-          .map((it) => {
-            const slot = itemSlot(it.itemCode);
-            const picked = this.facePreviewParts.get(slot);
-            const selected = picked ? picked === it.itemCode : this.equippedCodes.includes(it.itemCode);
-            return this.renderItemTile(it.itemCode, selected, it.name);
-          })
-          .join('') || `<p class="sb-empty">${this.busy ? 'Loading' : this.shopQuery ? 'No results found.' : 'Empty'}</p>`}
-        ${list.length < all.length ? '<i class="lp-page-end"></i>' : ''}
-      </div>
-    `;
-  }
-
-  /** Whether the tried-on face differs from the worn one [S] `NaFaceShop::CheckChangeAvatar` 0x1b0226c. */
-  private get faceChanged(): boolean {
-    const human = this.faceShop?.avatarType !== 'A';
-    return (human && this.facePreviewSkin !== skinNumber(this.avatar?.skin)) || [...this.facePreviewParts.values()].some((c) => !this.equippedCodes.includes(c));
-  }
-
-  private async buyTickets(): Promise<void> {
-    try {
-      this.tickets = await openTicketShop(() => this.cb.onPurchase());
-    } catch (err) {
-      await tell(errorText(err));
-    }
-    this.render();
-  }
-
-  private bindFaceShopEvents(): void {
-    if (!this.container) return;
-    this.container.querySelector('#sb-face-tickets')?.addEventListener('click', () => void this.buyTickets());
-    this.container.querySelectorAll<HTMLButtonElement>('[data-fs-skin]').forEach((b) => {
-      b.addEventListener('click', () => {
-        this.facePreviewSkin = Number(b.dataset.fsSkin ?? 0);
-        this.emitAppearance();
-        this.render();
-      });
-    });
-    this.container.querySelectorAll<HTMLButtonElement>('[data-fs-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        this.faceShopTab = b.dataset.fsTab ?? '';
-        this.fashionShown = FASHION_PAGE;
-        this.render();
-      });
-    });
-    this.container.querySelectorAll<HTMLButtonElement>('[data-code]').forEach((b) => {
-      b.addEventListener('click', () => {
-        const code = b.dataset.code;
-        if (!code) return;
-        this.facePreviewParts.set(itemSlot(code), code);
-        this.emitAppearance();
-        this.render();
-      });
-    });
-    this.bindShopScroll(this.container);
-    this.container.querySelector('#sb-btn-fs-buy')?.addEventListener('click', async () => {
-      // Without a ticket the original opens its ticket shop instead of asking the server [S] `CheckVoucherPurchase` 0x1c092cc.
-      if (!this.tickets) return void this.buyTickets();
-      this.busy = true;
-      this.notice = null;
-      this.render();
-      try {
-        const saveList: Array<{ itemCode: string }> = [];
-        const invenList: string[] = [];
-        const isAnimal = this.faceShop?.avatarType === 'A';
-        if (!isAnimal) {
-          saveList.push({ itemCode: formatSkinCode(this.facePreviewSkin) });
-        }
-        for (const [slot, code] of this.facePreviewParts) {
-          saveList.push({ itemCode: code });
-          if (isAnimal && (slot === 'FA' || slot === 'EA' || slot === 'TL')) {
-            invenList.push(code);
-          }
-        }
-        const updated = await purchaseFaceShop(saveList, invenList);
-        this.avatar = updated;
-        this.equippedCodes = (updated.items ?? []).map((i) => i.cd);
-        this.facePreviewParts.clear();
-        this.emitAppearance();
-        soundEngine.playSfx('save');
-        this.cb.onSaved();
-        const closet = await fetchClosetItems().catch(() => null); // the new parts belong to the player now
-        if (closet) this.closetItems = closet.inventoryList ?? [];
-      } catch (err) {
-        this.notice = { kind: 'err', text: errorText(err) };
-      }
-      const had = this.tickets;
-      this.tickets = await faceTickets().catch(() => had);
-      this.busy = false;
-      this.render();
     });
   }
 
