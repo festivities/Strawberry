@@ -107,7 +107,8 @@ describe('speech bubble text', () => {
 describe('item animations', () => {
   it('reads where the looping symbols of an item stand', () => {
     const head = Array.from({ length: 41 }, (_, i) => ({ 1: '1', 4: '2', 5: '1', 18: '65' })[i] ?? '0');
-    const info = parseInteriorInfo([...head, '2', 'a.png', 'b.png', '2', '0', '1', '43.0', '101.0', '8', '0', '0', '3', '0', '57.5', '101.0', '13', '0', '0', '0', '0', ''].join(';'))!;
+    const info = parseInteriorInfo([...head, '2', 'a.png', 'b.png', '2', '0', '1', '43.0', '101.0', '8', '0', '0', '3', '0', '57.5', '101.0', '13', '0', '0', '1', '3', '1', '130', '64', '1', '0', '1', ''].join(';'))!;
+    expect(info.plays).toEqual([{ dir: 3, depth: 1, x: 130, y: 64, symbol: 'IA_1' }]); // a fish in a water tile
     expect(info.anis).toEqual([
       { dir: 0, depth: 1, x: 43, y: 101, symbol: 'IA_8' },
       { dir: 3, depth: 0, x: 57.5, y: 101, symbol: 'IA_13' },

@@ -53,6 +53,15 @@ export type GameSfx =
   | 'reward'
   | 'dice'
   | 'square_entry'
+  | 'move_point'
+  | 'move_npc'
+  | 'gem'
+  | 'door'
+  | 'bell'
+  | 'loading_open'
+  | 'loading_close'
+  | 'loading_bell'
+  | 'cloud_out'
   | 'square_chat'
   | 'square_whisper'
   | 'square_hifive';
@@ -115,6 +124,15 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   fish_get: ['fx_fish_get.ogg', 'FX_quest_complete_st.ogg'],
   reward: ['FX_quest_complete_st.ogg', 'FX_buy_complete_st.ogg'],
   dice: ['fx_tw_diceplay.ogg', 'FX_click_st.ogg'],
+  move_point: ['move_point.ogg'],
+  move_npc: ['move_ex_point.ogg'],
+  gem: ['fx_square_backstone.ogg'],
+  door: ['FX_open_door_st.ogg'],
+  bell: ['fx_quest_bellhit.ogg'],
+  loading_open: ['fx_loading_open.ogg'],
+  loading_close: ['fx_loading_close.ogg'],
+  loading_bell: ['fx_loading_bell.ogg'],
+  cloud_out: ['cloud_out.ogg'],
   square_entry: ['fx_square_entry.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   square_chat: ['fx_square_chatsend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
   square_whisper: ['fx_square_whispersend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
@@ -150,7 +168,6 @@ class SoundEngine {
   private desiredBgmScene: SceneBgm | null = null;
   private bgmLoadSeq = 0;
   private gardenRecord = '';
-  private held = false;
 
   private readonly cache = new AssetCache(64);
   private readonly decoded = new Map<string, AudioBuffer | null>();
@@ -250,15 +267,8 @@ class SoundEngine {
     if (this.currentBgmScene === 'garden' && !this.muted) void this.startSceneBgm('garden');
   }
 
-  /** Stops or resumes the music until the scene changes; returns whether it plays. */
-  toggleBgm(): boolean {
-    this.held = !this.held;
-    this.applyBgmGain();
-    return !this.held && !this.muted;
-  }
-
   private applyBgmGain(): void {
-    if (this.bgmGain && this.ctx) this.bgmGain.gain.setTargetAtTime(this.muted || this.held ? 0 : 0.34, this.ctx.currentTime, 0.08);
+    if (this.bgmGain && this.ctx) this.bgmGain.gain.setTargetAtTime(this.muted ? 0 : 0.34, this.ctx.currentTime, 0.08);
   }
 
   playSfx(sfx: GameSfx): void {
@@ -324,10 +334,6 @@ class SoundEngine {
   private async startSceneBgm(scene: SceneBgm): Promise<void> {
     const seq = ++this.bgmLoadSeq;
     const tracks = scene === 'garden' && this.gardenRecord ? [this.gardenRecord, ...SCENE_BGM_TRACKS[scene]] : SCENE_BGM_TRACKS[scene];
-    if (this.held && scene !== this.currentBgmScene) {
-      this.held = false;
-      this.applyBgmGain();
-    }
     const buf = await this.loadFirstAvailable(tracks);
     if (seq !== this.bgmLoadSeq || !buf || !this.ctx || !this.bgmGain) return;
 

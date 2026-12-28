@@ -15,6 +15,10 @@ export interface InteriorInfo {
   dirMask: number; // two bits per direction: layer 0, layer 1
   offsets: number[]; // x0[4], y0[4], x1[4], y1[4]
   anis: InteriorAni[];
+  /** Played while the object is in use [S] `PlayInteractionAnimation`: a water tile's fish, for one. */
+  plays: InteriorAni[];
+  /** `[I]` Those take the place of the loops. */
+  playsAlone: boolean;
   /** The animation shows the whole object: its still picture is hidden [S] `UpdateAnimationDir` 0x29f036c. */
   replaced: boolean;
   /** Where one sits, from the object's own upper left corner; null when it is no chair. */
@@ -64,13 +68,20 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
   const raw = text.trim().split(';');
   const f = raw.map((v) => Number.parseInt(v, 10) || 0);
   if (f.length < 35) return null;
-  const anis: InteriorAni[] = [];
-  const at = 42 + (f[41] || 0); // the picture names of the `.aniproj` come first
-  for (let i = 0; f[1] && i < Math.min(f[at] || 0, 64); i++) {
-    const r = at + 1 + i * 7;
-    anis.push({ dir: f[r], depth: f[r + 1], x: Number(raw[r + 2]) || 0, y: Number(raw[r + 3]) || 0, symbol: `IA_${f[r + 4]}` });
-  }
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, replaced: (f[40] & 1) === 1, seat: f[35] === 5 ? { x: f[36], y: f[37] } : null, height: HEIGHTS[f[6]] ?? 0 };
+  // The picture names of the `.aniproj` come first, then the loops, then what plays while the object is in use.
+  let at = 42 + (f[41] || 0);
+  const list = (): InteriorAni[] => {
+    const out: InteriorAni[] = [];
+    const n = f[1] ? Math.min(f[at] || 0, 64) : 0;
+    for (let r = at + 1; out.length < n; r += 7) {
+      out.push({ dir: f[r], depth: f[r + 1], x: Number(raw[r + 2]) || 0, y: Number(raw[r + 3]) || 0, symbol: `IA_${f[r + 4]}` });
+    }
+    at += 1 + n * 7;
+    return out;
+  };
+  const anis = list();
+  const plays = list();
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: f[35] === 5 ? { x: f[36], y: f[37] } : null, height: HEIGHTS[f[6]] ?? 0 };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */
@@ -126,6 +137,8 @@ export async function decodePng(bytes: ArrayBuffer | Uint8Array): Promise<HTMLIm
 export class InteriorSprites {
   private readonly sprites = new Map<string, InteriorSprite | null>();
   private readonly effects = new Map<string, EffectSet>();
+  /** Objects still on their way. */
+  pending = 0;
   private readonly cache: AssetCache;
   private readonly cdnHost: () => string;
 
@@ -134,17 +147,22 @@ export class InteriorSprites {
     this.cdnHost = cdnHost;
   }
 
-  get(code: string, dir: number): InteriorSprite | null {
-    const key = `${code}:${dir}`;
+  /** `frame` 1 is a door standing open. */
+  get(code: string, dir: number, frame: 0 | 1 = 0): InteriorSprite | null {
+    const key = `${code}:${dir}:${frame}`;
     const hit = this.sprites.get(key);
     if (hit === undefined) {
       this.sprites.set(key, null);
-      void this.load(code, dir).then((s) => this.sprites.set(key, s));
+      this.pending++;
+      void this.load(code, dir, frame).then((s) => {
+        this.pending--;
+        this.sprites.set(key, s);
+      });
     }
     return hit ?? null;
   }
 
-  private async load(code: string, dir: number): Promise<InteriorSprite | null> {
+  private async load(code: string, dir: number, frame: 0 | 1): Promise<InteriorSprite | null> {
     const base = itemAssetBasePath(code);
     if (!base) return null;
     const fetchFile = (file: string) => this.cache.fetchBuffer(resolveAssetUrl(`${base}/${file}`, this.cdnHost()));
@@ -156,13 +174,13 @@ export class InteriorSprites {
       if (!info) return null;
       const layers = await Promise.all(
         interiorFiles(info.dirMask, dir).map(async (f) => ({
-          img: await decodePng(await fetchFile(f.file)),
+          img: await decodePng(await fetchFile(frame ? f.file.replace('_a00', '_a01') : f.file)),
           flip: f.flip,
           layer: f.layer,
         })),
       );
       let effects: EffectSet | null = null;
-      if (info.anis.some((a) => a.dir === dir)) {
+      if ([...info.anis, ...info.plays].some((a) => a.dir === dir)) {
         effects = this.effects.get(code) ?? new EffectSet(this.cache, this.cdnHost, `${/\d+$/.exec(base)?.[0]}.aniproj`, '', (p) => `${base}/${p}`);
         this.effects.set(code, effects);
       }

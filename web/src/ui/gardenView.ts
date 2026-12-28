@@ -8,7 +8,6 @@ import {
   FOOTPRINT_ALREADY_LEFT,
   GardenGatewayClient,
   NPC_FOOTPRINTS,
-  fetchRandomGardenHost,
   type FootprintPadState,
   type FootprintRow,
   type GardenNpc,
@@ -17,8 +16,10 @@ import {
   type GatherStatusInfo,
 } from '../net/gardenWs';
 import { itemAssetBasePath } from '../avatar/itemcode';
-import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
+import { api } from '../net/gameApi';
+import { fetchProfile, sendHeart } from '../net/socialApi';
 import { art, errorText, esc, icon, keepFocus } from './dom';
+import { transition } from './transition';
 import { GardenRenderer, classifyGardenNpc, type GardenNpcKind, type GardenNpcLabel } from '../world/gardenRenderer';
 
 /** Garden parts that open a screen of the MENU. */
@@ -35,6 +36,8 @@ export interface GardenControllerDeps {
   cdnHost: () => string;
   onBalanceChanged: () => void;
   onNavigateTab: (tab: 'room' | 'square' | 'dm') => void;
+  /** Into the house: the room of the Garden's owner. */
+  onRoom: (aid: string) => void;
   onProfile: (aid: string) => void;
   onMailbox: () => void;
   onButler: () => void;
@@ -99,9 +102,9 @@ export class GardenController {
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
   private gatherGame: ActiveGatherGame | null = null;
   private rewardPopup: GatherRewardEvent | null = null;
-  private visitModalOpen = false;
-  private visitFriends: BuddyEntry[] = [];
-  private visitLoading = false;
+  /** The server has let us into the Garden asked for last, or refused. */
+  private arrived = false;
+  private visit = 0;
   private footprintModalRows: FootprintRow[] | null = null;
 
   constructor(deps: GardenControllerDeps) {
@@ -113,6 +116,7 @@ export class GardenController {
     this.selfAid = selfAid;
     this.selfName = selfName || 'Avatar';
     const desiredOwner = targetOwnerAid || this.ownerAid || selfAid;
+    this.arrived = false;
     this.ownerName = targetOwnerName || (desiredOwner === selfAid ? this.selfName : 'Avatar');
 
     this.container.innerHTML = `
@@ -161,11 +165,13 @@ export class GardenController {
           const isOwner = this.ownerAid === this.selfAid;
           const spawnX = isOwner ? 30 : 34;
           const spawnY = isOwner ? 39 : 36;
+          this.arrived = true;
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
           this.renderOverlay();
         },
         onEnterRefused: (reason) => {
+          this.arrived = true;
           this.setNotice('err', reason);
         },
         onRelay: (relay) => {
@@ -176,6 +182,7 @@ export class GardenController {
           this.remotePlayers = relay.players;
           this.butler = relay.butler ?? this.butler;
           this.gatherInfos = relay.gatherInfos;
+          this.showFish();
           this.footprintPad = relay.footprint;
           const isOwner = this.ownerAid === this.selfAid;
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
@@ -242,7 +249,6 @@ export class GardenController {
     this.notice = null;
     this.gatherGame = null;
     this.rewardPopup = null;
-    this.visitModalOpen = false;
     this.footprintModalRows = null;
   }
 
@@ -261,14 +267,29 @@ export class GardenController {
     this.visitGarden(this.selfAid, this.selfName);
   }
 
+  /** Whether the scene can be shown: entered with everything loaded, or not coming. */
+  get ready(): boolean {
+    return this.wsStatus === 'error' || (this.arrived && (this.renderer?.settled ?? true));
+  }
+
   visitGarden(ownerAid: string, ownerName?: string): void {
-    soundEngine.playSfx('visit');
-    this.visitModalOpen = false;
-    this.footprintModalRows = null;
-    this.notice = null;
-    this.ownerName = ownerName || (ownerAid === this.selfAid ? this.selfName : 'Avatar');
-    this.client?.connectAndEnter(ownerAid);
-    this.renderOverlay();
+    const change = () => {
+      const wanted = ++this.visit;
+      this.footprintModalRows = null;
+      this.notice = null;
+      this.ownerName = ownerName || (ownerAid === this.selfAid ? this.selfName : 'Avatar');
+      this.arrived = false;
+      this.client?.connectAndEnter(ownerAid);
+      if (!ownerName && ownerAid !== this.selfAid) {
+        void fetchProfile(ownerAid).then((p) => {
+          if (wanted !== this.visit) return; // gone elsewhere meanwhile
+          this.ownerName = p.name;
+          this.renderOverlay();
+        }, () => undefined);
+      }
+      this.renderOverlay();
+    };
+    transition.run(ownerAid === this.selfAid ? 'mygarden' : 'garden', change, () => this.ready);
   }
 
   private async loadSelfAvatarAndConnect(desiredOwner: string): Promise<void> {
@@ -286,6 +307,7 @@ export class GardenController {
           dyes: it.colorAndTransparencies,
         })),
       };
+      transition.setAvatar(this.selfAppearance);
     } catch {
       // Proceed with basic body rig if avatar info transiently fails
     }
@@ -299,7 +321,7 @@ export class GardenController {
 
   private async handleNpcInteract(npc: GardenNpc, label: GardenNpcLabel): Promise<void> {
     if (label.kind === 'house') {
-      this.deps.onNavigateTab('room');
+      this.deps.onRoom(this.ownerAid || this.selfAid);
       return;
     }
     if (label.kind === 'warp') {
@@ -319,8 +341,6 @@ export class GardenController {
     else if (label.kind === 'bell') {
       if (this.ownerAid === this.selfAid) this.deps.onNeighborCall();
       else this.setNotice('err', 'You can call Neighbors from My Garden!');
-    } else if (label.kind === 'music') {
-      this.setNotice('ok', soundEngine.toggleBgm() ? 'Music on' : 'Music off');
     } else if (LINKS[label.kind]) this.deps.onLink(LINKS[label.kind]!, '');
     else if (label.actionType) await this.startGather(npc, label);
   }
@@ -418,6 +438,11 @@ export class GardenController {
     await this.client?.endGather().catch(() => {});
   }
 
+  private showFish(): void {
+    const fish = this.gatherInfos.find((g) => g.kind === 1);
+    this.renderer?.setFish(fish?.canGather ? fish.rest : 0);
+  }
+
   private upsertGatherInfo(next: GatherStatusInfo): void {
     const idx = this.gatherInfos.findIndex((x) => x.kind === next.kind);
     if (idx >= 0) this.gatherInfos[idx] = next;
@@ -428,26 +453,12 @@ export class GardenController {
       info.max = next.max;
       info.canGather = next.canGather;
     }
-  }
-
-  private async openVisitModal(): Promise<void> {
-    this.visitModalOpen = true;
-    this.visitLoading = true;
-    this.renderOverlay();
-    try {
-      const data = await fetchFriendsSync();
-      this.visitFriends = data.buddyList.filter((b) => b.status === REL_FRIENDS);
-    } catch {
-      this.visitFriends = [];
-    } finally {
-      this.visitLoading = false;
-      this.renderOverlay();
-    }
+    this.showFish();
   }
 
   private async handleRandomVisit(): Promise<void> {
     try {
-      const host = await fetchRandomGardenHost();
+      const { hostAvatarId: host } = await api<{ hostAvatarId?: string }>('/v4/room/random/hostaid');
       if (!host) {
         this.setNotice('err', 'Unable to visit a Garden due to too many PLAY-ers visiting. Please wait a moment and try again.');
         return;
@@ -483,7 +494,7 @@ export class GardenController {
 
     const fpNpc = this.npcs.find((n) => n.npcIndex === NPC_FOOTPRINTS);
 
-    const title = isOwner ? 'My Garden' : `${this.ownerName}'s Garden`;
+    const title = isOwner ? '' : `${this.ownerName}'s Garden`;
     const newPrints = isOwner ? this.footprintPad.newCount : 0;
     host.innerHTML = `
       <div class="sb-garden-bar-top">
@@ -494,7 +505,6 @@ export class GardenController {
         <div class="sb-garden-top-actions lp-garden-top">
           ${isOwner ? `<button id="garden-btn-news" class="lp-news" type="button" aria-label="News">${art('/ui_assets/UIImage_hd/homenew_topmenu_news.png')}</button><button id="garden-btn-quest" class="lp-news" type="button" aria-label="Quest">${art('/ui_assets/UIImage_hd/homenew_topmenu_quest.png')}</button>` : ''}
           ${isOwner ? '' : `<button id="garden-btn-home" class="lp-top" type="button">${icon('myroom_ic_home')}To Garden</button>`}
-          <button id="garden-btn-visit" class="lp-top" type="button">${icon('myroom_ic_frdgarden')}Visit Gardens</button>
         </div>
       </div>
 
@@ -551,47 +561,6 @@ export class GardenController {
       }
 
       ${
-        this.visitModalOpen
-          ? `
-        <div class="sb-modal-backdrop" id="garden-visit-backdrop">
-          <div class="sb-garden-modal">
-            <div class="sb-modal-head-row">
-              <h3>Visit Gardens</h3>
-              <button id="garden-visit-close" class="lp-btn lp-btn-white lp-btn-xs" type="button">Close</button>
-            </div>
-            <div class="sb-btn-row" style="margin-bottom:10px">
-              <button id="garden-btn-random" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Random</button>
-              ${
-                !isOwner
-                  ? `<button id="garden-btn-own-modal" class="lp-btn lp-btn-green lp-btn-sm" type="button">To Garden</button>`
-                  : ''
-              }
-            </div>
-            <div class="sb-visit-list">
-              ${
-                this.visitLoading
-                  ? `<p class="sb-hint">Loading Friends List</p>`
-                  : this.visitFriends.length === 0
-                    ? `<p class="sb-hint">No friends yet :(<br />Go to 'Add Friends' to find new friends!</p>`
-                    : this.visitFriends
-                        .map(
-                          (f) => `
-                        <div class="sb-visit-row">
-                          <span><strong>${esc(f.avatarName)}</strong></span>
-                          <button class="lp-btn lp-btn-green lp-btn-xs" type="button" data-visit-aid="${esc(String(f.avatarNo))}" data-visit-name="${esc(f.avatarName)}">Visit</button>
-                        </div>
-                      `,
-                        )
-                        .join('')
-              }
-            </div>
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
         this.footprintModalRows !== null
           ? `
         <div class="sb-modal-backdrop" id="garden-fp-backdrop">
@@ -632,12 +601,6 @@ export class GardenController {
     host.querySelector('#garden-btn-home')?.addEventListener('click', () => {
       this.visitGarden(this.selfAid, this.selfName);
     });
-    host.querySelector('#garden-btn-own-modal')?.addEventListener('click', () => {
-      this.visitGarden(this.selfAid, this.selfName);
-    });
-    host.querySelector('#garden-btn-visit')?.addEventListener('click', () => {
-      void this.openVisitModal();
-    });
     host.querySelector('#garden-btn-quest')?.addEventListener('click', () => this.deps.onQuest());
     host.querySelector('#garden-btn-news')?.addEventListener('click', () => this.deps.onNews());
     host.querySelector('#garden-btn-mailbox')?.addEventListener('click', () => this.deps.onMailbox());
@@ -670,19 +633,6 @@ export class GardenController {
     host.querySelector('#gather-reward-ok')?.addEventListener('click', () => {
       this.rewardPopup = null;
       this.renderOverlay();
-    });
-    host.querySelector('#garden-visit-close')?.addEventListener('click', () => {
-      this.visitModalOpen = false;
-      this.renderOverlay();
-    });
-    host.querySelector('#garden-visit-backdrop')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget) {
-        this.visitModalOpen = false;
-        this.renderOverlay();
-      }
-    });
-    host.querySelector('#garden-btn-random')?.addEventListener('click', () => {
-      void this.handleRandomVisit();
     });
     host.querySelector('#garden-fp-close')?.addEventListener('click', () => {
       this.footprintModalRows = null;

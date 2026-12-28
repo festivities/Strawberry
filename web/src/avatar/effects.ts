@@ -13,6 +13,7 @@ export class EffectSet {
   private readonly address: (path: string) => string;
   private symbols: Map<string, AnSymbol> | null | undefined;
   private readonly images = new Map<string, HTMLImageElement | null>();
+  private readonly missing = new Set<string>();
 
   /** `file` and the picture folder (with its slash) are relative to `address`. */
   constructor(cache: AssetCache, cdn: () => string, file: string, pictures: string, address = animationUrl) {
@@ -44,8 +45,26 @@ export class EffectSet {
     this.images.set(name, null);
     void this.fetch(`${this.pictures}${name}`)
       .then((b) => decodePng(new Uint8Array(b)))
-      .then((img) => this.images.set(name, img), () => undefined);
+      .then((img) => this.images.set(name, img), () => this.missing.add(name));
     return null;
+  }
+
+  /** Whether these symbols can be drawn whole; starts loading what is missing. A picture that is not served counts as there. */
+  ready(symbols: readonly string[]): boolean {
+    const all = this.load();
+    if (!all) return false;
+    const todo = [...symbols];
+    const seen = new Set<string>();
+    let ok = true;
+    for (let name = todo.pop(); name !== undefined; name = todo.pop()) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      if (/\.png$/i.test(name)) {
+        const file = name.replace(/\\/g, '/').split('/').pop()!;
+        if (!this.image(file) && !this.missing.has(file)) ok = false;
+      } else for (const l of all.get(name)?.layers ?? []) for (const p of l.procs) if (p.key === 0) todo.push(...p.props.map((q) => q.sym));
+    }
+    return ok;
   }
 
   /** Milliseconds one pass takes; 0 until loaded. */

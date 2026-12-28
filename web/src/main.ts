@@ -26,6 +26,7 @@ import { diaryScreen } from './ui/screens/diary';
 import { butlerScreen } from './ui/screens/garden';
 import { mailbox, mainMenu, news } from './ui/screens/menu';
 import { nameTiles } from './net/itemNames';
+import { transition } from './ui/transition';
 import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens/profile';
 import { sellScreen } from './ui/screens/sell';
 import { CherryIntro } from './ui/intro';
@@ -48,6 +49,7 @@ interface AppState {
   gems: number;
   cash: number;
   photo: string | null;
+  footprints: number;
   badges: BadgeInfos;
   toast: { title: string; text: string; roomId?: string; senderAid?: string } | null;
   busy: boolean;
@@ -76,6 +78,7 @@ const state: AppState = {
   gems: 0,
   cash: 0,
   photo: null,
+  footprints: 0,
   badges: emptyBadges(),
   toast: null,
   busy: false,
@@ -231,8 +234,7 @@ function initShell(): void {
       ),
     onVisitGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
-      state.activeTab = 'garden';
-      render();
+      go('garden');
     },
   });
 
@@ -243,9 +245,10 @@ function initShell(): void {
     onBalanceChanged: () => {
       void refreshBalances();
     },
-    onNavigateTab: (tab) => {
-      state.activeTab = tab;
-      render();
+    onNavigateTab: go,
+    onRoom: (aid) => {
+      pendingRoomTarget = { aid };
+      go('room');
     },
     onMailbox: () => screens?.open(mailbox),
     onButler: () => screens?.open(butlerScreen),
@@ -260,6 +263,10 @@ function initShell(): void {
   });
 
   roomCtrl = new RoomController({
+    onGarden: (aid, name) => {
+      pendingGardenTarget = { aid, name };
+      go('garden');
+    },
     onLost: recoverScene,
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
@@ -276,26 +283,23 @@ function initShell(): void {
     },
     onVisitGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
-      state.activeTab = 'garden';
-      render();
+      go('garden');
     },
     onVisitRoom: (aid, name) => {
       pendingRoomTarget = { aid, name };
-      state.activeTab = 'room';
-      render();
+      go('room');
     },
   });
 
-  const go = (tab: NavTab) => {
-    state.activeTab = tab;
-    render();
-  };
   screens = new ScreenHost(document.getElementById('sb-screens')!, {
     aid: () => state.account?.aid ?? '',
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     refreshBalances: () => void refreshBalances(),
     garden: async (msgid, body, replyId) => {
-      if (state.activeTab !== 'garden') go('garden');
+      if (state.activeTab !== 'garden') {
+        state.activeTab = 'garden'; // at once: the request below needs its connection
+        render();
+      }
       if (!garden) throw new Error('Garden not connected');
       return garden.request(msgid, body, replyId);
     },
@@ -386,6 +390,7 @@ async function greet(): Promise<void> {
     return;
   }
   if (!state.account) return;
+  await transition.done();
   await showPopups(screens!).catch(() => undefined);
   if ((await attendToday().catch(() => false)) && !screens?.isOpen) screens?.open(attendanceScreen);
 }
@@ -402,6 +407,7 @@ async function refreshPhoto(): Promise<void> {
   try {
     const p = await fetchProfile(aid);
     state.photo = resolveProfilePhotoUrl(p.obsProfileImagePath, p.profileImageUrl);
+    state.footprints = p.footprints;
     renderTopHud();
   } catch {
     // The original's default picture stays.
@@ -534,8 +540,8 @@ function renderTopHud(): void {
           acc.hasAvatar
             ? `<button id="hud-btn-profile" class="lp-profile" type="button" aria-label="Edit Profile">
                  <img src="${esc(state.photo ?? '/ui_assets/UIImage_hd/homenew_profile_thum.png')}" alt="" onerror="this.remove()" />
-               </button>
-               <strong class="lp-hud-name">${esc(acc.name || 'Avatar')}</strong>`
+                 <span class="lp-prints" aria-label="Footprints ${state.footprints}"><i data-n="f"></i>${[...state.footprints.toLocaleString('en-US')].map((n) => `<i data-n="${n === ',' ? 'c' : n}" style="--n:${n}"></i>`).join('')}</span>
+               </button>`
             : ''
         }
         ${acc.hasAvatar && state.wsState === 'disconnected' ? '<span class="lp-hud-warn" role="status">The network is unstable.</span>' : ''}
@@ -565,6 +571,20 @@ function renderTopHud(): void {
   hud.querySelector('#hud-btn-logout')?.addEventListener('click', () => {
     void handleLogout();
   });
+}
+
+/** Changes the scene as the original does: leaves over a Garden, clouds over a room, the Square's own page. */
+function go(tab: NavTab): void {
+  const other = pendingGardenTarget && pendingGardenTarget.aid !== state.account?.aid;
+  const change = () => {
+    state.activeTab = tab;
+    render();
+  };
+  if (tab === state.activeTab && !pendingGardenTarget && !pendingRoomTarget) change();
+  else if (tab === 'garden') transition.run(other ? 'garden' : 'mygarden', change, () => garden?.ready ?? true);
+  else if (tab === 'room') transition.run('cloud', change, () => roomCtrl?.ready ?? true);
+  else if (tab === 'square' && squareCtrl?.returning) transition.run('square', change, () => squareCtrl?.ready ?? true);
+  else change();
 }
 
 function render(): void {
@@ -691,10 +711,7 @@ function render(): void {
     btn.addEventListener('click', () => {
       screens?.close();
       const id = btn.dataset.tab as NavTab | undefined;
-      if (id) {
-        state.activeTab = id;
-        render();
-      }
+      if (id) go(id);
     });
   });
 }
@@ -717,8 +734,12 @@ async function loadBootstrap(): Promise<void> {
     stage?.setCdnHost(boot.cdnHost);
     soundEngine.setCdnHost(boot.cdnHost);
     await loadVersions();
+    const inside = boot.loggedIn && boot.account?.hasAvatar;
+    const pictures = transition.preload(boot.cdnHost, 2500);
+    if (inside) await pictures;
     state.account = boot.account;
-    render();
+    if (inside) transition.run('mygarden', render, () => garden?.ready ?? true, true);
+    else render();
     if (boot.loggedIn && boot.account) {
       sessionWs?.connect();
       void refreshBalances();
@@ -749,14 +770,14 @@ async function handleSignIn(): Promise<void> {
       void refreshBalances();
       void refreshBadges();
       void refreshPhoto();
-      void greet();
     }
   } catch (err) {
     state.error = errorText(err);
-  } finally {
-    state.busy = false;
-    render();
   }
+  state.busy = false;
+  if (state.account?.hasAvatar) transition.run('mygarden', render, () => garden?.ready ?? true);
+  else render();
+  void greet();
 }
 
 async function handleLogout(): Promise<void> {

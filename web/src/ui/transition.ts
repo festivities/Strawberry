@@ -1,0 +1,202 @@
+import { soundEngine } from '../audio/soundEngine';
+import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { EffectSet } from '../avatar/effects';
+import { AssetCache } from '../net/cache';
+import { uiImage } from '../world/isoView';
+
+/** Where the player goes: leaves close over a Garden, clouds over a room, Squares and Circles have a page of their own. */
+export type Move = 'mygarden' | 'garden' | 'cloud' | 'square' | 'circle';
+
+/** Symbols of `cloudts.aniproj` [S] `NaSceneLoadingActionLayer::GetActionAniSymbolName` 0x1c8535c and `ShowGardenLoadingAnimation` 0x1c8a6ec. */
+const CURTAINS = {
+  mygarden: { name: '000_garden', wait: '00_loading_mygarden' },
+  garden: { name: '000_garden', wait: '01_loading_friendgarden' },
+  cloud: { name: 'cloud', wait: 'loading' },
+} as const;
+
+/** `WorldLoading.plist` and `Circle_Loading.plist`; places in points from the middle, up is positive. */
+const PAGES = {
+  square: { fill: 'rgb(36, 240, 245)', deco: 'square_loading_deco', decoY: 10, scene: '00_common_loading', sceneY: 7.5, icon: '08_square_stone', text: 'Going to the Square!' },
+  circle: { fill: 'rgb(56, 213, 255)', deco: 'circle_loading_deco', decoY: 66, scene: '02_circle_loading', sceneY: 0, icon: '06_circle_puzzles', text: 'Set off to meet up with Circle friends!' },
+} as const;
+
+/** Strings 9414 to 9428, those that hold here. */
+const TIPS = [
+  'Visit the Face Shop and create a new you!',
+  'Decorating’s hard. Buy interior sets instead!',
+  'Meet avatars who have entered the same Square code.',
+  'Tap the yellow Warpstone to visit the Square!',
+  'Add items that you want to your Wish List!',
+  'Add a hot profile pic to your Diary!',
+  'Invite your friends to room parties!',
+];
+
+const MIN_HOLD = 600;
+const MAX_HOLD = 9000; // whatever still loads then shows up in the open scene
+const FONT = "'Noto Sans Variable', 'Noto Sans', sans-serif";
+
+const isPage = (m: Move): m is keyof typeof PAGES => m in PAGES;
+
+interface Running {
+  move: Move;
+  phase: 'in' | 'hold' | 'out';
+  start: number;
+  change: (() => void) | null;
+  ready: () => boolean;
+  tip: string;
+}
+
+/** The original's scene changes: something closes over the old scene, waits for the new one, and opens. */
+class SceneTransition {
+  private readonly cache = new AssetCache();
+  private cdn = '';
+  private readonly curtain = new EffectSet(this.cache, () => this.cdn, 'cloudts.aniproj', 'cloudts/');
+  private readonly pages = new EffectSet(this.cache, () => this.cdn, 'disneysq_loading.aniproj', 'disneysq_loading/');
+  private readonly avatars = new AvatarEngine();
+  private avatar: AvatarAppearance | null = null;
+  private canvas: HTMLCanvasElement | null = null;
+  private now: Running | null = null;
+  private waiting: Array<() => void> = [];
+
+  /** Loads the pictures ahead; resolves when the leaves can be shown, or after `limit` ms. */
+  async preload(cdnHost: string, limit: number): Promise<void> {
+    this.cdn = cdnHost;
+    this.avatars.setCdnHost(cdnHost);
+    const until = performance.now() + limit;
+    while (!this.curtain.ready(CURTAIN_SYMBOLS) && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
+    this.pages.ready([PAGES.square.scene, PAGES.square.icon]); // the next likely one
+    uiImage(PAGES.square.deco);
+  }
+
+  setAvatar(appearance: AvatarAppearance): void {
+    this.avatar = { ...appearance, animation: 'idle', animationStart: 0, back: false };
+  }
+
+  /** Resolves once no transition is on the screen. */
+  done(): Promise<void> {
+    return this.now ? new Promise((r) => this.waiting.push(r)) : Promise.resolve();
+  }
+
+  /**
+   * Covers the screen, calls `change`, and uncovers it when `ready` says so. `covered` starts with the screen already
+   * covered. Without the pictures, or when the player asked for less motion, the change is immediate.
+   */
+  run(move: Move, change: () => void, ready: () => boolean, covered = false): void {
+    if (this.now) {
+      this.now.change?.();
+      Object.assign(this.now, { change: null, ready });
+      return change();
+    }
+    const shown = isPage(move) || this.curtain.ready(CURTAIN_SYMBOLS); // a page fills in as its pictures arrive
+    if (!shown || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+    const straight = covered || isPage(move);
+    this.now = { move, phase: straight ? 'hold' : 'in', start: performance.now(), change: straight ? null : change, ready, tip: TIPS[Math.floor(Math.random() * TIPS.length)] };
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'lp-transition';
+    document.body.append(this.canvas);
+    if (move === 'garden') soundEngine.playSfx('loading_bell');
+    if (!isPage(move) && move !== 'cloud') soundEngine.playSfx('loading_open');
+    if (straight) change();
+    this.frame(performance.now());
+  }
+
+  private readonly frame = (now: number): void => {
+    const t = this.now;
+    const ctx = this.canvas?.getContext('2d');
+    if (!t || !ctx) return;
+    this.advance(t, now);
+    if (!this.now) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    if (ctx.canvas.width !== Math.round(w * dpr) || ctx.canvas.height !== Math.round(h * dpr)) {
+      ctx.canvas.width = Math.round(w * dpr);
+      ctx.canvas.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.translate(w / 2, h / 2);
+    const ms = Math.max(0, now - t.start);
+    if (isPage(t.move)) this.drawPage(ctx, PAGES[t.move], t, ms, w, h);
+    else this.drawCurtain(ctx, CURTAINS[t.move], t, ms, w, h);
+    requestAnimationFrame(this.frame);
+  };
+
+  private advance(t: Running, now: number): void {
+    const ms = now - t.start;
+    const length = isPage(t.move) ? 200 : this.curtain.duration(`${CURTAINS[t.move].name}_${t.phase}`);
+    if (t.phase === 'in' && ms >= length) {
+      Object.assign(t, { phase: 'hold', start: now });
+      const { change } = t;
+      t.change = null;
+      change?.();
+    } else if (t.phase === 'hold' && ms >= MIN_HOLD && (t.ready() || ms >= MAX_HOLD)) {
+      Object.assign(t, { phase: 'out', start: now });
+      if (!isPage(t.move)) soundEngine.playSfx(t.move === 'cloud' ? 'cloud_out' : 'loading_close');
+    } else if (t.phase === 'out' && ms >= length) {
+      this.canvas?.remove();
+      this.canvas = null;
+      this.now = null;
+      for (const done of this.waiting.splice(0)) done();
+    }
+  }
+
+  /** `createWithSymbolNameForUIWithAutoFit` 0x2989874: drawn for 640 x 1136 and enlarged until it covers the screen. */
+  private drawCurtain(ctx: CanvasRenderingContext2D, c: (typeof CURTAINS)[keyof typeof CURTAINS], t: Running, ms: number, w: number, h: number): void {
+    const s = Math.max(w / 640, h / 1136);
+    ctx.scale(s, s);
+    this.curtain.draw(ctx, `${c.name}_${t.phase}`, t.phase === 'hold' ? 0 : ms, false); // the hold is a single frame
+    if (t.phase === 'hold') {
+      const sign = Math.min(1, 1.1 / s); // the sign in the middle does not grow with a wide screen
+      ctx.scale(sign, sign);
+      this.curtain.draw(ctx, c.wait, ms);
+    }
+  }
+
+  private drawPage(ctx: CanvasRenderingContext2D, p: (typeof PAGES)[keyof typeof PAGES], t: Running, ms: number, w: number, h: number): void {
+    if (t.phase === 'out') ctx.canvas.style.opacity = String(Math.max(0, 1 - ms / 200));
+    ctx.fillStyle = p.fill;
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    const s = Math.min(w / 320, h / 480);
+    ctx.scale(s, s);
+    const at = (y: number, draw: () => void) => {
+      ctx.save();
+      ctx.translate(0, -y);
+      ctx.scale(0.5, 0.5); // two texture pixels to a point
+      draw();
+      ctx.restore();
+    };
+    const deco = uiImage(p.deco);
+    if (deco) {
+      at(p.decoY, () => {
+        const [dw, dh] = [deco.naturalWidth, deco.naturalHeight];
+        ctx.drawImage(deco, -dw / 2, -dh / 2);
+        const side = w / s - dw / 2; // on a wide screen its outer columns run on to the edges
+        if (side <= 0) return;
+        ctx.drawImage(deco, 0, 0, 1, dh, -dw / 2 - side, -dh / 2, side + 1, dh);
+        ctx.drawImage(deco, dw - 1, 0, 1, dh, dw / 2 - 1, -dh / 2, side + 1, dh);
+      });
+    }
+    const run = t.phase === 'out' ? 0 : ms;
+    at(p.sceneY, () => this.pages.draw(ctx, p.scene, run));
+    at(-105, () => this.pages.draw(ctx, p.icon, run));
+    if (this.avatar) {
+      this.avatars.setAppearance(this.avatar);
+      at(-50, () => this.avatars.draw(ctx, performance.now(), 0, 0, 1));
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.font = `600 9.5px ${FONT}`;
+    ctx.fillText(p.text, 0, 122);
+    const bottom = h / 2 / s - 24;
+    ctx.font = `700 10px ${FONT}`;
+    ctx.fillStyle = 'rgb(246, 255, 0)';
+    ctx.fillText('TIP!', 0, bottom - 14);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(t.tip, 0, bottom, 300);
+  }
+}
+
+const CURTAIN_SYMBOLS = Object.values(CURTAINS).flatMap((c) => [`${c.name}_in`, `${c.name}_hold`, `${c.name}_out`, c.wait]);
+
+export const transition = new SceneTransition();

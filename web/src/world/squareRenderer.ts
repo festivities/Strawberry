@@ -3,7 +3,7 @@ import { skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
 import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
-import { IsoView, uiImage, type IsoActor, type PlacedObject } from './isoView';
+import { IsoView, SQUARE_GEM, uiImage, type IsoActor, type PlacedObject } from './isoView';
 import { dir4, tileKey, type Dir4, type WorldPoint } from './iso';
 
 // Map edge length by theme, used until the pack itself says so.
@@ -20,6 +20,8 @@ export interface SquareRendererCallbacks {
   onWalk: (curPx: number, curPy: number, targetPx: number, targetPy: number, dir: Dir4) => void;
   /** The player reached a fishing spot or the bait shop they tapped. */
   onNpc?: (npc: SquareNpc) => void;
+  /** The yellow gem: the list of Squares. */
+  onGem?: () => void;
 }
 
 /** A float drawn at its place in the water. */
@@ -143,20 +145,26 @@ export class SquareRenderer extends IsoView {
     return true;
   }
 
-  private approach(npc: SquareNpc): void {
+  private approach(npc: SquareNpc, over: WorldPoint = npc): void {
     this.walkTo({ px: npc.px, py: npc.py }, () => {
       const me = this.actors.get(this.localAid);
       // The disc itself is blocked, so the path ends beside it; the last step onto it is for the others to see.
       if (me && npc.kind === NPC_FISHING_SPOT) this.cb.onWalk(me.px, me.py, npc.px, npc.py, dir4(npc.px - me.px, npc.py - me.py));
       this.cb.onNpc?.(npc);
-    });
+    }, over);
   }
 
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
-    if (!this.cb.onNpc || this.actors.get(this.localAid)?.pose) return undefined;
+    if (this.actors.get(this.localAid)?.pose) return undefined;
+    if (o.code === SQUARE_GEM && this.cb.onGem) {
+      const open = this.cb.onGem;
+      const c = this.tilePx(o.tx, o.ty);
+      return () => this.useGem(o, { px: c.px, py: c.py - 40 }, open);
+    }
+    if (!this.cb.onNpc) return undefined;
     const at = this.tilePx(o.tx, o.ty);
     const npc = this.npcs.find((n) => n.kind === NPC_FISHING_SPOT && Math.abs(n.px - at.px) < 45 && Math.abs(n.py - at.py) < 28);
-    return npc && (() => this.approach(npc));
+    return npc && (() => this.approach(npc, this.markOver(o)));
   }
 
   protected override drawOnFloor(ctx: CanvasRenderingContext2D, now: number): void {

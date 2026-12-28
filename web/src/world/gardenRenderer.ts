@@ -7,8 +7,10 @@ import {
   NPC_WARP_STONE,
   type GardenNpc,
 } from '../net/gardenWs';
+import { soundEngine } from '../audio/soundEngine';
 import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
+import { interiorCorner } from './interior';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
 import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx } from './iso';
@@ -46,7 +48,7 @@ export function classifyGardenNpc(npc: GardenNpc): GardenNpcLabel {
     case 0x302000d:
       return { kind: 'bell', title: 'Neighbor Call' };
     case 0x3020010:
-      return { kind: 'music', title: 'Music' };
+      return { kind: 'music', title: '' }; // a tap does nothing: `NaGardenInNpcMusicPlayer` keeps the empty reaction [S]
   }
   if (npc.npcIndex === NPC_FISH_SPOT || npc.serial === 103 || npc.serial >= 120) {
     return { kind: 'fish', title: 'Fishing', icon: animationUrl('world_icon/fish_icon_fish.png'), actionType: 40 };
@@ -78,12 +80,21 @@ interface NpcObject extends PlacedObject {
   npc: GardenNpc;
 }
 
+const FISH_MOVES = 12_000;
+const FISH_REACH = 3; // the water tiles are 3 x 3
+
 export class GardenRenderer extends IsoView {
   private readonly cb: GardenRendererCallbacks;
   private isOwner = true;
   private npcs: NpcObject[] = [];
   /** Fishing spots by the number of the map object they belong to; they are no objects of their own. */
   private fishSpots = new Map<number, GardenNpc>();
+  /** Numbers of the water tiles a fish swims in now, and how many there are to be. */
+  private fish = new Set<number>();
+  private fishCount = 0;
+  private fishMoveAt = 0;
+  /** When the house's door began to open; 0 while it is shut. */
+  private doorAt = 0;
   private buttons: GardenButton[] = [];
   private readonly buttonArt = new Map<string, EffectSet>();
 
@@ -102,6 +113,36 @@ export class GardenRenderer extends IsoView {
       return { npc, code: npc.hostCode, tx: Math.round(t.tx), ty: Math.round(t.ty), dir: npc.dir };
     });
     if (mapStem) void this.loadMap('garden', mapStem);
+  }
+
+  /** As many fish show as the player has tries left (`NaFishingGameManager::ResetFishingInfoData` 0x1f50f90). */
+  setFish(count: number): void {
+    this.fishCount = count;
+  }
+
+  /** Every 12 seconds each fish moves on to a water tile beside its own [S] `OnUpdateMoveFish` 0x1f88a08. */
+  private moveFish(now: number): void {
+    const water = this.mapObjects.filter(
+      (o) => this.fishSpots.get(o.idx)?.hostCode === o.code && this.sprites.get(o.code, o.dir)?.info.plays.length,
+    );
+    const any = (from: MapPackObject[]) => from[Math.floor(Math.random() * from.length)];
+    const free = (o: MapPackObject) => !this.fish.has(o.idx);
+    if (now >= this.fishMoveAt) {
+      this.fishMoveAt = now + FISH_MOVES;
+      for (const at of water.filter((o) => !free(o))) {
+        const next = any(water.filter((o) => free(o) && Math.hypot(o.tx - at.tx, o.ty - at.ty) <= FISH_REACH));
+        if (!next) continue;
+        this.fish.delete(at.idx);
+        this.fish.add(next.idx);
+      }
+    }
+    for (const idx of this.fish) if (this.fish.size > this.fishCount || !water.some((o) => o.idx === idx)) this.fish.delete(idx);
+    while (this.fish.size < Math.min(this.fishCount, water.length)) this.fish.add(any(water.filter(free)).idx);
+  }
+
+  protected override inUse(o: PlacedObject): { start: number; once: boolean } | null {
+    if (this.fish.has((o as MapPackObject).idx)) return { start: 0, once: false };
+    return this.doorAt && (o as NpcObject).npc?.npcIndex === NPC_HOUSE ? { start: this.doorAt, once: true } : null;
   }
 
   setButtons(buttons: GardenButton[]): void {
@@ -150,7 +191,8 @@ export class GardenRenderer extends IsoView {
 
   /** Walks next to a spot, then runs its action. */
   approach(npc: GardenNpc, done: () => void): void {
-    this.walkTo({ px: npc.px, py: npc.py - 40 }, done);
+    const o = this.npcs.find((n) => n.npc.serial === npc.serial) ?? this.mapObjects.find((m) => this.fishSpots.get(m.idx)?.serial === npc.serial);
+    this.walkTo({ px: npc.px, py: npc.py - 40 }, done, o ? this.markOver(o) : npc);
   }
 
   protected override objects(): Iterable<PlacedObject> {
@@ -158,7 +200,7 @@ export class GardenRenderer extends IsoView {
   }
 
   protected override isSolid(o: PlacedObject): boolean {
-    return (o as NpcObject).npc.npcIndex !== NPC_FOOTPRINTS; // the pad is stepped on
+    return (o as Partial<NpcObject>).npc?.npcIndex !== NPC_FOOTPRINTS; // the pad is stepped on, so it lies under the avatar
   }
 
   protected override onActorTap(actor: IsoActor): void {
@@ -177,19 +219,38 @@ export class GardenRenderer extends IsoView {
 
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
     this.drawButtons(ctx, now);
+    this.moveFish(now);
   }
 
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
     const spot = this.fishSpots.get((o as MapPackObject).idx);
     const npc = (o as NpcObject).npc ?? (spot?.hostCode === o.code ? spot : undefined);
-    return npc && classifyGardenNpc(npc).kind !== 'decor' ? () => this.use(npc) : undefined;
+    return npc && classifyGardenNpc(npc).title ? () => this.use(npc) : undefined;
   }
 
   /** Walks to a part of the Garden and does what it is there for. */
   use(npc: GardenNpc): void {
     const label = classifyGardenNpc(npc);
     const o = this.npcs.find((n) => n.npc.serial === npc.serial);
+    const open = () => this.cb.onNpcTap(npc, label);
     if (label.kind === 'bench' && o) this.sitOn(o);
-    else this.approach(npc, () => this.cb.onNpcTap(npc, label));
+    else if (label.kind === 'warp' && o) this.useGem(o, { px: npc.px, py: npc.py - 40 }, open);
+    else if (label.kind === 'house' && o) {
+      // `NaGardenInNpcHouse::DoInteriorInteraction` 0x1f46838: the door and its sound, then the room.
+      // The door is the house's second animation; the steps before it lie on the side it faces. `[I]` the exact tile.
+      const c = this.tilePx(o.tx, o.ty);
+      const info = this.sprites.get(o.code, o.dir)?.info;
+      const door = info?.plays.find((a) => a.dir === o.dir);
+      const corner = info && interiorCorner(info, c.px, c.py);
+      const over = door && corner ? { px: corner.left + door.x, py: corner.bottom + door.y } : this.markOver(o);
+      this.doorAt = performance.now();
+      soundEngine.playSfx('door');
+      this.openOnTheWay({ px: c.px + (o.dir === 0 ? 140 : -140), py: c.py - 250 }, over, open);
+    } else if (o && (label.kind === 'circle' || label.kind === 'mailbox' || label.kind === 'bell')) {
+      // `DoInteriorInteraction` 0x1edc0a0, 0x1f47024 and 0x1f4719c: a click, or the bell where it can be rung.
+      if (label.kind !== 'bell') soundEngine.playSfx('click');
+      else if (this.isOwner) soundEngine.playSfx('bell');
+      this.openOnTheWay({ px: npc.px, py: npc.py - 40 }, this.markOver(o), open);
+    } else this.approach(npc, open);
   }
 }

@@ -4,6 +4,7 @@ import type { RoomDir, RoomLayoutData, RoomPlacedItem } from '../net/roomApi';
 import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo } from '../net/roomPartyWs';
 import { resolveAssetUrl } from '../net/urls';
 import { INTERIOR_DIRS, decodePng, type InteriorSprite } from './interior';
+import { soundEngine } from '../audio/soundEngine';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { Dir4, WorldPoint } from './iso';
 
@@ -12,6 +13,8 @@ const WALL_ROW = 45;
 const WALL_HEIGHT = 7 * WALL_ROW;
 
 export interface RoomRendererCallbacks {
+  /** The player leaves by the door. */
+  onDoor: () => void;
   onSelectPlaced: (item: RoomPlacedItem | null) => void;
   onMovePlaced: (seq: string, tx: number, ty: number) => void;
   onLocalWalk: (move: PartyMoveState) => void;
@@ -54,6 +57,9 @@ export function wallOrigin(
   };
 }
 
+/** Every item with 8 in column 35 of the interior table, and no other, has this code [S]. */
+const isDoor = (o: RoomObject): boolean => /^RUDO/.test(o.code);
+
 export class RoomRenderer extends IsoView {
   private readonly cb: RoomRendererCallbacks;
   private layout: RoomLayoutData | null = null;
@@ -61,6 +67,7 @@ export class RoomRenderer extends IsoView {
   private wallItems: RoomObject[] = [];
   private editMode = false;
   private selectedSeq: string | null = null;
+  private openDoor: RoomObject | null = null;
   private readonly surfaces = new Map<string, HTMLImageElement | null>();
 
   constructor(canvas: HTMLCanvasElement, cb: RoomRendererCallbacks) {
@@ -274,12 +281,23 @@ export class RoomRenderer extends IsoView {
       ctx.stroke();
     }
     for (const o of this.wallItems) {
-      const sprite = this.sprites.get(o.code, o.dir);
-      if (sprite) this.drawWallItem(ctx, sprite, o);
+      const door = isDoor(o) && !this.editMode;
+      const open = door ? this.sprites.get(o.code, o.dir, 1) : null; // loaded before it is needed
+      const sprite = (o === this.openDoor && open) || this.sprites.get(o.code, o.dir);
+      if (sprite) this.drawWallItem(ctx, sprite, o, door);
     }
   }
 
-  private drawWallItem(ctx: CanvasRenderingContext2D, { info, layers }: InteriorSprite, o: RoomObject): void {
+  /** The door opens with its sound while the avatar goes there, and the Garden follows (`NaMyRoomBaseScene::MsgProc` 0x22835a8). */
+  private leaveBy(o: RoomObject, foot: WorldPoint): void {
+    const inside = this.pxTile(foot.px, foot.py);
+    const clamp = (v: number) => Math.max(0, Math.min(this.mapSize - 1, Math.round(v)));
+    this.openDoor = o;
+    soundEngine.playSfx('door');
+    this.openOnTheWay(this.tilePx(clamp(inside.tx), clamp(inside.ty)), { px: foot.px, py: foot.py + 100 }, () => this.cb.onDoor());
+  }
+
+  private drawWallItem(ctx: CanvasRenderingContext2D, { info, layers }: InteriorSprite, o: RoomObject, door: boolean): void {
     const at = wallOrigin(this.corner(), o, o.placed.z ?? 3, info.sizeX, info.sizeY);
     for (const { img, flip, layer } of layers) {
       // `CalculateImageOffsetForWallHandling` (0x29df8ec) takes 10 px back off every stored x offset.
@@ -291,6 +309,10 @@ export class RoomRenderer extends IsoView {
       const h = img.naturalHeight * this.scale;
       this.blit(ctx, img, flip, p.x, p.y - h, w, h);
       if (layer === 0) this.onObjectDrawn(o, p.x, p.y - h, w, h);
+      if (door && layer === 0) {
+        const foot = this.toWorld(p.x + w / 2, p.y);
+        this.addHitBox(p.x, p.y - h, w, h, () => this.leaveBy(o, foot));
+      }
     }
   }
 }

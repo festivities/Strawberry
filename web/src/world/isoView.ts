@@ -1,7 +1,9 @@
 import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { ACTION_CLIPS } from '../avatar/colors';
 import { AssetCache } from '../net/cache';
-import { itemAssetBasePath } from '../avatar/itemcode';
+import { soundEngine } from '../audio/soundEngine';
+import { EffectSet } from '../avatar/effects';
+import { idToCode, itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
 import {
   InteriorSprites,
@@ -10,6 +12,7 @@ import {
   interiorCorner,
   interiorOrigin,
   interiorSeat,
+  type InteriorAni,
   type InteriorSprite,
 } from './interior';
 import {
@@ -127,6 +130,14 @@ export function nineSlice(
   }
 }
 
+/** Milliseconds the avatar is seen setting off before a tapped thing opens its screen. */
+const OPENS_AFTER = 500;
+
+type Mark = WorldPoint & { start: number };
+
+/** The yellow gem, the one that stands in every Square [S] `NaWorldStoneInterior::Create` 0x1866c54. */
+export const SQUARE_GEM = idToCode(122800010);
+
 interface DrawnLayer {
   img: HTMLImageElement;
   flip: boolean;
@@ -185,13 +196,23 @@ export abstract class IsoView {
   protected blocked: ReadonlySet<number> = new Set();
   private atlas: HTMLImageElement | null = null;
   private loadedMap = '';
+  private mapLoading = false;
+  private calm = 0;
 
   private dpr = 1;
   private rafId = 0;
   private lastTime = 0;
   /** The camera was placed by hand and no longer follows the local avatar. */
   protected panned = false;
-  private marker: WorldPoint | null = null;
+  private readonly marks = new EffectSet(this.cache, () => this.cdnHost, 'move_arrow.aniproj', 'move_arrow/');
+  private readonly gem = new EffectSet(this.cache, () => this.cdnHost, 'world_potal.aniproj', 'world_potal/');
+  /** The last ground tap, the thing the avatar walks to, and the gem's sparkle. */
+  private tapped: Mark | null = null;
+  private goal: Mark | null = null;
+  private sparkle: Mark | null = null;
+  private readonly ring = new EffectSet(this.cache, () => this.cdnHost, 'cloudts.aniproj', 'cloudts/');
+  /** The original's loading ring turns until then. */
+  private busyUntil = 0;
   private hitBoxes: HitBox[] = [];
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; camX: number; camY: number; moved: boolean } | null = null;
@@ -214,9 +235,17 @@ export abstract class IsoView {
     this.abort.abort();
   }
 
+  /** Whether the scene stands complete: the map and every object in it are loaded. */
+  get settled(): boolean {
+    return this.calm > 5;
+  }
+
   setCdnHost(host: string): void {
     this.cdnHost = host;
     this.avatars.setCdnHost(host);
+    this.marks.ready(['arrow_01', 'arrow_02_roop']); // loads them before the first tap
+    this.gem.ready(['01_patal_vitality']);
+    this.ring.ready(['loading']);
   }
 
   /** Extra objects of the scene besides the map's own, in any order. */
@@ -235,6 +264,10 @@ export abstract class IsoView {
     return false;
   }
   protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number): void {}
+  /** Since when the object plays its second animation, if it does; `once` stays on the last frame. */
+  protected inUse(_o: PlacedObject): { start: number; once: boolean } | null {
+    return null;
+  }
   /** What a tap on this object does; undefined for scenery. */
   protected objectTap(_o: PlacedObject): (() => void) | undefined {
     return undefined;
@@ -253,6 +286,7 @@ export abstract class IsoView {
   protected async loadMap(folder: 'garden' | 'world' | 'circle', stem: string): Promise<void> {
     if (this.loadedMap === stem) return;
     this.loadedMap = stem;
+    this.mapLoading = true;
     this.ground = null;
     this.atlas = null;
     this.mapObjects = [];
@@ -275,6 +309,7 @@ export abstract class IsoView {
     } catch {
       // The operator serves no such map: the fallback ground stays.
     }
+    if (this.loadedMap === stem) this.mapLoading = false;
   }
 
   protected tilePx(tx: number, ty: number): WorldPoint {
@@ -428,7 +463,8 @@ export abstract class IsoView {
     return out;
   }
 
-  walkTo(target: WorldPoint, onArrive?: () => void): void {
+  /** Walks to a point; `over` is the thing the avatar goes to, if any, and gets the mark. */
+  walkTo(target: WorldPoint, onArrive?: () => void, over?: WorldPoint): void {
     const local = this.actors.get(this.localAid);
     if (!local) return;
     if (local.seat) {
@@ -453,7 +489,11 @@ export abstract class IsoView {
     }
     local.route = simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty));
     local.onArrive = onArrive;
-    this.marker = local.route[local.route.length - 1];
+    const { px, py } = over ?? local.route[local.route.length - 1];
+    const mark = { px, py: py + 30, start: performance.now() };
+    this.goal = over ? mark : null;
+    this.tapped = over ? null : mark;
+    soundEngine.playSfx(over ? 'move_npc' : 'move_point');
     this.startSegment(local);
   }
 
@@ -483,7 +523,7 @@ export abstract class IsoView {
       if (actor.route.length > 0) {
         this.startSegment(actor);
       } else if (actor.isLocal) {
-        this.marker = null;
+        this.goal = null;
         const done = actor.onArrive;
         actor.onArrive = undefined;
         done?.();
@@ -657,7 +697,7 @@ export abstract class IsoView {
       if (!me) return;
       me.seat = { up: { px: me.px, py: me.py }, on: o };
       Object.assign(me, seat, { dir: o.dir, action: null, pose: { clip: 'sit_chair', start: performance.now(), then: 'sit_chair_idle' } });
-    });
+    }, seat);
   }
 
   // ---- drawing ----
@@ -665,6 +705,7 @@ export abstract class IsoView {
   private readonly loop = (now: number): void => {
     const dt = this.lastTime ? Math.min(0.1, (now - this.lastTime) / 1000) : 0;
     this.lastTime = now;
+    this.calm = this.mapLoading || this.sprites.pending > 0 ? 0 : this.calm + 1;
     for (const actor of this.actors.values()) this.stepActor(actor, dt, now);
     this.stepPets(dt);
     const local = this.actors.get(this.localAid);
@@ -681,6 +722,7 @@ export abstract class IsoView {
     this.drawGround(ctx);
     this.drawUnderlay(ctx);
     this.drawScene(ctx, now);
+    this.drawMarks(ctx, now);
     this.drawOverlay(ctx, now);
     this.rafId = requestAnimationFrame(this.loop);
   };
@@ -741,16 +783,24 @@ export abstract class IsoView {
   protected drawSprite(ctx: CanvasRenderingContext2D, sprite: InteriorSprite, o: PlacedObject): void {
     const c = this.tilePx(o.tx, o.ty);
     const corner = interiorCorner(sprite.info, c.px, c.py);
+    const { anis, plays, playsAlone } = sprite.info;
+    const use = this.inUse(o);
+    const shown = !sprite.effects ? [] : !use ? anis : playsAlone ? plays : [...anis, ...plays];
+    const time = (a: InteriorAni) => {
+      if (!use || !plays.includes(a)) return performance.now();
+      const ms = performance.now() - use.start;
+      return use.once ? Math.min(ms, Math.max(0, sprite.effects!.duration(a.symbol) - 1)) : ms;
+    };
     // The item's own looping animations [S] `ArtsIn::CInObject::UpdateAnimationDir` 0x29f036c.
     const animate = (depth: number) => {
-      for (const a of sprite.effects ? sprite.info.anis : []) {
+      for (const a of shown) {
         if (a.dir !== o.dir || a.depth !== depth) continue;
         const p = this.toScreen(corner.left + a.x, corner.bottom + a.y);
         if (p.x < -200 || p.x > this.width + 200 || p.y < -200 || p.y > this.height + 200) continue;
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.scale(this.scale, this.scale);
-        sprite.effects!.draw(ctx, a.symbol, performance.now());
+        sprite.effects!.draw(ctx, a.symbol, time(a));
         ctx.restore();
       }
     };
@@ -817,7 +867,7 @@ export abstract class IsoView {
     for (const list of [this.mapObjects, this.objects()]) {
       for (const o of list) {
         const s = this.sprites.get(o.code, o.dir);
-        if (s) (FLOOR_CATEGORIES.has(s.info.category) ? flat : solid).push({ o, s });
+        if (s) (FLOOR_CATEGORIES.has(s.info.category) || !this.isSolid(o) ? flat : solid).push({ o, s });
       }
     }
     // `CalculateZOrder`: 100 * (tileX + 1000 * tileY).
@@ -826,7 +876,6 @@ export abstract class IsoView {
     solid.sort(byTile);
     for (const { o, s } of flat) this.drawSprite(ctx, s, o);
     this.drawOnFloor(ctx, now);
-    this.drawMarker(ctx, now);
 
     const shown = this.showActors ? [...this.actors.values()].sort((a, b) => b.py - a.py) : [];
     const actors: Array<{ px: number; py: number; on?: PlacedObject; draw: () => void }> = [];
@@ -864,17 +913,70 @@ export abstract class IsoView {
     for (const a of shown) this.drawLabels(ctx, a);
   }
 
-  /** The original's bouncing arrow over the walk target (`move_arrow`). */
-  private drawMarker(ctx: CanvasRenderingContext2D, now: number): void {
-    if (!this.marker) return;
-    const p = this.toScreen(this.marker.px, this.marker.py);
-    const s = this.scale;
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 3 * s;
-    const pulse = 1 + 0.12 * Math.sin(now / 130);
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, 26 * s * pulse, 13 * s * pulse, 0, 0, Math.PI * 2);
-    ctx.stroke();
+  /** `NaNonameManager::ShowArrow` 0x1943a00 and 0x19437d4: a hand taps the ground once, or a mark bounces over the thing. */
+  private drawMarks(ctx: CanvasRenderingContext2D, now: number): void {
+    const show = (set: EffectSet, symbol: string, at: WorldPoint, start: number, loop: boolean) => {
+      const p = this.toScreen(at.px, at.py);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      set.draw(ctx, symbol, now - start, loop);
+      ctx.restore();
+    };
+    if (this.tapped) show(this.marks, 'arrow_01', this.tapped, this.tapped.start, false);
+    if (this.goal) show(this.marks, 'arrow_02_roop', this.goal, this.goal.start, true);
+    if (now < this.busyUntil) {
+      const pt = Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6));
+      ctx.save();
+      ctx.translate(this.width / 2, this.height / 2);
+      ctx.scale(pt / 2, pt / 2);
+      this.ring.draw(ctx, 'loading', now);
+      ctx.restore();
+    }
+    if (this.sparkle) show(this.gem, '01_patal_vitality', this.sparkle, this.sparkle.start, false);
+  }
+
+  /** Where the mark stands over an object: the seat of a chair, else the top of its box. `[I]` for the latter. */
+  protected markOver(o: PlacedObject): WorldPoint {
+    const c = this.tilePx(o.tx, o.ty);
+    const info = this.sprites.get(o.code, o.dir)?.info;
+    if (!info) return c;
+    const corner = interiorCorner(info, c.px, c.py);
+    const tiles = info.sizeX + info.sizeY;
+    return (
+      interiorSeat(info, o.dir, c.px, c.py) ?? { px: corner.left + tiles * 20 + 10, py: corner.bottom + Math.min(info.height, 200) + tiles * 10 }
+    );
+  }
+
+  /** Runs something a little later, unless the scene is gone by then. */
+  private later(ms: number, run: () => void): void {
+    setTimeout(() => this.canvas.isConnected && run(), ms);
+  }
+
+  /**
+   * A tap on a thing with a screen behind it: the avatar sets off, and the screen opens without waiting for it. The
+   * original waits for its server there; here nothing has to load, so the walk gets a moment to be seen.
+   */
+  protected openOnTheWay(at: WorldPoint, over: WorldPoint, open: () => void): void {
+    this.walkTo(at, undefined, over);
+    this.busyUntil = performance.now() + OPENS_AFTER;
+    this.later(OPENS_AFTER, open);
+  }
+
+  protected useGem(o: PlacedObject, at: WorldPoint, open: () => void): void {
+    this.openOnTheWay(at, this.markOver(o), open);
+    this.ringGem(o);
+  }
+
+  /** The gem's sound and sparkle [S] `NaWorldStoneInterior::DoInteriorInteraction` 0x1860704. */
+  private ringGem(o: PlacedObject): void {
+    soundEngine.playSfx('gem');
+    const c = this.tilePx(o.tx, o.ty);
+    const info = this.sprites.get(o.code, o.dir)?.info;
+    if (!info) return;
+    // The sparkle has a gem of its own, which covers the standing one when it starts from the object's corner. `[V]` the 30.
+    const corner = interiorCorner(info, c.px, c.py);
+    this.sparkle = { px: corner.left, py: corner.bottom - 30, start: performance.now() };
   }
 
   private drawActor(ctx: CanvasRenderingContext2D, actor: IsoActor, now: number, lift = 0, mount = ''): void {

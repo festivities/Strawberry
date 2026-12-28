@@ -30,6 +30,7 @@ import { encodeSquareMove } from '../../net/squareWs';
 import { resolveAssetUrl } from '../../net/urls';
 import { SquareRenderer } from '../../world/squareRenderer';
 import { art, ask, emoteButtons, esc, icon, tell } from '../dom';
+import { transition } from '../transition';
 import { openProfiles } from './diary';
 import { guard, refused } from './garden';
 import type { Screen, ScreenHost } from './host';
@@ -52,7 +53,7 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
   /** Draws a message in the room while it is on screen. */
   let refresh: ((id: number, b: Uint8Array) => void) | null = null;
 
-  return {
+  const room: Screen = {
     title: circle.name,
     bare: true,
     async draw(body, host) {
@@ -168,6 +169,19 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
       link = null;
       lines = null;
       host.game.sceneMusic();
+    },
+  };
+  let failed = false;
+  return {
+    ...room,
+    async draw(body, host) {
+      if (!lines) transition.run('circle', () => undefined, () => failed || (view?.settled ?? false));
+      try {
+        await room.draw(body, host);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
     },
   };
 

@@ -48,5 +48,5 @@ You are the lead engineer for **Strawberry** (`D:\Dev\projects\Strawberry`, GPLv
    - Ask the user before installing new global tools or adding non-trivial third-party dependencies.
    - Update `.agents/{AGENTS,PLAN,REFERENCE,CONTRACT}.md` as the final step of every meaningful slice.
 
-Start by completing the Mandatory Startup Sequence and summarizing your Phase 0 execution plan before writing code.
+Phases 0 to 5 are done. Start by completing the Mandatory Startup Sequence, then take the task in the top handoff block of `PLAN.md` and summarize your plan for its first slice before writing code.
 ```

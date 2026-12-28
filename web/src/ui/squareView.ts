@@ -32,6 +32,7 @@ import { FishingGame } from './fishing';
 import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { art, ask as question, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
+import { transition } from './transition';
 import { reportAvatar } from './report';
 import { SquareRenderer } from '../world/squareRenderer';
 
@@ -157,6 +158,11 @@ export class SquareController {
       onWalk: (curPx, curPy, targetPx, targetPy, dir) => {
         this.client?.sendMove(curPx, curPy, targetPx, targetPy, dir);
       },
+      onGem: () => {
+        this.pickerOpen = true;
+        this.client?.requestThemeList();
+        this.renderOverlay();
+      },
       onNpc: (npc) => {
         if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
         else if (npc.kind === NPC_EXCHANGE) this.deps.openScreen(exchangeOffice(this.ask));
@@ -169,6 +175,7 @@ export class SquareController {
     if (!this.client) {
       this.client = new SquareClient({
         onStatus: (status, detail) => {
+          if (status === 'error') this.entering = false;
           if (status === 'error' && detail) {
             this.showNotice('err', detail);
           }
@@ -304,8 +311,22 @@ export class SquareController {
     this.actorPopup = null;
     this.rosterModalOpen = false;
     this.resetWhisperLocal();
-    this.client?.enterSquare(theme.themeId, squareCode);
-    this.renderOverlay();
+    const change = () => {
+      this.entering = true;
+      this.client?.enterSquare(theme.themeId, squareCode);
+      this.renderOverlay();
+    };
+    transition.run('square', change, () => this.ready);
+  }
+
+  /** Whether the page has a Square to go back into. */
+  get returning(): boolean {
+    return this.returnTo !== null;
+  }
+
+  /** Whether the scene can be shown: inside with everything loaded, or not coming. */
+  get ready(): boolean {
+    return !this.entering && (!this.inSquare || (this.renderer?.settled ?? true));
   }
 
   private startFishing(npc: SquareNpc): void {

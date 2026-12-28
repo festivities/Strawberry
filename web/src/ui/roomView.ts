@@ -35,10 +35,13 @@ import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../ne
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
 import { art, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
 
 export interface RoomControllerDeps {
+  /** Out by the door, into the Garden of the room's owner. */
+  onGarden: (aid: string, name: string) => void;
   /** The connection fell; the shell enters again. */
   onLost: () => void;
   cdnHost: () => string;
@@ -103,6 +106,7 @@ export class RoomController {
   private inviteModalOpen = false;
   private friends: BuddyEntry[] = [];
   private friendsLoading = false;
+  private arrived = false;
   private actorPopup: IsoActor | null = null;
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
@@ -135,6 +139,7 @@ export class RoomController {
         onMovePlaced: (seq, tx, ty) => {
           this.movePlacedItem(seq, tx, ty);
         },
+        onDoor: () => this.deps.onGarden(this.hostAid || this.selfAid, this.hostName),
         onLocalWalk: (move) => {
           this.party?.sendMove(move);
         },
@@ -183,7 +188,13 @@ export class RoomController {
     this.renderOverlay();
   }
 
+  /** Whether the scene can be shown: everything loaded, or not coming. */
+  get ready(): boolean {
+    return this.arrived && (this.renderer?.settled ?? true);
+  }
+
   private async loadSelfAndRoom(hostAid: string, floor: number): Promise<void> {
+    this.arrived = false;
     try {
       const av = await fetchAvatarInfo(this.selfAid);
       this.selfName = av.name || this.selfName;
@@ -192,10 +203,12 @@ export class RoomController {
         skin: skinNumber(av.skin),
         items: av.items.map((it) => ({ code: it.cd, dyes: it.colorAndTransparencies })),
       };
+      transition.setAvatar(this.selfAppearance);
     } catch {
       // Keep basic rig
     }
     await this.loadRoom(hostAid, floor);
+    this.arrived = true;
   }
 
   private async loadRoom(hostAid: string, floor: number): Promise<void> {

@@ -41,6 +41,7 @@ Initial prioritized playability features (in order of user-visible milestones):
   - `D:\Dev\projects\Strawberry\.opencode\line-play-artifacts\`
   - `D:\Dev\projects\Cherry\.opencode\line-play-artifacts\`
   - `D:\Dev\projects\Raspberry\.opencode\line-play-artifacts\`
+  **Never open the reference screenshots and recordings in them** (folders named `*-references-*` and `*-recordings-*`; owner, 2026-12-28), nor copies of them. Work from the app's layout files and code.
   Never delete, move, rename, extract into, or write temp files/databases inside any archive directory. Never run `git clean -x`/`-X`. Copy files to `%TEMP%\opencode\strawberry\` before dissecting.
 - **Pristine IDA database — NEVER OPEN DIRECTLY:**
   - Cherry's pristine arm64 database `%TEMP%\opencode\cherry\libgame.so.i64` (896,663,562 B) was corrupted twice in the past by shared opens; even opening and closing modifies it.
@@ -126,6 +127,7 @@ Use the MCP tools available in the environment instead of ad-hoc CLI guesswork:
 - **Python isolation:** If helper scripts are needed, use a project-local `.venv` (git-ignored), never global host Python; IDAPython runs inside `ida-mcp`.
 - **Tool installation:** Ask before installing new global tools.
 - **Local lab (2026-12-28, all under `%TEMP%\opencode\strawberry\`, never in Git):** `bucket\` is a local asset bucket copied from the read-only archives. `cherry-lab\data\cloudflare.json` = `{"local_dir":"<bucket>"}` and `config\streaming.json` = `{"enabled":true}` make the lab Cherry serve the original catalog, so shops, gacha and thumbnails have content. `mapart.mjs` copies the art of every object on the maps (without it the pond and fences are missing). If start-up stops on "has no art", `fill.mjs` / `packs.mjs` / `addart.py` add the missing originals; delete `cache\static\.items.json` after adding items. Bridge: `-upstream-https https://127.0.0.1:28443 -upstream-insecure-tls -ui-assets-dir bucket\static\ui -sound-dir bucket\static\sound -avatar-data-dir avatar-data`. Two players in one browser: open one at `127.0.0.1` and one at `localhost` (separate cookies). Money: `POST 127.0.0.1:28099/admin/grant`. A hidden browser window pauses `requestAnimationFrame`; check `document.visibilityState` before calling a blank canvas a bug.
+- **Lab scripts:** `lab.ps1` (Cherry), `bridge.ps1`, `bridge-wifi.ps1 -Address <ip>`, `layout.mjs` (prints a `.plist`), `frames.js` (frames for a background test tab); see the handoff block in PLAN.
 - **Private scratch:** All temporary extractions, IDA copies, lab Cherry instances, screenshots, and logs live under `%TEMP%\opencode\strawberry\` (never inside any repository).
 
 ---

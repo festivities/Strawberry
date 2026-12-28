@@ -76,6 +76,8 @@ export interface FriendSearchItem {
 }
 
 export interface AvatarProfile {
+  /** Footprints left in this player's Garden, all told. */
+  footprints: number;
   avatarId: string;
   name: string;
   gender?: string;
@@ -227,7 +229,7 @@ export async function toggleFriendBookmark(aid: string, remove: boolean): Promis
 }
 
 export async function fetchProfile(aid: string): Promise<AvatarProfile> {
-  const data = await jsonReq<{ result?: Partial<AvatarProfile> & { wholeProfile?: string } }>(
+  const data = await jsonReq<{ result?: Partial<AvatarProfile> & { wholeProfile?: string; myGardenAvatarInfo?: { footprintCount?: number } } }>(
     `/v4/profile/${encodeURIComponent(aid)}`,
   );
   const r = data.result ?? {};
@@ -249,6 +251,7 @@ export async function fetchProfile(aid: string): Promise<AvatarProfile> {
     birthday: r.birthday,
     bg: r.bg,
     profileImageUrl: r.profileImageUrl,
+    footprints: r.myGardenAvatarInfo?.footprintCount ?? 0,
     // Without a photo: the server's own drawing of what the avatar wears now.
     obsProfileImagePath: r.obsProfileImagePath || (r.wholeProfile ? `/${r.wholeProfile}` : undefined),
   };

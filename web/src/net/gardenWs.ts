@@ -268,17 +268,6 @@ export function decodeFootprintList(body: Uint8Array): FootprintRow[] {
   return rows;
 }
 
-export async function fetchRandomGardenHost(): Promise<string | null> {
-  const res = await fetch('/v4/room/random/hostaid', { credentials: 'include' });
-  if (!res.ok) return null;
-  const data = (await res.json()) as { result?: { hostAid?: string | number; aid?: string | number } | string | number };
-  if (typeof data.result === 'string' || typeof data.result === 'number') {
-    return String(data.result);
-  }
-  const id = data.result?.hostAid ?? data.result?.aid;
-  return id ? String(id) : null;
-}
-
 type PendingWaiter = {
   resolve: (body: Uint8Array) => void;
   reject: (err: Error) => void;
