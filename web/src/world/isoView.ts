@@ -43,7 +43,6 @@ export const WORLD_FONT = "-apple-system, BlinkMacSystemFont, Roboto, 'Roboto Va
 
 /** Ground objects (`CInObjectStatic::CalculateZOrder` types 15 and 17) always lie under everything else. */
 const FLOOR_CATEGORIES = new Set([15, 17]);
-const WEATHER = 82;
 
 interface SceneObject {
   o: PlacedObject;
@@ -689,12 +688,8 @@ export abstract class IsoView {
   private edge: { x0: number; y0: number; x1: number; y1: number } | null = null;
 
   protected setZoom(zoom: number): void {
-    const { edge } = this;
-    const native = nativeScale(this.width, this.height);
-    // `[I]` Out until the whole map fits, not further: the original's own limit is meant for a narrow screen.
-    const whole = edge ? Math.min(this.width / (edge.x1 - edge.x0), this.height / (edge.y1 - edge.y0)) / native : 0;
-    this.zoom = Math.max(this.minZoom, Math.min(whole, this.maxZoom), Math.min(this.maxZoom, zoom));
-    this.scale = this.zoom * native;
+    this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, zoom));
+    this.scale = this.zoom * nativeScale(this.width, this.height);
   }
 
   /** Keeps the view inside the map, or the map in the middle where the view is the larger one [S] `SbCamera::ConstraintLayerPos` 0x2ab9118. */
@@ -704,20 +699,6 @@ export abstract class IsoView {
     const keep = (at: number, view: number, from: number, to: number) => (view >= to - from ? (from + to) / 2 : Math.max(from + view / 2, Math.min(to - view / 2, at)));
     this.camX = keep(this.camX, this.width / this.scale, edge.x0, edge.x1);
     this.camY = keep(this.camY, this.height / this.scale, edge.y0, edge.y1);
-  }
-
-  /** Lets nothing be drawn beyond the map's own outline: its diamond without the margins. */
-  private clipToMap(ctx: CanvasRenderingContext2D): void {
-    const { edge, mapSize } = this;
-    if (!edge) return;
-    const [w, h] = [mapSize * TILE_HALF_W, mapSize * TILE_HALF_H];
-    const cut = (h * (edge.x0)) / w; // how high the diamond is where the margin cuts it
-    ctx.beginPath();
-    for (const [x, y] of [[w, 2 * h], [edge.x1, h + cut], [edge.x1, h - cut], [w, 0], [edge.x0, h - cut], [edge.x0, h + cut]]) {
-      const p = this.toScreen(x, y);
-      ctx.lineTo(p.x, p.y);
-    }
-    ctx.clip();
   }
 
   /** What shows beyond the map. */
@@ -958,8 +939,6 @@ export abstract class IsoView {
     const corner = interiorCorner(sprite.info, c.px, c.py);
     const { anis, plays, playsAlone } = sprite.info;
     const use = this.inUse(o);
-    // Weather hangs over the map's upper corner. Over a phone's narrow view that is out of sight; here it would float in nothing.
-    const weather = sprite.info.category === WEATHER;
     const shown = !sprite.effects ? [] : !use ? anis : playsAlone ? plays : [...anis, ...plays];
     const time = (a: InteriorAni) => {
       if (!use || !plays.includes(a)) return performance.now();
@@ -973,7 +952,6 @@ export abstract class IsoView {
         const p = this.toScreen(corner.left + a.x, corner.bottom + a.y);
         if (p.x < -200 || p.x > this.width + 200 || p.y < -200 || p.y > this.height + 200) continue;
         ctx.save();
-        if (weather) this.clipToMap(ctx);
         ctx.translate(p.x, p.y);
         ctx.scale(this.scale, this.scale);
         sprite.effects!.draw(ctx, a.symbol, time(a));
