@@ -27,7 +27,9 @@ export type SceneBgm =
   | 'square_island'
   | 'square_shibuya'
   | 'square_ocean'
-  | 'treasure';
+  | 'treasure'
+  | 'boss_lobby'
+  | 'boss_play';
 
 export type GameSfx =
   | 'click'
@@ -43,6 +45,10 @@ export type GameSfx =
   | 'fish_get'
   | 'fish_cast'
   | 'fish_miss'
+  | 'boss_ready'
+  | 'boss_tap'
+  | 'boss_get'
+  | 'boss_result'
   | 'reward'
   | 'dice'
   | 'square_entry'
@@ -67,6 +73,8 @@ export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
   square_shibuya: ['BGM_square_shibuya.ogg', 'BGM_square_global.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
   square_ocean: ['BGM_square_ocean.ogg', 'BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
   treasure: ['BGM_tw_global.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
+  boss_lobby: ['BGM_boss_lobby.ogg', 'BGM_square_island.ogg', 'BGM_create_mono.ogg'],
+  boss_play: ['BGM_boss_play.ogg', 'BGM_boss_lobby.ogg', 'BGM_create_mono.ogg'],
 };
 
 export function squareThemeBgm(themeId: number): SceneBgm {
@@ -99,6 +107,10 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   fish_hit: ['fx_gd_fishinghit.ogg', 'fx_fish_hit.ogg', 'FX_click_st.ogg'],
   fish_cast: ['fx_fish_casting.ogg', 'FX_click_st.ogg'],
   fish_miss: ['fx_fish_miss.ogg', 'fx_fish_fail.ogg', 'FX_click_st.ogg'],
+  boss_ready: ['fx_boss_readygo.ogg', 'FX_click_st.ogg'],
+  boss_tap: ['fx_boss_tab.ogg', 'FX_click_st.ogg'],
+  boss_get: ['fx_boss_get.ogg', 'fx_fish_get.ogg', 'FX_quest_complete_st.ogg'],
+  boss_result: ['fx_boss_result.ogg', 'FX_quest_complete_st.ogg'],
   fish_get: ['fx_fish_get.ogg', 'FX_quest_complete_st.ogg'],
   reward: ['FX_quest_complete_st.ogg', 'FX_buy_complete_st.ogg'],
   dice: ['fx_tw_diceplay.ogg', 'FX_click_st.ogg'],

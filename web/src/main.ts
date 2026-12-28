@@ -429,7 +429,22 @@ function handleGlobalPush(push: PushNotification): void {
   } else {
     void refreshBadges();
   }
+  // Boss Raid (SIR) and Square (FIR) invitations; the friend's session is found by their aid.
+  if (push.catg === 'square' && /^[SF]IR$/.test(push.params?.pType ?? '') && push.sender && !squareCtrl?.raiding) {
+    void answerInvite(push.sender, c.text, push.params?.pType === 'SIR');
+    return;
+  }
   showPushToast(c.title, c.text, c.roomId, c.senderAid);
+}
+
+async function answerInvite(aid: string, text: string, raid: boolean): Promise<void> {
+  if (!(await ask(raid ? `${text}\nParticipate in Treasure Island Boss Raid?` : text, 'OK')) || !state.account) return;
+  if (state.activeTab !== 'square') {
+    screens?.close();
+    state.activeTab = 'square';
+    render();
+  }
+  squareCtrl?.acceptInvite(aid);
 }
 
 function renderDockBadges(): void {

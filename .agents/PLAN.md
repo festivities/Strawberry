@@ -85,6 +85,12 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 - Fixed: a one-frame picture in an `.aniproj` vanished between whole frames (also in item effects).
 - Limits: the server never tells which bait is in use, so "IN USE" shows only right after choosing it. The float's place in the water is `[I]`. Someone who enters the Square later sees an angler standing: Cherry sends the state only at the cast.
 
+**Fourth batch, 2026-12-28, done `[V]` in the lab with two players:** Boss Raid on Treasure Island (`net/boss.ts`, `ui/bossRaid.ts`): BOSS! sign, waiting room with ready, stickers, removing a member and inviting friends (accepted from any page), the battle, its result pages, the Boss Fish book page. Space or Enter presses at the float.
+- The daily tries, the boss and the rewards are Cherry's. Entering the waiting room already costs a try.
+- Not built: the combo counter (Cherry sends `ComboApproxMs` 0, with which the original never counts past 1), the souvenir photo, changing the pole in the waiting room. The refill of tries for Gems is written but untested: Cherry's `reset_gems` is 0.
+- Boss Coins have no use yet: the exchange (cr52, cr53, Cherry `square_exchange.go`) is next.
+- Square invitations (`FIR`) can be accepted; sending one from a Square is not built.
+
 **User decisions 2026-12-28:** goal is feature parity with the official clients. Leave out of MENU: VIP, Charge, Notices, LINE Official Account, Fashionistas Unite!, Cherry's Special Lesson, Cherry's Tips. Leave out of SHOP: Story, Select.
 
 **Parity gaps, next in order:**
@@ -93,7 +99,7 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
 4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
 5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
-6. Square boss fishing, race, soccer; the Boss Coin exchange; selling items back; profile picture and profile editing.
+6. The Boss Coin exchange; Square race, soccer; selling items back; profile picture and profile editing.
 7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 
 ---

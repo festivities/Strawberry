@@ -2176,10 +2176,12 @@ button.lp-row {
   object-fit: cover;
 }
 
-.lp-ask {
+.lp-ask,
+.lp-boss-friends {
   margin: auto;
   padding: 0;
   border: 0;
+  outline: none;
 }
 
 .lp-ask p {
@@ -3323,4 +3325,476 @@ button.lp-row {
   color: #5a3a1e;
   font-size: 12px;
   text-align: center;
+}
+
+.lp-fish-boss {
+  align-self: center;
+}
+
+.lp-fish-bosspage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 24px;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.lp-fish-bosspage .lp-fish-img {
+  max-width: 240px;
+  max-height: 180px;
+}
+
+/* ---- Boss Raid (FishingBossGame_*.plist): `.lp-boss-stage` is the original's 320 point wide screen, scaled ---- */
+
+.lp-boss-sign {
+  align-self: flex-end;
+  width: 136px;
+  pointer-events: auto;
+}
+
+.lp-boss-sign img {
+  width: 100%;
+}
+
+.lp-boss {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  background: #10242f;
+  user-select: none;
+  touch-action: none;
+}
+
+.lp-boss > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-boss-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 320px;
+  transform-origin: 0 0;
+  color: #4b2c12;
+  font-size: 10px;
+}
+
+.lp-boss-x {
+  position: absolute;
+  top: calc(6px + var(--safe-t) / var(--s, 1));
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  background: url('/ui_assets/UIImage_hd/fishingbag_btn_close.png') center / 18px no-repeat;
+}
+
+.lp-boss-room {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #3b1c0b url('/ui_assets/UIImage_hd/fishingboss_partyroom_bg.png') top / 320px 750px no-repeat;
+}
+
+.lp-boss-view {
+  position: relative;
+  flex: none;
+  height: 184px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_partyroom_cover2.png') top / 320px 170px no-repeat;
+}
+
+.lp-boss-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/ui_assets/UIImage_hd/fishingboss_bg_partytop.png') top / 320px 190px no-repeat;
+  pointer-events: none;
+}
+
+.lp-boss-pic {
+  position: absolute;
+  top: 60px;
+  left: 100px;
+  width: 120px;
+  height: 80px;
+  object-fit: contain;
+}
+
+.lp-boss-hp {
+  isolation: isolate;
+  position: absolute;
+  right: 34px;
+  bottom: 28px;
+  width: 113px;
+  padding-left: 26px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_img_hpgauge_bg.png') center / 113.5px 30px no-repeat;
+  color: #fff;
+  font-size: 8.5px;
+  line-height: 30px;
+}
+
+.lp-boss-hp::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 20px;
+  z-index: -1;
+  width: 88px;
+  height: 12px;
+  border-radius: 3px;
+  background: linear-gradient(#b300e6, #7a00b0);
+}
+
+.lp-boss-about {
+  position: absolute;
+  bottom: 27px;
+  left: 30px;
+  width: 136px;
+  color: #fff;
+  text-shadow: 0 1px 2px #0a3550;
+}
+
+.lp-boss-about strong {
+  font-size: 11px;
+}
+
+.lp-boss-about p {
+  margin: 0;
+  font-size: 7.5px;
+  line-height: 1.25;
+}
+
+.lp-boss-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 0;
+  padding-top: 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+
+.lp-boss-row,
+.lp-boss-invite {
+  position: relative;
+  flex: none;
+  width: 276px;
+  height: 51px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_bg_member.png') center / 100% 100% no-repeat;
+}
+
+.lp-boss-invite {
+  background-image: url('/ui_assets/UIImage_hd/fishingboss_btn_invite.png');
+}
+
+.lp-boss-invite[data-off] {
+  opacity: 0.35;
+}
+
+.lp-boss-row[data-kind='master'] {
+  height: 66px;
+  padding-top: 13px;
+  background-image: url('/ui_assets/UIImage_hd/fishingboss_bg_member_master.png');
+}
+
+.lp-boss-row[data-kind='me'] {
+  background-image: url('/ui_assets/UIImage_hd/fishingboss_bg_member_me.png');
+}
+
+.lp-boss-row {
+  display: flex;
+  align-items: center;
+}
+
+.lp-boss-rod {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 42px;
+  margin-left: 11px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_bg_frod.png') center / 100% 100% no-repeat;
+}
+
+.lp-boss-rod img {
+  width: 35px;
+  height: 35px;
+  object-fit: contain;
+}
+
+.lp-boss-face {
+  flex: none;
+  display: block;
+  width: 38px;
+  height: 38px;
+  margin: 0 8px;
+  overflow: hidden;
+  border: 1.5px solid #b48a5a;
+  border-radius: 50%;
+  background: #e6e6e6;
+}
+
+.lp-boss-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lp-boss-row > strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-boss-row > img:not(.lp-boss-sticker) {
+  height: 15px;
+  margin: 0 22px 0 6px;
+}
+
+.lp-boss-row > button {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  width: 26px;
+  height: 30px;
+  translate: 0 -50%;
+  background: url('/ui_assets/UIImage_hd/fishingbag_btn_kick.png') center / contain no-repeat;
+}
+
+.lp-boss-sticker {
+  position: absolute;
+  top: -10px;
+  left: 44px;
+  width: 75px;
+  animation: lp-boss-pop 0.25s ease-out;
+}
+
+@keyframes lp-boss-pop {
+  from {
+    scale: 0.4;
+  }
+}
+
+.lp-boss-bar {
+  position: relative;
+  flex: none;
+  height: 88px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_bg_partybottom.png') bottom / 320px 113.5px no-repeat;
+}
+
+.lp-boss-go {
+  position: absolute;
+  bottom: 12px;
+  left: 74px;
+  width: 172px;
+  height: 57px;
+  padding-bottom: 6px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_btn_gamestart_off.png') center / 100% 100% no-repeat;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(60, 30, 0, 0.7);
+}
+
+.lp-boss-go[data-on='true'] {
+  background-image: url('/ui_assets/UIImage_hd/fishingboss_btn_gamestart_on.png');
+}
+
+.lp-boss-talk {
+  position: absolute;
+  right: 10px;
+  bottom: 18px;
+  width: 40px;
+  height: 40px;
+  background: url('/ui_assets/UIImage_hd/sticker_btn.png') center / contain no-repeat;
+}
+
+.lp-boss-stickers {
+  position: absolute;
+  right: 10px;
+  bottom: 84px;
+  left: 10px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 8px;
+  border-radius: 8px;
+  background: #dcc39c;
+}
+
+.lp-boss-stickers img {
+  width: 100%;
+}
+
+.lp-boss-friends .lp-list {
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.lp-boss-users {
+  position: absolute;
+  top: calc(5px + var(--safe-t) / var(--s, 1));
+  left: 6px;
+  display: flex;
+  gap: 5px;
+}
+
+.lp-boss-users > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: conic-gradient(#a600d8 var(--part), #b87a4b 0);
+}
+
+.lp-boss-users > span > img:first-child {
+  width: 35px;
+  height: 35px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #e6e6e6;
+  object-fit: cover;
+}
+
+.lp-boss-users .lp-boss-rank {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 19px;
+}
+
+.lp-boss-cheer,
+.lp-boss-coins,
+.lp-boss-ranks {
+  height: 100%;
+  color: #fff;
+  text-align: center;
+  outline: none;
+}
+
+.lp-boss-cheer {
+  color: #4b2c12;
+}
+
+.lp-boss-cheer p,
+.lp-boss-cheer strong {
+  position: absolute;
+  top: calc(50% - 154px);
+  left: 0;
+  width: 100%;
+  margin: 0;
+  font-size: 16px;
+}
+
+.lp-boss-cheer strong {
+  top: calc(50% - 132px);
+  font-size: 23px;
+}
+
+.lp-boss-coins {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.lp-boss-coins > img {
+  width: 59px;
+}
+
+.lp-boss-coins strong {
+  margin-top: 16px;
+  font-size: 25px;
+}
+
+.lp-boss-coins p {
+  margin: 0;
+  font-size: 16px;
+}
+
+.lp-boss-coins small {
+  position: absolute;
+  bottom: 18px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lp-boss-coins small img {
+  width: 16px;
+}
+
+.lp-boss-ranks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.lp-boss-board {
+  position: relative;
+  width: 320px;
+  height: 275px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_bg_reward_rank.png') center / 100% 100% no-repeat;
+  color: #4b2c12;
+}
+
+.lp-boss-board > div {
+  position: absolute;
+  top: 66px;
+  left: 48px;
+  display: flex;
+  align-items: center;
+  width: 226px;
+  height: 50px;
+}
+
+.lp-boss-board > div:nth-child(2) {
+  top: 124px;
+}
+
+.lp-boss-board > div:nth-child(3) {
+  top: 182px;
+}
+
+.lp-boss-board > div > img {
+  width: 28px;
+}
+
+.lp-boss-board strong {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-boss-board b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 72px;
+  font-size: 12px;
+}
+
+.lp-boss-ranks > button {
+  width: 178px;
+  height: 38px;
+  background: url('/ui_assets/UIImage_hd/fishingboss_btn_common.png') center / 100% 100% no-repeat;
+  color: #fff;
+  font-size: 13px;
 }

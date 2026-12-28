@@ -94,7 +94,7 @@ export function uiImage(name: string): HTMLImageElement | null {
 }
 
 /** Nine-slice draw of an @2x texture into CSS px. Insets are in texture px. */
-function nineSlice(
+export function nineSlice(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
   x: number,

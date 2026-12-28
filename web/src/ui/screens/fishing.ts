@@ -1,4 +1,5 @@
 import { soundEngine } from '../../audio/soundEngine';
+import { claimBossPage, loadBossPage } from '../../net/boss';
 import { buyGear, claimFishPage, loadFishPage, loadGear, useGear, type SquareAsk } from '../../net/fishing';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, ask as question, esc, tell } from '../dom';
@@ -26,6 +27,7 @@ export function fishBook(ask: SquareAsk): Screen {
           )
           .join('')}</div>
         <button class="lp-fish-claim" type="button" ${p.complete && !p.claimed ? '' : 'disabled'}>${p.claimed ? 'Done' : `Claim Reward ${coin('GEM')}${p.gems}`}</button>
+        <button class="lp-btn lp-btn-white lp-btn-sm lp-fish-boss" type="button">Boss Fish</button>
         <div class="lp-fish-pages"><button type="button" data-to="${p.page - 1}" ${p.page > 1 ? '' : 'disabled'} aria-label="Back">${art(`${UI}btn_fishing_collectionpop_pagearrow_r.png`)}</button><span>${p.page} / ${p.pages}</span><button type="button" data-to="${p.page + 1}" ${p.page < p.pages ? '' : 'disabled'} aria-label="Next">${art(`${UI}btn_fishing_collectionpop_pagearrow_l.png`)}</button></div>`;
       body.querySelectorAll<HTMLElement>('[data-to]').forEach((b) =>
         b.addEventListener('click', () => {
@@ -33,10 +35,43 @@ export function fishBook(ask: SquareAsk): Screen {
           host.show();
         }),
       );
+      body.querySelector('.lp-fish-boss')!.addEventListener('click', () => host.open(bossBook(ask)));
       body.querySelector('.lp-fish-claim')?.addEventListener('click', guard(async () => {
         if (await claimFishPage(ask, p.page)) {
           soundEngine.playSfx('reward');
           await tell(`You got ${p.gems} Gems!`);
+          host.game.refreshBalances();
+        } else await refused();
+        host.show();
+      }));
+    },
+  };
+}
+
+/** The bosses caught in raids (`FishingCollection_Cell_Boss.plist`), with one reward a page. */
+function bossBook(ask: SquareAsk): Screen {
+  let page = 1;
+  return {
+    title: 'Boss Fish',
+    look: 'lp-fishbook',
+    async draw(body, host) {
+      const p = await loadBossPage(ask, page);
+      const picture = art(p.caught ? resolveAssetUrl(p.image, host.game.cdnHost()) : `${UI}img_fishing_collectionpop_fishsilhouette.png`, 'lp-fish-img');
+      body.innerHTML = `
+        <div class="lp-fish-bosspage lp-grow">${picture}<strong>${p.caught ? esc(p.name) : '?'}</strong>
+          <p>${p.caught ? esc(p.text) : 'You have no\n Boss Fish.'}</p><small>Total Fish: ${p.caught.toLocaleString()}</small><p>${esc(p.reward)}</p></div>
+        <button class="lp-fish-claim" type="button" ${p.caught && !p.claimed ? '' : 'disabled'}>${p.claimed ? 'Done' : 'Claim Reward'}</button>
+        ${p.pages > 1 ? `<div class="lp-fish-pages"><button type="button" data-to="${p.page - 1}" ${p.page > 1 ? '' : 'disabled'} aria-label="Back">${art(`${UI}btn_fishing_collectionpop_pagearrow_r.png`)}</button><span>${p.page} / ${p.pages}</span><button type="button" data-to="${p.page + 1}" ${p.page < p.pages ? '' : 'disabled'} aria-label="Next">${art(`${UI}btn_fishing_collectionpop_pagearrow_l.png`)}</button></div>` : ''}`;
+      body.querySelectorAll<HTMLElement>('[data-to]').forEach((b) =>
+        b.addEventListener('click', () => {
+          page = Number(b.dataset.to);
+          host.show();
+        }),
+      );
+      body.querySelector('.lp-fish-claim')!.addEventListener('click', guard(async () => {
+        if (await claimBossPage(ask, p.page)) {
+          soundEngine.playSfx('reward');
+          await tell(p.reward);
           host.game.refreshBalances();
         } else await refused();
         host.show();

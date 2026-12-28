@@ -20,14 +20,20 @@ import {
   type SquareThemeInfo,
   type SquareWhisperEvent,
 } from '../net/squareWs';
+import { pbFirstNumber } from '../net/proto';
 import { resolveAssetUrl } from '../net/urls';
+import { BOSS_PUSH, BOSS_THEME, goToBoss } from '../net/boss';
 import { NPC_FISHING_SPOT, type SquareAsk, type SquareNpc } from '../net/fishing';
 import type { IsoActor } from '../world/isoView';
+import { BossRaid } from './bossRaid';
 import { FishingGame } from './fishing';
 import { baitShop, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
-import { art, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import { art, ask as question, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
 import { SquareRenderer } from '../world/squareRenderer';
+
+/** Treasure Island, where raids start and end. */
+const BOSS_HOME = 6;
 
 export interface SquareControllerDeps {
   cdnHost: () => string;
@@ -67,6 +73,9 @@ export class SquareController {
   private activeEnter: SquareEnterInfo | null = null;
   private inSquare = false;
   private fishing: FishingGame | null = null;
+  private raid: BossRaid | null = null;
+  /** The server lets this Square see the BOSS! sign. */
+  private bossOpen = false;
   private readonly ask: SquareAsk = (m, b, r) => (this.client ? this.client.ask(m, b, r) : Promise.reject(new Error('closed')));
   private pickerOpen = true;
   private codeInput = '';
@@ -133,6 +142,8 @@ export class SquareController {
             void this.fishing?.leave(true);
             this.fishing = null;
             delete this.container?.dataset.fishing;
+            void this.raid?.leave(true);
+            this.raid = null;
             this.inSquare = false;
             this.pickerOpen = true;
           }
@@ -166,6 +177,11 @@ export class SquareController {
         onHighFiveAchieved: (ev) => this.handleHighFiveAchieved(ev),
         onPlayerList: (_count, cap, profiles) => this.handlePlayerList(cap, profiles),
         onFisher: (aid, fishing) => this.renderer?.setBusy(aid, fishing),
+        onBoss: (msgid, body) => {
+          if (msgid !== BOSS_PUSH.icon) return this.raid?.push(msgid, body);
+          this.bossOpen = pbFirstNumber(body, 1) > 0;
+          this.renderOverlay();
+        },
         onPetRide: (aid, petId, rideState) => {
           this.renderer?.updatePetRide(aid, petId, rideState);
         },
@@ -189,6 +205,8 @@ export class SquareController {
   }
 
   unmount(): void {
+    void this.raid?.leave(true);
+    this.raid = null;
     void this.fishing?.leave();
     this.fishing = null;
     this.renderer?.destroy();
@@ -254,6 +272,57 @@ export class SquareController {
     });
   }
 
+  /** Follows an invitation that came as a push. The Square page must be open. */
+  acceptInvite(aid: string): void {
+    this.client?.acceptInvite(aid);
+  }
+
+  /** In a raid no other invitation may interrupt. */
+  get raiding(): boolean {
+    return this.raid !== null;
+  }
+
+  /** The BOSS! GO sign [S] `NaWorldFishing::SetBossRoomGuestInfo` 0x1dc9b6c. */
+  private async callBoss(refill = false): Promise<void> {
+    try {
+      const go = await goToBoss(this.ask, refill);
+      if (refill) this.deps.onBalanceChanged();
+      if (go.ok) {
+        // A refill only fills the tries up; without one the server's enter reply opens the raid.
+        if (refill) await tell(`Available numbers of Boss Raids have filled up!\n (Available Boss Raids: ${go.left}/${go.max})`);
+        return;
+      }
+      if (refill) await tell('Not enough gems.');
+      else if (!go.gems) await tell('Exceeded the maximum \nnumber of Boss Raids.');
+      else if (
+        await question(
+          `You’ve already used up your maximum number of Boss Raids.\n Recharge the maximum numbers?\n(Available Boss Raids: ${go.left}/${go.max})`,
+          `${go.gems.toLocaleString()} Gems`,
+        )
+      )
+        await this.callBoss(true);
+    } catch (err) {
+      this.showNotice('err', errorText(err));
+    }
+  }
+
+  private openRaid(): void {
+    void this.raid?.leave(true);
+    void this.fishing?.leave();
+    this.actorPopup = null;
+    this.raid = new BossRaid({
+      ask: this.ask,
+      send: (msgid, body) => this.client?.sendData(msgid, body),
+      aid: this.selfAid,
+      cdnHost: this.deps.cdnHost(),
+      onMoney: () => this.deps.onBalanceChanged(),
+      onLeave: () => {
+        this.raid = null;
+        this.client?.enterSquare(BOSS_HOME, this.activeEnter?.squareCode);
+      },
+    });
+  }
+
   private leaveCurrentSquare(): void {
     if (this.whisperPartnerAid) {
       this.client?.sendWhisperStep(this.whisperPartnerAid, WHISPER_STEP_DISCONNECT);
@@ -292,7 +361,9 @@ export class SquareController {
       this.showNotice('err', reason);
       return;
     }
+    if (info.themeId === BOSS_THEME) return this.openRaid();
     this.activeEnter = info;
+    this.bossOpen = false;
     const match = this.themes.find((t) => t.themeId === info.themeId);
     if (match) this.activeTheme = match;
     this.inSquare = true;
@@ -311,6 +382,8 @@ export class SquareController {
       this.players.set(p.aid, p);
     }
     this.renderer?.setRoster(players);
+    // The list of poles stays empty; asking for it makes the server send the BOSS! sign.
+    if (this.activeEnter?.themeId === BOSS_HOME) this.ask(59, new Uint8Array(0), 78).catch(() => undefined);
     this.renderOverlay();
   }
 
@@ -739,6 +812,7 @@ export class SquareController {
         </div>
       </div>
       <div class="sb-sq-mid">
+        ${this.bossOpen ? `<button id="sq-btn-boss" class="lp-boss-sign" type="button" aria-label="Boss Raid">${art('/ui_assets/UIImage_hd/homenew_topmenu_square_boss_2.png')}</button>` : ''}
         ${noticeHtml}
         ${incomingHtml}
       </div>
@@ -771,6 +845,7 @@ export class SquareController {
       this.client?.requestPlayerList();
       this.renderOverlay();
     });
+    overlay.querySelector('#sq-btn-boss')?.addEventListener('click', () => void this.callBoss());
     overlay.querySelector('#sq-btn-book')?.addEventListener('click', () => this.deps.openScreen(fishBook(this.ask)));
     overlay.querySelector('#sq-btn-switch')?.addEventListener('click', () => {
       this.pickerOpen = true;

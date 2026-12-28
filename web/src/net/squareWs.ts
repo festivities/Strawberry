@@ -1,4 +1,5 @@
 import { idToCode } from '../avatar/itemcode';
+import { BOSS_PUSH, BOSS_THEME } from './boss';
 import { decodeFisher, decodeSquareNpcs, type SquareNpc } from './fishing';
 import {
   pbAllBytes,
@@ -130,6 +131,8 @@ export interface SquareClientCallbacks {
   onHighFiveAchieved: (ev: SquareHighFiveEvent) => void;
   onPlayerList: (count: number, cap: number, profiles: SquarePlayerProfile[]) => void;
   onFisher?: (aid: string, fishing: boolean) => void;
+  /** Boss Raid messages nobody asked for. */
+  onBoss?: (msgid: number, body: Uint8Array) => void;
   onPetRide?: (aid: string, petId: number, rideState: number) => void;
 }
 
@@ -353,7 +356,7 @@ export class SquareClient {
   private sid = new Uint8Array(8);
   private loggedIn = false;
   private closedByUser = false;
-  private pendingEnter: { themeId: number; squareCode?: number } | null = null;
+  private pendingEnter: (() => void) | null = null;
   private waiting: Array<{ msgid: number; done: (b: Uint8Array) => void; fail: (e: Error) => void }> = [];
 
   constructor(cb: SquareClientCallbacks) {
@@ -363,7 +366,6 @@ export class SquareClient {
   connect(): void {
     this.closedByUser = false;
     this.loggedIn = false;
-    this.pendingEnter = null;
     if (this.ws) {
       try {
         this.ws.close();
@@ -437,7 +439,7 @@ export class SquareClient {
 
   enterSquare(themeId: number, squareCode?: number): void {
     if (!this.loggedIn) {
-      this.pendingEnter = { themeId, squareCode };
+      this.pendingEnter = () => this.enterSquare(themeId, squareCode);
       if (!this.ws || this.ws.readyState > WebSocket.OPEN) {
         this.connect();
       }
@@ -448,6 +450,12 @@ export class SquareClient {
       parts.push(pbVarint(2, squareCode));
     }
     this.sendData(2, pbConcat(...parts));
+  }
+
+  /** Follows a friend's invitation into their Square or Boss Raid. */
+  acceptInvite(aid: string): void {
+    if (this.loggedIn) this.sendData(36, pbVarint(1, BigInt(aid)));
+    else this.pendingEnter = () => this.acceptInvite(aid);
   }
 
   sendRelayStart(): void {
@@ -521,7 +529,7 @@ export class SquareClient {
     left.forEach((w) => w.fail(new Error('closed')));
   }
 
-  private sendData(msgid: number, body: Uint8Array): void {
+  sendData(msgid: number, body: Uint8Array): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(buildSquareDataFrame(this.sid, msgid, body));
   }
@@ -556,11 +564,9 @@ export class SquareClient {
           this.loggedIn = true;
           this.cb.onStatus('ready');
           this.requestThemeList();
-          if (this.pendingEnter) {
-            const p = this.pendingEnter;
-            this.pendingEnter = null;
-            this.enterSquare(p.themeId, p.squareCode);
-          }
+          const enter = this.pendingEnter;
+          this.pendingEnter = null;
+          enter?.();
         } else {
           this.cb.onStatus('error', `Square login failed (${res})`);
         }
@@ -575,7 +581,7 @@ export class SquareClient {
         // rc_room_enter_res
         const info = decodeSquareEnter(body);
         this.cb.onEnterResult(info);
-        if (info.result === SQUARE_ENTER_OK) {
+        if (info.result === SQUARE_ENTER_OK && info.themeId !== BOSS_THEME) {
           this.sendRelayStart();
         }
         break;
@@ -685,6 +691,7 @@ export class SquareClient {
         break;
       }
       default:
+        if ((Object.values(BOSS_PUSH) as number[]).includes(msgid)) this.cb.onBoss?.(msgid, body);
         break;
     }
   }
