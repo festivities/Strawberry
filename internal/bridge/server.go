@@ -25,6 +25,7 @@ type Server struct {
 	loginLimiter  *RateLimiter
 	connLimiter   *ConnLimiter
 	mux           *http.ServeMux
+	stopSaving    chan struct{}
 }
 
 // New constructs a configured Strawberry bridge Server.
@@ -62,10 +63,43 @@ func New(cfg config.Config, logger *log.Logger) *Server {
 	}
 	s.auth = newAuthCoordinator(s)
 	s.registerRoutes()
+	if cfg.SessionsFile != "" {
+		if err := s.sessions.LoadFile(cfg.SessionsFile); err != nil {
+			logger.Printf("strawberry: saved logins not read, players sign in again: %v", err)
+		}
+		s.stopSaving = make(chan struct{})
+		go s.saveSessions()
+	}
 	return s
 }
 
+// saveSessions writes changed logins to the sessions file until Close.
+func (s *Server) saveSessions() {
+	tick := time.NewTicker(saveEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.stopSaving:
+			return
+		case <-tick.C:
+			if s.sessions.dirty.Load() {
+				s.logSave()
+			}
+		}
+	}
+}
+
+func (s *Server) logSave() {
+	if err := s.sessions.Save(); err != nil {
+		s.logger.Printf("strawberry: saving logins failed: %v", err)
+	}
+}
+
 func (s *Server) Close() {
+	if s.stopSaving != nil {
+		close(s.stopSaving)
+		s.logSave()
+	}
 	s.auth.Close()
 	s.httpTransport.CloseIdleConnections()
 }

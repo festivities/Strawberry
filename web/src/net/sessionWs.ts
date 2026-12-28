@@ -28,7 +28,7 @@ export interface PushNotification {
 }
 
 export interface SessionFrameEvent {
-  type: 'configure' | 'pong' | 'kick' | 'lo' | 'chat_reply' | 'push';
+  type: 'configure' | 'pong' | 'kick' | 'taken' | 'lo' | 'chat_reply' | 'push';
   noopSeconds?: number;
   pingSeconds?: number;
   reason?: string;
@@ -42,6 +42,8 @@ export interface SessionSocketCallbacks {
   onState: (state: SessionSocketState, detail?: string) => void;
   onFrame: (ev: SessionFrameEvent) => void;
   onKick: (reason: string) => void;
+  /** Another tab of this browser took the session over. */
+  onTaken?: () => void;
   onPush?: (push: PushNotification) => void;
   /** Asked before each automatic reconnect; false once the login has ended (CONTRACT.md §1.2). */
   canReconnect?: () => Promise<boolean>;
@@ -160,6 +162,11 @@ export class SessionSocket {
       this.rejectAllPending(new Error('Signed in on another device'));
       this.setState('kicked', msg.reason ?? 'duplicate_login');
       this.cb.onKick(msg.reason ?? 'duplicate_login');
+    } else if (msg.type === 'taken') {
+      this.kicked = true; // no reconnect: the tabs would take it from each other for ever
+      this.rejectAllPending(new Error('Session socket closed'));
+      this.setState('kicked', 'taken');
+      this.cb.onTaken?.();
     } else if (msg.type === 'chat_reply' && typeof msg.txn === 'number') {
       const call = this.pending.get(msg.txn);
       if (call) {

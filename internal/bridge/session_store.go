@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -32,6 +33,7 @@ type BrowserSession struct {
 	lineID       string
 	name         string
 	lastSeen     time.Time
+	dirty        *atomic.Bool // the store's: its file is behind (nil outside a store)
 
 	// apiMu preserves native ADICMDThread=1 sequential FIFO ordering for dependent mutations.
 	apiMu sync.Mutex
@@ -40,6 +42,16 @@ type BrowserSession struct {
 	wsMu     sync.Mutex
 	wsCloser map[uint64]func()
 	wsNextID uint64
+	// chatTab tells the tab that holds the chat session that a newer tab took it; chatTabID is its wsCloser id.
+	chatTab   func()
+	chatTabID uint64
+}
+
+// changed marks the login as not yet saved.
+func (s *BrowserSession) changed() {
+	if s.dirty != nil {
+		s.dirty.Store(true)
+	}
 }
 
 type AccountSummary struct {
@@ -78,6 +90,7 @@ func (s *BrowserSession) Credentials() (avAuth, sessionKey, aid string) {
 }
 
 func (s *BrowserSession) SetAuth(uniqueCode, accessToken, avAuth, sessionKey, aid, mid, avatarUserID, lineID string) {
+	defer s.changed()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.uniqueCode = uniqueCode
@@ -95,6 +108,7 @@ func (s *BrowserSession) UpdateAVAuth(avAuth string) {
 	if avAuth == "" {
 		return
 	}
+	defer s.changed()
 	s.mu.Lock()
 	s.avAuth = avAuth
 	s.lastSeen = time.Now()
@@ -102,6 +116,7 @@ func (s *BrowserSession) UpdateAVAuth(avAuth string) {
 }
 
 func (s *BrowserSession) UpdateAvatar(aid, name, sessionKey string) {
+	defer s.changed()
 	s.mu.Lock()
 	if aid != "" {
 		s.aid = aid
@@ -134,9 +149,24 @@ func (s *BrowserSession) RegisterWS(closeFn func()) uint64 {
 	return id
 }
 
+// TakeChat makes socket id the tab that holds the chat session, and tells the tab that had it: Cherry binds one session
+// socket per account, so the older tab's chat would fail without a word.
+func (s *BrowserSession) TakeChat(id uint64, lost func()) {
+	s.wsMu.Lock()
+	old := s.chatTab
+	s.chatTab, s.chatTabID = lost, id
+	s.wsMu.Unlock()
+	if old != nil {
+		go old() // it waits for the other tab's answer
+	}
+}
+
 func (s *BrowserSession) UnregisterWS(id uint64) {
 	s.wsMu.Lock()
 	delete(s.wsCloser, id)
+	if s.chatTabID == id {
+		s.chatTab = nil
+	}
 	s.wsMu.Unlock()
 }
 
@@ -161,6 +191,7 @@ func (s *BrowserSession) ClearAuth() { s.clearAuth("") }
 func (s *BrowserSession) ClearAuthOf(sessionKey string) { s.clearAuth(sessionKey) }
 
 func (s *BrowserSession) clearAuth(only string) {
+	defer s.changed()
 	s.mu.Lock()
 	if only != "" && s.sessionKey != only {
 		s.mu.Unlock()
@@ -180,11 +211,16 @@ func (s *BrowserSession) clearAuth(only string) {
 	s.CloseAllWS()
 }
 
-// SessionStore manages active BrowserSessions in memory.
+// SessionStore manages active BrowserSessions in memory, and optionally their logins in a file (session_file.go).
 type SessionStore struct {
 	mu        sync.RWMutex
 	sessions  map[string]*BrowserSession
 	lastPrune time.Time
+
+	path   string
+	sealed map[string]sealedLogin // logins of the last run whose browsers have not come back; guarded by mu
+	dirty  atomic.Bool
+	saveMu sync.Mutex
 }
 
 // prune drops sessions nobody uses. A full store also gives up browsers that never signed in. Call with mu held.
@@ -219,6 +255,9 @@ func (st *SessionStore) Get(r *http.Request) *BrowserSession {
 	st.mu.RLock()
 	sess := st.sessions[c.Value]
 	st.mu.RUnlock()
+	if sess == nil {
+		sess = st.restore(c.Value)
+	}
 	if sess != nil {
 		sess.Touch()
 	}
@@ -232,13 +271,18 @@ func (st *SessionStore) GetOrCreate(w http.ResponseWriter, r *http.Request) *Bro
 	id := randomToken(32)
 	sess := &BrowserSession{
 		ID:       id,
+		dirty:    &st.dirty,
 		lastSeen: time.Now(),
 	}
 	st.mu.Lock()
 	st.prune(time.Now())
 	st.sessions[id] = sess
 	st.mu.Unlock()
+	setSessionCookie(w, r, id)
+	return sess
+}
 
+func setSessionCookie(w http.ResponseWriter, r *http.Request, id string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    id,
@@ -248,7 +292,6 @@ func (st *SessionStore) GetOrCreate(w http.ResponseWriter, r *http.Request) *Bro
 		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 		MaxAge:   int(sessionMaxAge.Seconds()),
 	})
-	return sess
 }
 
 func randomToken(nBytes int) string {

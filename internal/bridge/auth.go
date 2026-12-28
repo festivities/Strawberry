@@ -464,6 +464,9 @@ func (a *authCoordinator) handleBootstrap(w http.ResponseWriter, r *http.Request
 	if sess != nil {
 		summary = sess.Summary()
 	}
+	if summary != nil {
+		setSessionCookie(w, r, sess.ID) // the login lasts a day from the last visit, not from the sign-in
+	}
 	brandName := strings.TrimSpace(a.server.cfg.BrandName)
 	if brandName == "" {
 		brandName = "LINE PLAY"

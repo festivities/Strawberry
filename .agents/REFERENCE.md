@@ -111,6 +111,10 @@ Pack magics 0x20140207, 0x20161125, 0x20170728 and 0x20190712 share this layout 
 
 **Treasure World board.** `MarbleMain.plist`: 28 squares of 36.5 pt on a 292 pt ring; square 0 is the bottom left, 1-7 run right, 8-14 up, 15-21 left, 22-27 down. Types: 0 start, 1 coin, 2 exchange, 3 buff, 4 bonus, 5 secret quest, 6 trap, 7 Mystery Card, 8 broom, 9 mini-game. Cherry posts a player's quests at the first quest list request, so the board asks on entry.
 
+**Square fishing.** `NaWorldFishing::Casting` 0x1dca6a4: 1.5 s in the hand, then the float flies 1 s. `NaFSBitingGame` (`Update` 0x1dca940, `OnBtnTouched` 0x1dc7404): state 3 from 2 s, bite at `HitTime` (whole seconds), then `Difficult` ms to press; a press before the bite or none in time sends `Result` false. Float symbols of `fish.aniproj` (`NaFObjBobber::Init` 0x1e2baa8): `float_casting`, `02_float_ready`, `17_rare_fish`, `04_float_hit`, `15_success_water`, `16_fish_out`. Actor states 147 `fish_casting_1`, 148 `_2`, 149 `fish_wait`, 150 `fish_hit`, 155 `fish_success_1`, 157 `fish_fail`, 158 `fish_strike`, 193 `fish_idle`.
+
+**Clip effects (`.avc`).** A clip's `.avc` lists `<file>/<symbol>`, the avatar node, an f32 offset and a delay; fishing clips put a symbol of `avatar_effect/avatar_effect_world.aniproj` on node 7 (`r_arm_1`) at (-11, -11). `.aniproj` keys: 0 picture (shown through frame + keep), 2 anchor, 3 position, 4 scale, 5 rotation, 7 colour; y points up.
+
 **Spins.** Slot `p` stops under the arrow with the wheel turned `(9 - p) * 45 - 22.5` degrees clockwise.
 
 **Cherry behaviour worth knowing.** Garden move requests (agent 10 ch 7) are ignored from every client and Cherry simulates wandering, so Strawberry sends none. Skin tone is `"000"`..`"016"`; anything else is tone 0. A shop purchase takes one currency per request. Diary photos: multipart field `filedata`, `params` JSON with `name == oid == <aid>_<unix seconds>`, post with `imageTypeKind: "obs"`.

@@ -10,6 +10,7 @@
   "assets.avatar-data-dir": "",
   "assets.ui-assets-dir": "",
   "assets.sound-dir": "",
+  "sessions.file": "strawberry-sessions.json",
   "auth.loopback-port": 0,
   "server.trust-cloudflare": false,
   "limits.conns-per-ip": 32,

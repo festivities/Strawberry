@@ -40,6 +40,7 @@ try {
         '(^|/)\.env($|\.)',
         '\.local\.(json|toml|yaml|yml)$',
         '(^|/)strawberry\.local\.',
+        'sessions\.json',
         '(^|/)node_modules/',
         '(^|/)web/dist/'
     )

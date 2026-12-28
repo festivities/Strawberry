@@ -206,6 +206,12 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 		return ws.Write(wctx, websocket.MessageText, raw)
 	}
 
+	sess.TakeChat(wsRegID, func() {
+		_ = writeWSJSON(map[string]any{"type": "taken"})
+		cancel()
+		_ = ws.Close(websocket.StatusNormalClosure, "opened in another tab")
+	})
+
 	// Keepalive loop (default 20s; tightened if configure specifies noopSeconds).
 	pingIntervalCh := make(chan time.Duration, 1)
 	go func() {

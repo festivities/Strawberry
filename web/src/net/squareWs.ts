@@ -1,4 +1,5 @@
 import { idToCode } from '../avatar/itemcode';
+import { decodeFisher, decodeSquareNpcs, type SquareNpc } from './fishing';
 import {
   pbAllBytes,
   pbBytes,
@@ -82,6 +83,7 @@ export interface SquareEnterInfo {
   squareCode: number;
   themeId: number;
   mapFile: string;
+  npcs: SquareNpc[];
 }
 
 export interface SquareChatEvent {
@@ -127,6 +129,7 @@ export interface SquareClientCallbacks {
   onHighFiveTargets: (targets: string[]) => void;
   onHighFiveAchieved: (ev: SquareHighFiveEvent) => void;
   onPlayerList: (count: number, cap: number, profiles: SquarePlayerProfile[]) => void;
+  onFisher?: (aid: string, fishing: boolean) => void;
   onPetRide?: (aid: string, petId: number, rideState: number) => void;
 }
 
@@ -178,6 +181,7 @@ export function decodeSquareEnter(body: Uint8Array): SquareEnterInfo {
     squareCode: pbFirstNumber(body, 3),
     themeId: pbFirstNumber(body, 4),
     mapFile: pbFirstString(body, 6),
+    npcs: decodeSquareNpcs(pbFirstBytes(body, 2)),
   };
 }
 
@@ -350,6 +354,7 @@ export class SquareClient {
   private loggedIn = false;
   private closedByUser = false;
   private pendingEnter: { themeId: number; squareCode?: number } | null = null;
+  private waiting: Array<{ msgid: number; done: (b: Uint8Array) => void; fail: (e: Error) => void }> = [];
 
   constructor(cb: SquareClientCallbacks) {
     this.cb = cb;
@@ -396,6 +401,7 @@ export class SquareClient {
 
     ws.onclose = () => {
       this.loggedIn = false;
+      this.dropWaiting();
       if (!this.closedByUser) {
         this.cb.onStatus('disconnected');
       }
@@ -406,6 +412,7 @@ export class SquareClient {
     this.closedByUser = true;
     this.loggedIn = false;
     this.pendingEnter = null;
+    this.dropWaiting();
     if (this.ws) {
       try {
         if (this.ws.readyState === WebSocket.OPEN) {
@@ -490,6 +497,30 @@ export class SquareClient {
     this.sendData(24, new Uint8Array(0));
   }
 
+  /** Sends a request and resolves with the body of the reply numbered `replyId`. */
+  ask(msgid: number, body: Uint8Array, replyId: number): Promise<Uint8Array> {
+    return new Promise((resolve, reject) => {
+      if (!this.isReady()) return reject(new Error('closed'));
+      const entry = {
+        msgid: replyId,
+        done: (b: Uint8Array) => (clearTimeout(timer), resolve(b)),
+        fail: (e: Error) => (clearTimeout(timer), reject(e)),
+      };
+      const timer = setTimeout(() => {
+        this.waiting = this.waiting.filter((w) => w !== entry);
+        reject(new Error('timed out'));
+      }, 8000);
+      this.waiting.push(entry);
+      this.sendData(msgid, body);
+    });
+  }
+
+  private dropWaiting(): void {
+    const left = this.waiting;
+    this.waiting = [];
+    left.forEach((w) => w.fail(new Error('closed')));
+  }
+
   private sendData(msgid: number, body: Uint8Array): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(buildSquareDataFrame(this.sid, msgid, body));
@@ -511,6 +542,11 @@ export class SquareClient {
 
     const msgid = (frame[10] << 8) | frame[11];
     const body = frame.subarray(12);
+    const at = this.waiting.findIndex((w) => w.msgid === msgid);
+    if (at >= 0) {
+      this.waiting.splice(at, 1)[0].done(body);
+      return;
+    }
 
     switch (msgid) {
       case 0: {
@@ -580,6 +616,11 @@ export class SquareClient {
           const dir = pbFirstNumber(pos, 5);
           this.cb.onPlayerMove(aid, curX, curY, targetX, targetY, dir);
         }
+        break;
+      }
+      case 10: {
+        const f = decodeFisher(body);
+        this.cb.onFisher?.(f.aid, f.fishing);
         break;
       }
       case 11: {

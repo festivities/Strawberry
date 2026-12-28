@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseArtsItem } from './artsitem';
-import { anInterp } from './aniproj';
+import { anInterp, evaluateAniprojSymbol, type AnSymbol } from './aniproj';
 import { applyTwoToneDyePixels } from './colors';
 
 describe('artsitem & two-tone dye math', () => {
@@ -43,5 +43,15 @@ describe('artsitem & two-tone dye math', () => {
     expect(anInterp(0, 10, 30, 0.5)).toBeCloseTo(20);
     expect(anInterp(3, 0, 100, 0.5)).toBeCloseTo(25);
     expect(anInterp(4, 0, 100, 0.5)).toBeCloseTo(75);
+  });
+});
+
+describe('.aniproj frames', () => {
+  it('keeps a one-frame picture visible between whole frames', () => {
+    const prop = { frame: 0, sym: 'rod.png', keep: 0, blend: 0, px: 0, py: 0, bx: 0, by: 0, rot: 0, cr: 255, cg: 255, cb: 255, ca: 255, interp: null };
+    const still: AnSymbol = { name: 'hold', totalFrames: 1, frameTimeMs: 30, layers: [{ index: 0, procs: [{ key: 0, props: [prop] }] }] };
+    for (const ms of [0, 10, 29, 31, 1000.5]) {
+      expect(evaluateAniprojSymbol(new Map([['hold', still]]), 'hold', ms).map((d) => d.imageName)).toEqual(['rod.png']);
+    }
   });
 });

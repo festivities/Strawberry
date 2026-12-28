@@ -1,8 +1,10 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
+import { EffectSet } from '../avatar/effects';
+import { NPC_FISH_SHOP, NPC_FISHING_SPOT, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
 import { IsoView, type IsoActor } from './isoView';
-import type { Dir4, WorldPoint } from './iso';
+import { dir4, tileKey, type Dir4, type WorldPoint } from './iso';
 
 // Map edge length by theme, used until the pack itself says so.
 const MAP_SIZES: Record<number, number> = {
@@ -16,6 +18,28 @@ export function themeMapSize(themeId: number): number {
 export interface SquareRendererCallbacks {
   onActorTap: (actor: IsoActor) => void;
   onWalk: (curPx: number, curPy: number, targetPx: number, targetPy: number, dir: Dir4) => void;
+  /** The player reached a fishing spot or the bait shop they tapped. */
+  onNpc?: (npc: SquareNpc) => void;
+}
+
+/** A float drawn at its place in the water. */
+interface Float {
+  at: WorldPoint;
+  symbol: string;
+  start: number;
+}
+
+/** Symbols that play once and stay on their last frame or vanish. */
+const ONE_SHOT = new Set(['float_casting', '15_success_water']);
+
+/** The lure sign of the original's fishing shop. */
+let sign: HTMLImageElement | null = null;
+function marker(): HTMLImageElement | null {
+  if (!sign) {
+    sign = new Image();
+    sign.src = '/ui_assets/UIImage_hd/btn_yellow_fishingshop.png';
+  }
+  return sign.complete && sign.naturalWidth > 0 ? sign : null;
 }
 
 export class SquareRenderer extends IsoView {
@@ -23,6 +47,9 @@ export class SquareRenderer extends IsoView {
   private readonly pets = new Map<string, SquarePetInfo>();
   private highFive = new Set<string>();
   private whisperPartner = '';
+  private npcs: SquareNpc[] = [];
+  private readonly floats = new Map<string, Float>();
+  private readonly fishing = new EffectSet(this.cache, () => this.cdnHost, 'fish.aniproj', 'fish');
 
   constructor(canvas: HTMLCanvasElement, cb: SquareRendererCallbacks) {
     super(canvas);
@@ -46,6 +73,108 @@ export class SquareRenderer extends IsoView {
     this.mapSize = themeMapSize(themeId);
     const stem = mapFile.replace(/\.mworldpack$/i, '');
     if (stem) void this.loadMap('world', stem);
+  }
+
+  setNpcs(npcs: SquareNpc[]): void {
+    this.npcs = npcs;
+    this.floats.clear();
+  }
+
+  /** Puts an avatar in a fishing pose at `spot`, facing the water; null stands it up. */
+  setFisher(aid: string, clip: string | null, spot?: WorldPoint): void {
+    const actor = this.actors.get(aid);
+    if (!actor) return;
+    if (!clip) {
+      actor.pose = null;
+      this.floats.delete(aid);
+      return;
+    }
+    if (spot) {
+      actor.route = [];
+      actor.px = spot.px;
+      actor.py = spot.py;
+    }
+    const water = this.waterFrom(actor);
+    // The clips exist as front views only: directions 0 and 3.
+    actor.dir = dir4(water.px - actor.px, -1);
+    actor.pose = { clip, start: performance.now() };
+  }
+
+  setFloat(aid: string, symbol: string | null): void {
+    const actor = this.actors.get(aid);
+    if (!symbol || !actor) this.floats.delete(aid);
+    else this.floats.set(aid, { at: this.waterFrom(actor), symbol, start: performance.now() });
+  }
+
+  /** Someone else's status: they sit and wait with their float out, or stand up. */
+  setBusy(aid: string, fishing: boolean): void {
+    if (aid === this.localAid) return;
+    this.setFisher(aid, fishing ? 'fish_wait' : null);
+    this.setFloat(aid, fishing ? '02_float_ready' : null);
+  }
+
+  // The server names no water. `[I]`: the closest tile nobody can stand on in the lower half of the view, three to six
+  // tiles away, else three tiles straight ahead.
+  private waterFrom(from: WorldPoint): WorldPoint {
+    const t = this.pxTile(from.px, from.py);
+    // Blocked tiles under the map's furniture are no water.
+    const taken = new Set(this.mapObjects.map((o) => tileKey(Math.round(o.tx), Math.round(o.ty))));
+    let best: WorldPoint | null = null;
+    let bestAt = Infinity;
+    for (let dx = -6; dx <= 6; dx++) {
+      for (let dy = -6; dy <= 6; dy++) {
+        const far = Math.hypot(dx, dy);
+        const x = Math.round(t.tx) + dx;
+        const y = Math.round(t.ty) + dy;
+        if (far < 3 || far >= bestAt || !this.blocked.has(tileKey(x, y)) || taken.has(tileKey(x, y))) continue;
+        const p = this.tilePx(x, y);
+        if (p.py > from.py) continue;
+        best = p;
+        bestAt = far;
+      }
+    }
+    return best ?? { px: from.px + 110, py: from.py - 55 };
+  }
+
+  protected override onGroundTap(world: WorldPoint): boolean {
+    const near = this.npcs.find((n) => Math.abs(n.px - world.px) < 45 && Math.abs(n.py - world.py) < 28);
+    if (!near || !this.cb.onNpc) return false;
+    this.approach(near);
+    return true;
+  }
+
+  private approach(npc: SquareNpc): void {
+    this.walkTo({ px: npc.px, py: npc.py }, () => {
+      const me = this.actors.get(this.localAid);
+      // The disc itself is blocked, so the path ends beside it; the last step onto it is for the others to see.
+      if (me && npc.kind === NPC_FISHING_SPOT) this.cb.onWalk(me.px, me.py, npc.px, npc.py, dir4(npc.px - me.px, npc.py - me.py));
+      this.cb.onNpc?.(npc);
+    });
+  }
+
+  protected override drawOnFloor(ctx: CanvasRenderingContext2D, now: number): void {
+    for (const f of this.floats.values()) {
+      const p = this.toScreen(f.at.px, f.at.py);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      this.fishing.draw(ctx, f.symbol, now - f.start, !ONE_SHOT.has(f.symbol));
+      ctx.restore();
+    }
+  }
+
+  protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    const size = 36;
+    for (const n of this.npcs) {
+      if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_FISHING_SPOT) continue;
+      const img = marker();
+      const p = this.toScreen(n.px, n.py);
+      if (!img || p.x < -size || p.x > this.width + size || p.y < 0 || p.y > this.height + 80) continue;
+      if (this.actors.get(this.localAid)?.pose) continue;
+      const y = p.y - 34 - (n.kind === NPC_FISH_SHOP ? 14 : 4) * (1 + Math.sin(now / 320) * 0.2);
+      ctx.drawImage(img, p.x - size / 2, y - size / 2, size, size);
+      this.addHitBox(p.x - 24, y - 24, 48, 48, () => this.approach(n));
+    }
   }
 
   loadCircleMap(stem: string): void {
@@ -75,6 +204,7 @@ export class SquareRenderer extends IsoView {
 
   removePlayer(aid: string, force = false): void {
     if (aid === this.localAid && !force) return;
+    this.floats.delete(aid);
     this.actors.delete(aid);
     this.pets.delete(aid);
   }

@@ -26,6 +26,7 @@ type Config struct {
 	AvatarDataDir       string  `json:"assets.avatar-data-dir"`
 	UIAssetsDir         string  `json:"assets.ui-assets-dir"`
 	SoundAssetsDir      string  `json:"assets.sound-dir"`
+	SessionsFile        string  `json:"sessions.file"`
 	AuthLoopbackPort    int     `json:"auth.loopback-port"`
 	TrustCloudflare     bool    `json:"server.trust-cloudflare"`
 	ConnsPerIP          int     `json:"limits.conns-per-ip"`
@@ -93,6 +94,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.AvatarDataDir, "avatar-data-dir", cfg.AvatarDataDir, "optional local folder holding operator-extracted avatar_data (STRAWBERRY_AVATAR_DATA_DIR)")
 	fs.StringVar(&cfg.UIAssetsDir, "ui-assets-dir", cfg.UIAssetsDir, "optional local folder holding operator-extracted UIResource assets (STRAWBERRY_UI_ASSETS_DIR)")
 	fs.StringVar(&cfg.SoundAssetsDir, "sound-dir", cfg.SoundAssetsDir, "optional local folder holding operator-extracted LINE PLAY .ogg sound files (STRAWBERRY_SOUND_DIR)")
+	fs.StringVar(&cfg.SessionsFile, "sessions-file", cfg.SessionsFile, "optional file that keeps players signed in over a restart, encrypted per browser (STRAWBERRY_SESSIONS_FILE)")
 	fs.IntVar(&cfg.AuthLoopbackPort, "auth-loopback-port", cfg.AuthLoopbackPort, "loopback port for Cherry OAuth callback (0 = auto ephemeral) (STRAWBERRY_AUTH_LOOPBACK_PORT)")
 	fs.BoolVar(&cfg.TrustCloudflare, "trust-cloudflare", cfg.TrustCloudflare, "trust CF-Connecting-IP header behind Cloudflare (STRAWBERRY_TRUST_CLOUDFLARE)")
 	fs.IntVar(&cfg.ConnsPerIP, "limits-conns-per-ip", cfg.ConnsPerIP, "max concurrent WebSockets per browser IP (STRAWBERRY_LIMITS_CONNS_PER_IP)")
@@ -143,6 +145,9 @@ func applyEnv(cfg *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_SOUND_DIR")); v != "" {
 		cfg.SoundAssetsDir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_SESSIONS_FILE")); v != "" {
+		cfg.SessionsFile = v
 	}
 	if v, ok := parseEnvInt("STRAWBERRY_AUTH_LOOPBACK_PORT"); ok {
 		cfg.AuthLoopbackPort = v

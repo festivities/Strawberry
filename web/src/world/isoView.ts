@@ -49,6 +49,8 @@ export interface IsoActor {
   onArrive?: () => void;
   bubble: { text: string; until: number; whisper: boolean } | null;
   action: { clip: string; start: number } | null;
+  /** A clip held until it is changed, such as fishing; the avatar does not walk meanwhile. */
+  pose?: { clip: string; start: number } | null;
 }
 
 export interface PlacedObject {
@@ -206,6 +208,8 @@ export abstract class IsoView {
   protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number): void {}
   /** Drawn on the bare ground, under every object. */
   protected drawUnderlay(_ctx: CanvasRenderingContext2D): void {}
+  /** Drawn on the floor art (which may be water), under everything that stands. */
+  protected drawOnFloor(_ctx: CanvasRenderingContext2D, _now: number): void {}
   protected drawOverlay(_ctx: CanvasRenderingContext2D, _now: number): void {}
   protected nameStyle(actor: IsoActor): { fill: string; prefix?: string } {
     return { fill: actor.isLocal ? '#fff36b' : '#ffffff' };
@@ -393,7 +397,7 @@ export abstract class IsoView {
 
   walkTo(target: WorldPoint, onArrive?: () => void): void {
     const local = this.actors.get(this.localAid);
-    if (!local) return;
+    if (!local || local.pose) return;
     const blocked = this.blockedNow();
     const start = this.pxTile(local.px, local.py);
     const last = this.mapSize - 1;
@@ -462,8 +466,8 @@ export abstract class IsoView {
       a.animation = actor.action?.clip ?? 'idle';
       a.animationStart = actor.action?.start ?? 0;
     } else {
-      a.animation = 'idle';
-      a.animationStart = 0;
+      a.animation = actor.pose?.clip ?? 'idle';
+      a.animationStart = actor.pose?.start ?? 0;
     }
   }
 
@@ -727,6 +731,7 @@ export abstract class IsoView {
     flat.sort(byTile);
     solid.sort(byTile);
     for (const { o, s } of flat) this.drawSprite(ctx, s, o);
+    this.drawOnFloor(ctx, now);
     this.drawMarker(ctx, now);
 
     const shown = this.showActors ? [...this.actors.values()].sort((a, b) => b.py - a.py) : [];

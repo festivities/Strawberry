@@ -41,6 +41,8 @@ export type GameSfx =
   | 'gather'
   | 'fish_hit'
   | 'fish_get'
+  | 'fish_cast'
+  | 'fish_miss'
   | 'reward'
   | 'dice'
   | 'square_entry'
@@ -95,6 +97,8 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   visit: ['FX_visit_random_st.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   gather: ['fx_gd_essence.ogg', 'FX_click_st.ogg'],
   fish_hit: ['fx_gd_fishinghit.ogg', 'fx_fish_hit.ogg', 'FX_click_st.ogg'],
+  fish_cast: ['fx_fish_casting.ogg', 'FX_click_st.ogg'],
+  fish_miss: ['fx_fish_miss.ogg', 'fx_fish_fail.ogg', 'FX_click_st.ogg'],
   fish_get: ['fx_fish_get.ogg', 'FX_quest_complete_st.ogg'],
   reward: ['FX_quest_complete_st.ogg', 'FX_buy_complete_st.ogg'],
   dice: ['fx_tw_diceplay.ogg', 'FX_click_st.ogg'],

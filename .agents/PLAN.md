@@ -77,6 +77,14 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 - Fixed on the way: map packs of versions 2014-02-07, 2016-11-25 and 2017-07-28 were refused, so older Squares and all Circle rooms had no map; a Garden request sent while the Garden reloaded was dropped by the server and timed out.
 - Not reached in the lab: a finished Circle point step or mission claim, the season-end screen of Treasure World, the broken-link resume of a Circle room, a full exchange square's Gem reset.
 
+**Third batch, 2026-12-28, done `[V]` in the lab:**
+- Logins survive a bridge restart with `sessions.file` set (`internal/bridge/session_file.go`): each entry is AES-256-GCM sealed with a key made from the browser's `SB_SID` cookie; `uniqueCode` and `accessToken` are never written. Saved within 5 s of a change and at shutdown. The cookie now lasts a day from the last visit. Without the option, sessions stay in memory only.
+- One tab per login: the newest takes the chat session, the older one stops its rooms and offers "Use here" (bridge message `taken`).
+- Garden, room and Square connect again after a lost connection; the studio keeps its unsaved outfit.
+- Square fishing on Treasure Island (`net/fishing.ts`, `ui/fishing.ts`, `ui/screens/fishing.ts`): cast, bite, result, paid second try at a lost rare fish, fish book, bait shop; others see the angler. The pole and the float play the original `.aniproj` files (`avatar/effects.ts`).
+- Fixed: a one-frame picture in an `.aniproj` vanished between whole frames (also in item effects).
+- Limits: the server never tells which bait is in use, so "IN USE" shows only right after choosing it. The float's place in the water is `[I]`. Someone who enters the Square later sees an angler standing: Cherry sends the state only at the cast.
+
 **User decisions 2026-12-28:** goal is feature parity with the official clients. Leave out of MENU: VIP, Charge, Notices, LINE Official Account, Fashionistas Unite!, Cherry's Special Lesson, Cherry's Tips. Leave out of SHOP: Story, Select.
 
 **Parity gaps, next in order:**
@@ -85,8 +93,8 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
 4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
 5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
-6. Square fishing, boss, race, soccer; selling items back; profile picture and profile editing.
-7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in. A bridge restart signs every browser out (sessions are in memory). Two tabs of one login: Cherry binds the chat session to the newer one, and the older tab's chat calls fail without a message.
+6. Square boss fishing, race, soccer; the Boss Coin exchange; selling items back; profile picture and profile editing.
+7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 
 ---
 

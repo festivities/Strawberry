@@ -94,6 +94,7 @@ describe('Square isometric math and Agent 7 codecs', () => {
       squareCode: 4242,
       themeId: 6,
       mapFile: '2108176000',
+      npcs: [],
     });
 
     const petFeat = pbConcat(

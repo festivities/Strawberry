@@ -255,7 +255,7 @@ function collectDraws(
     for (const p of symProc.props) {
       if (p.frame > t) continue;
       const end = p.keep < 0 ? Number.MAX_SAFE_INTEGER : p.frame + p.keep;
-      if (t <= end) key = p;
+      if (Math.floor(t) <= end) key = p; // a picture stays through its whole last frame
     }
     if (!key) continue;
 

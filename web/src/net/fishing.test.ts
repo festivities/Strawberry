@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { pressResult } from '../ui/fishing';
+import { decodeCatch, decodeSquareNpcs, NPC_FISHING_SPOT } from './fishing';
+import { pbBytes, pbConcat, pbString, pbVarint } from './proto';
+
+describe('Square fishing', () => {
+  it('loses the fish on an early or a late press', () => {
+    const cast = { wait: 3000, hook: 2000, rare: false };
+    expect([0, 3000, 3001, 5000, 5001].map((at) => pressResult(cast, at))).toEqual(['early', 'early', 'hit', 'hit', 'late']);
+  });
+
+  it('reads the spots of a Square', () => {
+    const spot = pbConcat(
+      pbVarint(1, 7),
+      pbBytes(2, pbConcat(pbBytes(1, pbVarint(1, NPC_FISHING_SPOT)), pbVarint(5, 120401834))),
+      pbVarint(10, 5000),
+      pbVarint(11, 2880),
+    );
+    expect(decodeSquareNpcs(pbBytes(1, pbBytes(2, spot)))).toEqual([{ serial: 7, kind: NPC_FISHING_SPOT, px: 5000, py: 2880 }]);
+    expect(decodeSquareNpcs(null)).toEqual([]);
+  });
+
+  it('reads a catch, and the offer after a lost rare fish', () => {
+    const got = decodeCatch(pbConcat(pbVarint(1, 10), pbVarint(2, 393220), pbVarint(4, 5), pbString(7, 'Loach +5 Gems'), pbVarint(8, 1), pbString(9, 'a.png')));
+    expect(got).toMatchObject({ caught: true, gems: 5, name: 'Loach +5 Gems', level: 1, image: 'a.png', baitGone: false, retry: 0 });
+    const lost = decodeCatch(pbConcat(pbVarint(2, 0), pbVarint(17, 1), pbVarint(23, 1), pbBytes(31, pbConcat(pbVarint(1, 1), pbVarint(2, 1250)))));
+    expect(lost).toMatchObject({ caught: false, baitGone: true, retry: 1250 });
+  });
+});

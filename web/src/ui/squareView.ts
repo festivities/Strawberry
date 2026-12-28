@@ -21,7 +21,11 @@ import {
   type SquareWhisperEvent,
 } from '../net/squareWs';
 import { resolveAssetUrl } from '../net/urls';
+import { NPC_FISHING_SPOT, type SquareAsk, type SquareNpc } from '../net/fishing';
 import type { IsoActor } from '../world/isoView';
+import { FishingGame } from './fishing';
+import { baitShop, fishBook } from './screens/fishing';
+import type { Screen } from './screens/host';
 import { art, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
 import { SquareRenderer } from '../world/squareRenderer';
 
@@ -30,6 +34,7 @@ export interface SquareControllerDeps {
   onBalanceChanged: () => void;
   onVisitGarden: (aid: string, name?: string) => void;
   onVisitRoom: (aid: string, name?: string) => void;
+  openScreen: (screen: Screen) => void;
 }
 
 interface ChatLogItem {
@@ -61,6 +66,8 @@ export class SquareController {
   private activeTheme: SquareThemeInfo | null = null;
   private activeEnter: SquareEnterInfo | null = null;
   private inSquare = false;
+  private fishing: FishingGame | null = null;
+  private readonly ask: SquareAsk = (m, b, r) => (this.client ? this.client.ask(m, b, r) : Promise.reject(new Error('closed')));
   private pickerOpen = true;
   private codeInput = '';
 
@@ -95,6 +102,7 @@ export class SquareController {
       <div class="sb-sq-root">
         <canvas id="sb-sq-canvas" class="sb-sq-canvas"></canvas>
         <div id="sb-sq-overlay" class="sb-sq-overlay"></div>
+        <div id="sb-sq-fishing" class="lp-fishing"></div>
       </div>
     `;
 
@@ -107,6 +115,10 @@ export class SquareController {
       onWalk: (curPx, curPy, targetPx, targetPy, dir) => {
         this.client?.sendMove(curPx, curPy, targetPx, targetPy, dir);
       },
+      onNpc: (npc) => {
+        if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
+        else this.deps.openScreen(baitShop(this.ask));
+      },
     });
     this.renderer.setCdnHost(this.deps.cdnHost());
     this.renderer.setLocalAid(this.selfAid);
@@ -118,6 +130,9 @@ export class SquareController {
             this.showNotice('err', detail);
           }
           if (status === 'disconnected') {
+            void this.fishing?.leave(true);
+            this.fishing = null;
+            delete this.container?.dataset.fishing;
             this.inSquare = false;
             this.pickerOpen = true;
           }
@@ -150,6 +165,7 @@ export class SquareController {
         },
         onHighFiveAchieved: (ev) => this.handleHighFiveAchieved(ev),
         onPlayerList: (_count, cap, profiles) => this.handlePlayerList(cap, profiles),
+        onFisher: (aid, fishing) => this.renderer?.setBusy(aid, fishing),
         onPetRide: (aid, petId, rideState) => {
           this.renderer?.updatePetRide(aid, petId, rideState);
         },
@@ -162,6 +178,7 @@ export class SquareController {
       this.client.requestThemeList();
       if (this.inSquare && this.activeEnter) {
         this.renderer.loadSquareMap(this.activeEnter.themeId, this.activeEnter.mapFile);
+        this.renderer.setNpcs(this.activeEnter.npcs);
         this.renderer.setRoster([...this.players.values()]);
         this.renderer.setHighFiveTargets(this.highFiveTargets);
         this.renderer.setWhisperPartner(this.whisperPartnerAid);
@@ -172,6 +189,8 @@ export class SquareController {
   }
 
   unmount(): void {
+    void this.fishing?.leave();
+    this.fishing = null;
     this.renderer?.destroy();
     this.renderer = null;
     this.container = null;
@@ -215,6 +234,24 @@ export class SquareController {
     this.resetWhisperLocal();
     this.client?.enterSquare(theme.themeId, squareCode);
     this.renderOverlay();
+  }
+
+  private startFishing(npc: SquareNpc): void {
+    const host = this.container?.querySelector<HTMLElement>('#sb-sq-fishing');
+    if (!host || !this.renderer || this.fishing) return;
+    this.actorPopup = null;
+    this.container!.dataset.fishing = 'true';
+    this.fishing = new FishingGame(host, npc, {
+      ask: this.ask,
+      scene: this.renderer,
+      aid: this.selfAid,
+      cdnHost: this.deps.cdnHost(),
+      onGems: () => this.deps.onBalanceChanged(),
+      onLeave: () => {
+        this.fishing = null;
+        delete this.container?.dataset.fishing;
+      },
+    });
   }
 
   private leaveCurrentSquare(): void {
@@ -262,6 +299,7 @@ export class SquareController {
     this.pickerOpen = false;
     this.chatLog = [];
     this.renderer?.loadSquareMap(info.themeId, info.mapFile);
+    this.renderer?.setNpcs(info.npcs);
     soundEngine.setSceneBgm(squareThemeBgm(info.themeId));
     soundEngine.playSfx('square_entry');
     this.renderOverlay();
@@ -695,6 +733,7 @@ export class SquareController {
         </div>
         <div class="sb-garden-top-actions">
           <button id="sq-player-count" class="lp-top" type="button" aria-label="Members">${icon('home_380_icon_friends')}<span>${this.players.size}/${this.roomCap}</span></button>
+          ${this.activeEnter?.npcs.some((n) => n.kind === NPC_FISHING_SPOT) ? `<button id="sq-btn-book" class="lp-top" type="button">${art('/ui_assets/UIImage_hd/btn_yellow_fishingshop.png', 'lp-coin')}Fish</button>` : ''}
           <button id="sq-btn-switch" class="lp-top" type="button">${icon('home_380_playsub_btn_square')}Square</button>
           <button id="sq-btn-leave" class="lp-top" type="button">${icon('room_party_end_icon')}Leave</button>
         </div>
@@ -732,6 +771,7 @@ export class SquareController {
       this.client?.requestPlayerList();
       this.renderOverlay();
     });
+    overlay.querySelector('#sq-btn-book')?.addEventListener('click', () => this.deps.openScreen(fishBook(this.ask)));
     overlay.querySelector('#sq-btn-switch')?.addEventListener('click', () => {
       this.pickerOpen = true;
       this.client?.requestThemeList();

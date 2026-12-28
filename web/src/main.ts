@@ -20,7 +20,7 @@ import {
 } from './net/socialApi';
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController } from './ui/dressupView';
-import { errorText, esc, icon } from './ui/dom';
+import { ask, errorText, esc, icon } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { diaryScreen } from './ui/screens/diary';
 import { butlerScreen } from './ui/screens/garden';
@@ -87,6 +87,8 @@ let squareCtrl: SquareController | null = null;
 let screens: ScreenHost | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let pendingRoomTarget: { aid: string; name?: string } | null = null;
+/** The chat session dropped and has not come back yet. */
+let lostConnection = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function installVisualViewportTracking(): void {
@@ -179,14 +181,24 @@ function initShell(): void {
 
   sessionWs = new SessionSocket({
     onState: (wsState) => {
+      if (wsState === 'disconnected' && state.wsState === 'connected') lostConnection = true;
       state.wsState = wsState;
       renderTopHud();
+      // The scene's own socket fell with the network: enter again. The studio keeps its unsaved outfit.
+      if (wsState === 'connected' && lostConnection) {
+        lostConnection = false;
+        if (state.activeTab !== 'dressup' && state.activeTab !== 'dm') render();
+      }
     },
     onFrame: () => {},
     onPush: (push) => {
       handleGlobalPush(push);
     },
     onKick: () => signedOut('This account was signed in on another device. Please log in again.'),
+    onTaken: () => {
+      leaveScenes();
+      void ask('The game is open in another tab.', 'Use here', null).then(() => location.reload());
+    },
     canReconnect: verifySession,
   });
 
@@ -234,6 +246,7 @@ function initShell(): void {
   });
 
   squareCtrl = new SquareController({
+    openScreen: (screen) => screens?.open(screen),
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
       void refreshBalances();
@@ -290,13 +303,18 @@ function initShell(): void {
   });
 }
 
-function signedOut(message: string | null): void {
-  sessionWs?.disconnect();
+/** Closes every live room and screen. */
+function leaveScenes(): void {
   social?.reset();
   garden?.reset();
   roomCtrl?.reset();
   squareCtrl?.reset();
   screens?.close();
+}
+
+function signedOut(message: string | null): void {
+  sessionWs?.disconnect();
+  leaveScenes();
   stage?.setAvatar(null);
   state.account = null;
   state.photo = null;

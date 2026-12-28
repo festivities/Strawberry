@@ -7,6 +7,7 @@
 
 import { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
+import { ANIMAL_CLIPS, EffectSet, ROD_NODE, ROD_OFFSET, ROD_SYMBOLS } from './effects';
 import { parseAniprojXml, evaluateAniprojSymbol, type AnSymbol } from './aniproj';
 import { parseArtsItem, type ArtsItemPart, type ParsedArtsItem } from './artsitem';
 import { parseAvb, sampleAvbNode, type AvbFile } from './avb';
@@ -98,6 +99,8 @@ interface AvTreeNode {
   flip: boolean;
   z: number;
   kids: Array<{ z: number; node: AvTreeNode }>;
+  /** Draws an effect in place of a picture, y down from the node's origin. */
+  paint?: (ctx: CanvasRenderingContext2D) => void;
 }
 
 function mulAvMat(m: AvMat, n: AvMat): AvMat {
@@ -139,6 +142,7 @@ function addChildAv(parent: AvTreeNode, child: AvTreeNode, z: number): void {
 export class AvatarEngine {
   private readonly cache = new AssetCache(256);
   private cdnHost = '';
+  private readonly worldEffects = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avatar_effect_world.aniproj', 'avatar_effect');
   private readonly bodyPromises = new Map<string, Promise<BodyRigAssets | null>>();
   private readonly bodyLoaded = new Map<string, BodyRigAssets>();
   private readonly itemPromises = new Map<string, Promise<LoadedItemBundle | null>>();
@@ -213,7 +217,7 @@ export class AvatarEngine {
 
   /** Seconds one pass of a front clip takes; null until it has loaded. */
   clipDuration(animal: boolean, name: string): number | null {
-    return this.clip(animal ? 'a' : 'h', 'f', name)?.duration ?? null;
+    return this.clip(animal ? 'a' : 'h', 'f', animal ? (ANIMAL_CLIPS[name] ?? name) : name)?.duration ?? null;
   }
 
   private ensureBody(set: 'h' | 'a', view: 'f' | 'b'): Promise<BodyRigAssets | null> {
@@ -455,7 +459,8 @@ export class AvatarEngine {
     if (!rig) return false;
 
     const timeSec = (timeMs - (this.appearance.animationStart ?? 0)) * 0.001;
-    const clipName = this.appearance.animation ?? 'idle';
+    const asked = this.appearance.animation ?? 'idle';
+    const clipName = this.appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
     const animFile = (clipName !== 'idle' && this.clip(set, back ? 'b' : 'f', clipName)) || rig.idle;
 
     // Resolve worn items, base clothes fallback, hat hairMask, and body tint.
@@ -674,6 +679,16 @@ export class AvatarEngine {
       }
     }
 
+    const rod = ROD_SYMBOLS[asked];
+    const hand = nodes[ROD_NODE];
+    if (rod && hand) {
+      addChildAt(
+        hand,
+        { ...clone(null), x: ROD_OFFSET, y: ROD_OFFSET, z: 1, paint: (c) => this.worldEffects.draw(c, rod, timeSec * 1000) },
+        1,
+      );
+    }
+
     // Draw ground shadow first.
     if (rig.shadow) {
       const sw = (rig.shadow.naturalWidth || rig.shadow.width) * scale;
@@ -723,6 +738,13 @@ export class AvatarEngine {
         originY - scale * (m.d * node.h + m.ty),
       );
       ctx.drawImage(node.img, 0, 0, node.w, node.h);
+      ctx.restore();
+    }
+
+    if (node.paint) {
+      ctx.save();
+      ctx.transform(scale * m.a, -scale * m.c, -scale * m.b, scale * m.d, originX + scale * m.tx, originY - scale * m.ty);
+      node.paint(ctx);
       ctx.restore();
     }
 

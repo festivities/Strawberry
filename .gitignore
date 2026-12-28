@@ -54,6 +54,10 @@ secrets/
 .env
 .env.*
 
+# Saved logins (sessions.file)
+*sessions.json
+*sessions.json.*.tmp
+
 # Operator-local configuration (endpoint, ports, CDN host, secrets)
 strawberry.local.*
 *.local.json
