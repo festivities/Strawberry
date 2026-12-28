@@ -142,7 +142,14 @@ export interface GachaRow {
   discountedPrice: number;
   bundleGachaQuantity: number;
   bundlePrice: number;
+  bundleDiscountedPrice: number;
 }
+
+/** What one play or a bundle costs now; an Avatar Birthday lowers both for a week. */
+export const gachaCost = (g: GachaRow, bundle: boolean): { price: number; was: number } => {
+  const [was, low] = bundle ? [g.bundlePrice, g.bundleDiscountedPrice] : [g.price, g.discountedPrice];
+  return { price: low > 0 && low < was ? low : was, was };
+};
 
 export interface GachaReward {
   itemCode: string;
@@ -168,10 +175,10 @@ export const gachaItems = async (id: number): Promise<GachaItem[]> =>
   (await api<{ items: Array<{ collection?: { collectionItems?: GachaItem[] } }> }>(`/v4/shop/gacha/detail/target/${id}`)).items[0]?.collection?.collectionItems ?? [];
 
 export async function playGacha(g: GachaRow, bundle: boolean): Promise<GachaReward[]> {
-  if (!bundle) return [await api<GachaReward>('/v4/purchase/gacha/coin', { gachaId: g.gachaId, price: g.price })];
+  if (!bundle) return [await api<GachaReward>('/v4/purchase/gacha/coin', { gachaId: g.gachaId, price: gachaCost(g, false).price })];
   const reply = await api<{ gachaRewardLogs: GachaReward[] }>('/v4/purchase/gacha/multi', {
     gachaId: g.gachaId,
-    price: g.bundlePrice,
+    price: gachaCost(g, true).price,
   });
   return reply.gachaRewardLogs;
 }
@@ -184,6 +191,8 @@ export interface MailRow {
   title: string;
   content: string;
   sent: string;
+  /** Epoch milliseconds; the server drops the gift then. */
+  expireDate: string;
   senderAvatar: { name: string };
 }
 
@@ -195,18 +204,20 @@ export interface NewsRow {
   regDate: string;
   avatarId: string;
   name: string;
+  /** Empty for a player without a photo. */
+  photo: string;
 }
 
 export async function newsList(): Promise<NewsRow[]> {
   const { alertList } = await api<{ alertList: Array<{ type: string; regDate: string; data: string }> }>('/v4/noti/lists');
   return (alertList ?? []).map((a) => {
-    let data: Partial<NewsRow> = {};
+    let data: Partial<NewsRow & { obsProfileImagePath: string }> = {};
     try {
-      data = JSON.parse(a.data) as Partial<NewsRow>;
+      data = JSON.parse(a.data) as typeof data;
     } catch {
       // A row without data still shows its text.
     }
-    return { type: a.type, regDate: a.regDate, avatarId: data.avatarId ?? '', name: data.name ?? '' };
+    return { type: a.type, regDate: a.regDate, avatarId: data.avatarId ?? '', name: data.name ?? '', photo: data.obsProfileImagePath ?? '' };
   });
 }
 
@@ -510,6 +521,8 @@ export const removeAvatar = (aid: string, key: string, code: string) => api<bool
 export interface BestPost {
   image: string;
   description: string;
+  /** The poster's photo, without the leading slash. */
+  icnImage: string;
   postAvatarId: string;
   postAvatarName: string;
 }

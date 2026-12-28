@@ -30,6 +30,10 @@ export function art(url: string, className = '', fallback = ''): string {
   return `<img class="${className}" src="${esc(url)}"${next} alt="" onerror="${onerror}" />`;
 }
 
+/** A player's round picture; the original's blank face without one. */
+export const face = (path?: string | null): string =>
+  `<span class="sb-ava-circle">${art(path?.startsWith('/') ? path : '/ui_assets/UIImage_hd/avatar_40.png', '', '/ui_assets/UIImage_hd/avatar_40.png')}</span>`;
+
 /** The original's wording for a failure; transport details never reach the player. */
 export function errorText(err: unknown, fallback = 'An error has occurred. Please try again.'): string {
   const text = err instanceof Error ? err.message : '';

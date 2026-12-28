@@ -20,11 +20,12 @@ import {
   writeDiary,
   writeGuestbook,
   type DiaryIntro,
+  type BestPost,
   type DiaryPost,
 } from '../../net/gameApi';
 import { fetchProfile, formatChatTime, resolveProfilePhotoUrl } from '../../net/socialApi';
 import { sendReport, type Subject } from '../../net/safety';
-import { art, ask, errorText, esc, icon, tell } from '../dom';
+import { art, ask, errorText, esc, face, icon, tell } from '../dom';
 import { reportAvatar } from '../report';
 import { type Screen, type ScreenHost } from './host';
 
@@ -51,17 +52,17 @@ function shared(p: DiaryPost): string {
 
 const report = (aid: string, name: string, subject: Subject): Promise<boolean> => reportAvatar(aid, name, (c) => sendReport(aid, subject, c));
 
-function postCard(p: DiaryPost, me: string): string {
+function postCard(p: DiaryPost, me: string, picture: string | null): string {
+  const more = p.avatarId === me ? 'erase' : 'report';
   return `
     <article class="lp-post" data-no="${esc(p.diaryNo)}">
-      <header><strong>${esc(p.nickname)}</strong><time>${esc(when(p.regDate))}${p.openState === 'public' ? '' : ' · Private'}</time>
-        ${p.avatarId === me ? `<button class="lp-link" type="button" data-act="erase">Delete</button>` : '<button class="lp-link" type="button" data-act="report">Report</button>'}
-      </header>
-      ${p.blind ? '<p class="sb-hint">Hidden Diary entry</p>' : `${p.images.map((i) => art(photo(i.imageUrl), 'lp-post-photo')).join('')}<p>${esc(p.content)}</p>${shared(p)}`}
+      <header>${face(picture)}<strong>${esc(p.nickname)}</strong><time>${esc(when(p.regDate))}${p.openState === 'public' ? '' : ' · Private'}</time></header>
+      ${p.blind ? '<p class="sb-hint">Hidden Diary entry</p>' : `${p.images.map((i) => art(photo(i.imageUrl), 'lp-post-photo')).join('')}${p.content ? `<p>${esc(p.content)}</p>` : ''}${shared(p)}`}
       <footer>
-        <button type="button" data-act="like" aria-pressed="${p.myLikeType > 0}">${icon('diary2_profile_heart')}<span>${p.likeCount}</span></button>
-        <button type="button" data-act="comments">${icon('home_380_icon_chat')}<span>${p.commentCount}</span></button>
-        ${p.avatarId !== me && p.openState === 'public' && !p.blind ? `<button type="button" data-act="share">Share${p.scrapCount ? ` ${p.scrapCount}` : ''}</button>` : ''}
+        <button type="button" data-act="like" aria-pressed="${p.myLikeType > 0}" aria-label="Like">${uiArt('btn_list_like01')}<span>${p.likeCount || ''}</span></button>
+        <button type="button" data-act="comments" aria-label="Comment">${uiArt('btn_list_comment01')}<span>${p.commentCount || ''}</span></button>
+        ${p.avatarId !== me && p.openState === 'public' && !p.blind ? `<button type="button" data-act="share" aria-label="Share">${uiArt('btn_list_share01')}<span>${p.scrapCount || ''}</span></button>` : ''}
+        <button type="button" data-act="${more}" aria-label="${more === 'erase' ? 'Delete' : 'Report'}">${uiArt('btn_list_more01')}</button>
       </footer>
     </article>`;
 }
@@ -111,8 +112,8 @@ export function diaryScreen(aid: string, name: string): Screen {
         const page = document.createElement('div'); // a late answer for another tab must not land here
         page.className = 'lp-diary';
         body.querySelector('.lp-diary')!.replaceWith(page);
-        if (id === 'list') void entries(page, host, aid, { erased });
-        else if (id === 'thumbnail') void album(page, host, aid);
+        if (id === 'list') void entries(page, host, aid, { erased, picture: pic });
+        else if (id === 'thumbnail') void album(page, host, aid, pic);
         else if (id === 'guestbook') void guests(page, host, aid);
         else void about(page, aid, player);
       };
@@ -145,7 +146,7 @@ const introScreen = (intro: DiaryIntro): Screen => ({
   },
 });
 
-async function album(page: HTMLElement, host: ScreenHost, aid: string): Promise<void> {
+async function album(page: HTMLElement, host: ScreenHost, aid: string, picture: string | null): Promise<void> {
   page.innerHTML = '<div class="sb-empty">Loading</div>';
   let posts: DiaryPost[] = [];
   let last = true;
@@ -169,16 +170,17 @@ async function album(page: HTMLElement, host: ScreenHost, aid: string): Promise<
   draw();
   page.onclick = async (e) => {
     const btn = (e.target as Element).closest<HTMLElement>('button');
-    if (btn?.dataset.i) host.open(entryScreen(posts[Number(btn.dataset.i)]));
+    if (btn?.dataset.i) host.open(entryScreen(posts[Number(btn.dataset.i)], picture));
     else if (btn && (await more())) draw();
   };
 }
 
-const entryScreen = (post: DiaryPost): Screen => ({
+const entryScreen = (post: DiaryPost, picture: string | null): Screen => ({
   title: 'Diary',
+  look: 'lp-theme-diary',
   draw(body, host) {
     body.innerHTML = '<div class="lp-diary"></div>';
-    void entries(body.firstElementChild as HTMLElement, host, post.avatarId, { only: post, erased: () => host.back() });
+    void entries(body.firstElementChild as HTMLElement, host, post.avatarId, { only: post, erased: () => host.back(), picture });
   },
 });
 
@@ -201,7 +203,7 @@ async function about(page: HTMLElement, aid: string, player: { name: string; int
 }
 
 /** The entries of a Diary, or `only` one of them. */
-async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only, erased }: { only?: DiaryPost; erased: () => void }): Promise<void> {
+async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only, erased, picture }: { only?: DiaryPost; erased: () => void; picture: string | null }): Promise<void> {
   const me = host.game.aid();
   page.innerHTML = '<div class="sb-empty">Loading</div>';
   let posts: DiaryPost[] = only ? [only] : [];
@@ -210,7 +212,7 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string, { only,
   const draw = () => {
     page.innerHTML = `
       ${aid === me && !only ? `<button class="lp-btn lp-btn-coral lp-write" type="button" data-act="write">Diary Entry</button>` : ''}
-      ${posts.length ? posts.map((p) => postCard(p, me)).join('') : '<div class="sb-empty">No entries.</div>'}
+      ${posts.length ? posts.map((p) => postCard(p, me, picture)).join('') : '<div class="sb-empty">No entries.</div>'}
       ${last ? '' : '<button class="lp-btn lp-btn-white" type="button" data-act="more">More</button>'}`;
   };
   draw();
@@ -409,14 +411,35 @@ export const todaysBest: Screen = {
   look: 'lp-theme-hotpost',
   async draw(body, host) {
     const posts = await bestPosts();
-    body.innerHTML = posts.length
-      ? `<div class="lp-best">${posts.map((p, i) => `<button type="button" data-i="${i}">${art(photo(p.image))}<strong>${i + 1}. ${esc(p.postAvatarName)}</strong></button>`).join('')}</div>`
-      : '<div class="sb-empty">No entries.</div>';
-    body.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const p = posts[Number(b.dataset.i)];
-        host.open(diaryScreen(p.postAvatarId, p.postAvatarName));
-      }),
-    );
+    let mode: 'list' | 'album' = 'album';
+    const show = () => {
+      const tab = (id: typeof mode, label: string) =>
+        `<button type="button" data-mode="${id}" aria-label="${label}" aria-pressed="${mode === id}">${uiArt(`today_hot_post_mu_${id}_icon_${mode === id ? 'on' : 'off'}`)}</button>`;
+      const picture = (p: BestPost) => (p.image ? art(photo(p.image)) : uiArt('diary_photo_default'));
+      body.innerHTML = `
+        <nav class="lp-best-modes">${tab('list', 'List')}${tab('album', 'Photo')}</nav>
+        ${
+          !posts.length
+            ? '<div class="sb-empty">No entries.</div>'
+            : mode === 'album'
+              ? `<div class="lp-album">${posts.map((p, i) => `<button type="button" data-i="${i}" aria-label="${i + 1}. ${esc(p.postAvatarName)}">${picture(p)}</button>`).join('')}</div>`
+              : `<div class="lp-diary">${posts
+                  .map((p, i) => `<button class="lp-post" type="button" data-i="${i}"><header>${face(p.icnImage && `/${p.icnImage}`)}<strong>${esc(p.postAvatarName)}</strong></header><span class="lp-post-photo">${picture(p)}</span>${p.description ? `<p>${esc(p.description)}</p>` : ''}</button>`)
+                  .join('')}</div>`
+        }`;
+      body.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) =>
+        b.addEventListener('click', () => {
+          mode = b.dataset.mode as typeof mode;
+          show();
+        }),
+      );
+      body.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const p = posts[Number(b.dataset.i)];
+          host.open(diaryScreen(p.postAvatarId, p.postAvatarName));
+        }),
+      );
+    };
+    show();
   },
 };

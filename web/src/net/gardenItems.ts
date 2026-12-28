@@ -93,7 +93,7 @@ const craftState = (b: Uint8Array): CraftState => ({
   smiles: pbFirstNumber(b, 10),
 });
 
-export async function loadAtelier(ask: GardenRequest): Promise<{ state: CraftState; themes: CraftTheme[] }> {
+export async function loadAtelier(ask: GardenRequest): Promise<{ state: CraftState; themes: CraftTheme[]; materials: number }> {
   const body = await ask(29, NONE, 34);
   return {
     state: craftState(sub(body, 2)),
@@ -104,6 +104,8 @@ export async function loadAtelier(ask: GardenRequest): Promise<{ state: CraftSta
       banner: pbFirstString(t, 12),
       icon: pbFirstString(t, 13),
     })),
+    /** The theme behind the MATERIAL button. */
+    materials: pbFirstNumber(body, 4),
   };
 }
 

@@ -4,6 +4,7 @@ import {
   buyRows,
   buySet,
   dyeBaseShopItems,
+  gachaCost,
   gachaItems,
   gachaList,
   giftItems,
@@ -331,7 +332,7 @@ export const gachaShop: Screen = {
           top
             ? `<button class="lp-gm-top" type="button" data-i="0"><span>${banner(top, host)}</span><h2>${esc(top.gachaName)}</h2><p>${esc(top.gachaDesc)}</p></button>
                ${rest
-                 .map((g, i) => `<button class="lp-gm-row" type="button" data-i="${i + 1}"><span>${banner(g, host)}</span><b>${esc(g.gachaName)}</b><i>${coin('GEM')}${g.price.toLocaleString()}</i></button>`)
+                 .map((g, i) => `<button class="lp-gm-row" type="button" data-i="${i + 1}"><span>${banner(g, host)}</span><b>${esc(g.gachaName)}</b><i>${coin('GEM')}${gachaCost(g, false).price.toLocaleString()}</i></button>`)
                  .join('')}`
             : '<div class="sb-empty">Empty</div>'
         }
@@ -347,12 +348,16 @@ const gachaMachine = (g: GachaRow): Screen => ({
   look: 'lp-gc',
   async draw(body, host) {
     const items = await gachaItems(g.gachaId).catch(() => []);
-    const play = (n: number, price: number, bundle: string) =>
-      `<div class="lp-gc-play"><p>${n}x</p><button type="button" data-play="${bundle}">${art(`${UI}gachaplay_deco_gem.png`)}${price.toLocaleString()}</button></div>`;
+    const cost = (bundle: boolean) => {
+      const { price, was } = gachaCost(g, bundle);
+      return `${price < was ? `<s>${was.toLocaleString()}</s>` : ''}${price.toLocaleString()}`;
+    };
+    const play = (n: number, bundle: string) =>
+      `<div class="lp-gc-play"><p>${n}x</p><button type="button" data-play="${bundle}">${art(`${UI}gachaplay_deco_gem.png`)}${cost(Boolean(bundle))}</button></div>`;
     const own = items.filter((i) => i.gather).length;
     body.innerHTML = `
       <div class="lp-gc-head"><span>${banner(g, host)}</span><h3>${esc(g.gachaName)}</h3><p>${esc(g.gachaDesc)}<br />Gacha machines may dispense the same item.</p></div>
-      ${play(1, g.price, '')}${play(g.bundleGachaQuantity, g.bundlePrice, '1')}
+      ${play(1, '')}${play(g.bundleGachaQuantity, '1')}
       ${items.length ? `<h4>Item List ${own}/${items.length}</h4><div class="lp-gc-items"></div>` : ''}`;
     const grid = body.querySelector<HTMLElement>('.lp-gc-items');
     if (grid) {
@@ -370,7 +375,7 @@ const gachaMachine = (g: GachaRow): Screen => ({
 
 /** Asks, pays and shows what came out. `again`: from the result page, which the next result replaces. */
 async function spinGacha(host: ScreenHost, g: GachaRow, bundle: boolean, buttons: HTMLButtonElement[], again = false): Promise<void> {
-  const cost = bundle ? g.bundlePrice : g.price;
+  const cost = gachaCost(g, bundle).price;
   if (!(await ask(`Play ${g.gachaName} Gacha \nfor ${cost.toLocaleString()} gems?`, 'BUY'))) return;
   buttons.forEach((x) => (x.disabled = true));
   try {
@@ -401,7 +406,7 @@ const gachaResult = (g: GachaRow, bundle: boolean, rewards: GachaReward[]): Scre
           </figure>`,
           )
           .join('')}</div>
-        <button class="lp-gr-again" type="button">${art(`${UI}gachaplay_deco_gem.png`)}${(bundle ? g.bundlePrice : g.price).toLocaleString()}</button>
+        <button class="lp-gr-again" type="button">${art(`${UI}gachaplay_deco_gem.png`)}${gachaCost(g, bundle).price.toLocaleString()}</button>
         <button class="lp-gr-ok" type="button">OK</button>
       </div>`;
     const again = body.querySelector<HTMLButtonElement>('.lp-gr-again')!;

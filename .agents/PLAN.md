@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (review of the 1:1 phone layout done, first fixes in `0057195`, second part not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
+Last revision: 2026-12-28 (review of the 1:1 phone layout done, `0057195` and `91123fe`, third part not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
 
 ---
 
@@ -73,13 +73,22 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - Avatar Code never showed: the profile reply has none. It comes from `GET /v4/recommend/code`.
 - Removed: the old profile modal of `socialView.ts` with its styles (about 250 lines).
 
-**Second part, 2026-12-28, `[V]` in the lab, not committed:**
+**Second part, 2026-12-28, `[V]` in the lab (`91123fe`):**
 - **Workshop** (`CraftHomeList`, `CraftMaterialProductList`, `CraftMaterial`), **Bag** (`CraftBagList`), **Gacha** (`GachaShopMain`, `GachaShopNew_collection` with the machine's Item List, `GachaShopNew_popup` with "again") and **Edit Garden** (`Garden_Skin_Edit`) are the original's pages now, not themed lists. Edit Garden is a drawer over the live Garden and shows a part as soon as it is picked; the server alone knows a landscape's map, so a landscape shows after SAVE.
 - **Style Magazine** (`ui/screens/magazine.ts`): own and others' styles, their items, registration from the Closet's stylings. It is the fifth tab of the profile popup.
 - **"Invite to Circle" bar** in the profile of a player without a Circle, for leaders and vice-leaders. Cherry lets only friends be invited.
 - Played through: gacha 1x, 10x and again, both wheels, Interior, Pets, Sets, Remodel, Colorant Base and Gifts purchases, a craft, a solo Boss Raid from the waiting room to the results.
 
-**Still open:** pets beside the avatar in the profile popup (Cherry sends `petProfiles` empty); the birthday theme was only seen with a patched reply; no real iPhone, Android or iPad; landscape phones keep the dock; the Workshop's WARDROBE, POWDER and MATERIAL buttons, and recycling of Garden parts, are not built. The other `ScreenHost` lists (Mailbox, Diary, Butler, Circle, shops) keep their own cell layouts under the original's colours.
+**Third part, 2026-12-28, `[V]` in the lab, not committed:**
+- Rows and pages of the original: Mailbox (one gift to a page), News, Butler book and hire shop with its stage, Circle page, member and search rows, Diary entries edge to edge with the four-button bar, Today's Best with its two views, and the shop tile (`InteriorShopCell`) in every shop.
+- Workshop: MATERIAL opens the material theme named by the server, WARDROBE the Closet (`NaCraftItemPageSelect::CButtonHandler` 0x21a4b38; scene 3/307 as the Closet is `[I]`).
+- Avatar Birthday seen with a real reply (a lab avatar made a year older in the database): the cake button in the left slot, the birthday profile, its page from `birth_avatar.plist`, the gift claimed. Found there: the gacha ignored the birthday's lower price; it shows and pays it now.
+
+- Login picture (`login_new_loading_default.png`, 640 × 1320, the 10.1.0 app's own; the owner keeps it): wide windows show it at its own height with its sky and meadow colours at the sides, no longer stretched. The START button no longer shares a class with the login popups' button.
+
+**Before Discord sign-in works for the public (Phase 6, owner's decision needed):** Cherry only returns to `127.0.0.1` or the app (CONTRACT §2), and the bridge sends the browser to `UpstreamHTTPS`, which on a shared host is an inner address; it needs a public address of its own for that step.
+
+**Still open:** no real iPhone, Android or iPad; landscape phones keep the dock. Not possible with Cherry as it is: pets beside the avatar in the profile (`petProfiles` is always empty), the Workshop shop (POWDER, an empty shop), recycling of Garden parts (no request for it). To test birthdays again: `accounts.data_hash` is `sha256(guest_code_hash + "\n" + data)`.
 
 ---
 

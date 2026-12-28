@@ -743,7 +743,7 @@ function render(): void {
                  </label>`
               : ''
           }
-          <button id="btn-signin" class="lp-btn lp-btn-green lp-login-go" type="button" ${state.busy ? 'disabled' : ''}>
+          <button id="btn-signin" class="lp-btn lp-btn-green lp-login-start" type="button" ${state.busy ? 'disabled' : ''}>
             ${mode === 'discord' ? 'Log In with Discord' : isDevFake ? 'START' : 'Start as Guest'}
           </button>
         </div>

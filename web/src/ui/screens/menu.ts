@@ -3,7 +3,7 @@ import { birthday, claimBirthday, eventList, fashionContests, loadSettings, logi
 import { fetchRandomRoom } from '../../net/roomApi';
 import { fetchProfile } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
-import { art, errorText, esc, tell } from '../dom';
+import { art, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
 import { diaryScreen, openProfiles, todaysBest, when } from './diary';
 import { atelierScreen, bagScreen, butlerScreen, gardenEditScreen } from './garden';
@@ -12,7 +12,6 @@ import { loungeScreen } from './lounge';
 import { attendanceScreen, questScreen } from './quest';
 import {
   baseItemShop,
-  coin,
   gachaShop,
   giftShop,
   iconGrid,
@@ -44,18 +43,7 @@ export const mailbox: Screen = {
       body.innerHTML = `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/gift_img_nomsg.png')}<span>You have no messages.</span></div>`;
       return;
     }
-    body.innerHTML = `
-      <div class="lp-list lp-grow">${mail
-        .map(
-          (m, i) => `
-        <div class="lp-row">
-          <span class="lp-row-art">${m.postType === 'item' ? itemArt(m.productData, host.game.cdnHost()) : coin(m.postType === 'cash' ? 'CASH' : 'GEM')}</span>
-          <div class="lp-grow"><strong>${esc(mailText(m))}</strong><p>${esc(m.content)}</p><small class="sb-hint">${esc(m.senderAvatar?.name ?? '')} ${esc(when(m.sent))}</small></div>
-          <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-i="${i}">Receive</button>
-        </div>`,
-        )
-        .join('')}</div>
-      <div class="sb-panel-footer"><button class="lp-btn lp-btn-coral" type="button" data-all>Receive All</button></div>`;
+    let at = 0;
     const take = async (rows: MailRow[]) => {
       try {
         for (const m of rows) await receiveMail(m.postSeq);
@@ -66,8 +54,37 @@ export const mailbox: Screen = {
       host.game.refreshBalances();
       host.show();
     };
-    body.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) => b.addEventListener('click', () => void take([mail[Number(b.dataset.i)]])));
-    body.querySelector('[data-all]')?.addEventListener('click', () => void take(mail));
+    const show = () => {
+      const m = mail[at];
+      const ui = '/ui_assets/UIImage_hd/';
+      const picture = { item: '', gem: 'gift_item_gem', cash: 'gift_item_cash', voucher: 'gift_item_faceticket' }[m.postType];
+      const left = Math.ceil((Number(m.expireDate) - Date.now()) / 86_400_000);
+      body.innerHTML = `
+        <div class="lp-mail">
+          ${left > 0 ? `<p class="lp-mail-time">${art(`${ui}gift_timemsg_icon.png`)}${left}d</p>` : ''}
+          <div class="lp-mail-gift">
+            <span>${picture ? art(`${ui}${picture}.png`) : itemArt(m.productData, host.game.cdnHost())}</span>
+            <h3>${esc(mailText(m))}</h3>
+            ${m.content ? `<p>${esc(m.content)}</p>` : ''}
+          </div>
+          ${mail.length > 1 ? `<button class="lp-mail-prev" type="button" aria-label="Previous" ${at ? '' : 'disabled'}>${art(`${ui}gift_prev_01.png`)}</button><button class="lp-mail-next" type="button" aria-label="Next" ${at < mail.length - 1 ? '' : 'disabled'}>${art(`${ui}gift_next_01.png`)}</button>` : ''}
+          <footer>
+            <div class="lp-mail-from">${face()}<span>From<b>${esc(m.senderAvatar?.name ?? '')}</b><small>${esc(when(m.sent))}</small></span></div>
+            <button class="lp-mail-take" type="button">Receive</button>
+            ${mail.length > 1 ? `<button class="lp-link" type="button" data-all>Receive All (${mail.length})</button>` : ''}
+          </footer>
+        </div>`;
+      const on = (sel: string, run: () => void) => body.querySelector(sel)?.addEventListener('click', run);
+      const turn = (by: number) => () => {
+        at += by;
+        show();
+      };
+      on('.lp-mail-prev', turn(-1));
+      on('.lp-mail-next', turn(1));
+      on('.lp-mail-take', () => void take([m]));
+      on('[data-all]', () => void take(mail));
+    };
+    show();
   },
 };
 
@@ -93,7 +110,7 @@ export const news: Screen = {
     const rows = (await newsList()).filter((n) => NEWS[n.type]);
     body.innerHTML = rows.length
       ? `<div class="lp-list lp-news-list">${rows
-          .map((n) => `<div class="lp-row lp-row-text"><button class="lp-link lp-news-name" type="button" data-aid="${esc(n.avatarId)}">${esc(n.name)}</button><p>${esc(NEWS[n.type](n.name))}</p><time>${esc(when(n.regDate))}</time></div>`)
+          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.photo)}</button><b>${esc(n.name)}</b><p>${esc(NEWS[n.type](n.name))}</p><time>${esc(when(n.regDate))}</time></div>`)
           .join('')}</div>`
       : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>You have no notifications.</span></div>`;
     openProfiles(body, host);
@@ -238,22 +255,33 @@ export function openLink(host: ScreenHost, linkType: string, detail: string): vo
   (linkTarget(linkType) ?? (() => void tell('Coming soon.\nPlease wait.')))(host);
 }
 
-/** `NaBirthdayRewardListPopup`: the gift of this year's birthday. */
+/** `birth_avatar.plist`: the gift of this year's birthday; once it is taken, the way to the cheaper Gacha. */
 const birthdayScreen: Screen = {
   title: 'Avatar Birthday',
+  bare: true,
   async draw(body, host) {
     const b = await birthday();
-    const open = b.status === 'RECEIVABLE';
+    const taken = b.status === 'RECEIVED';
+    const pic = (name: string, cls = '') => art(`/ui_assets/UIImage_hd/birth_ava_${name}.png`, cls);
+    const until = Number(b.expireDate) ? new Date(Number(b.expireDate)).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
     body.innerHTML = `
-      <div class="lp-craft lp-grow">
-        <h3>I’ve prepared \nsome gifts\nfor your birthday!</h3>
-        ${b.gachaDiscount ? `<p>Gacha ${b.gachaDiscount}% off!</p>` : ''}
-        ${Number(b.expireDate) ? `<p class="sb-hint">${new Date(Number(b.expireDate)).toLocaleString()}</p>` : ''}
-      </div>
-      <div class="sb-panel-footer"><button class="lp-btn lp-btn-coral" type="button" ${open ? '' : 'disabled'}>${b.status === 'RECEIVED' ? 'Received' : 'Receive'}</button></div>`;
-    body.querySelector('button')!.addEventListener('click', async () => {
+      <div class="lp-bday" role="dialog" aria-label="Avatar Birthday">
+        <button class="lp-bday-x" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
+        ${
+          taken
+            ? `${pic('box_open', 'lp-bday-box')}${pic('cherry_s', 'lp-bday-small')}
+               ${b.gachaDiscount ? `<p class="lp-bday-deal">Gacha ${b.gachaDiscount}% off!${until && `<span>${until}</span>`}</p><button class="lp-bday-go" type="button">Go to Gacha</button>` : ''}`
+            : `${pic('box_close', 'lp-bday-box')}${pic('cherry_b', 'lp-bday-cherry')}
+               <p class="lp-bday-says">I've prepared<br />some gifts<br />for your birthday!</p>
+               <button class="lp-bday-go" type="button" ${b.status === 'RECEIVABLE' ? '' : 'disabled'}>Receive</button>`
+        }
+      </div>`;
+    body.querySelector('.lp-bday-x')!.addEventListener('click', () => host.back());
+    body.querySelector('.lp-bday-go')?.addEventListener('click', async () => {
+      if (taken) return host.open(gachaShop);
       const ok = await claimBirthday(b.avatarTurn).catch(() => false);
       await tell(ok ? 'Received the gift.' : 'An error has occurred. Please try again.');
+      host.game.refreshBalances();
       host.show();
     });
   },

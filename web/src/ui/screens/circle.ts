@@ -1,6 +1,6 @@
 import { api } from '../../net/gameApi';
 import { resolveAssetUrl } from '../../net/urls';
-import { art, ask, errorText, esc, tell } from '../dom';
+import { art, ask, errorText, esc, face, tell } from '../dom';
 import { circleRoom } from './circleRoom';
 import { openProfiles } from './diary';
 import { tabs, type Screen, type ScreenHost } from './host';
@@ -20,6 +20,7 @@ interface Member {
   avatarName: string;
   level: string;
   memberLevel: string;
+  obsProfileImagePath?: string;
 }
 
 interface CircleDetail {
@@ -91,8 +92,8 @@ const circleList: Screen = {
         const rows = await load();
         list.innerHTML =
           rows
-            .map((c, i) => `<button class="lp-row" type="button" data-i="${i}">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<span class="lp-grow"><strong>${esc(c.circleName)}</strong><br /><small class="sb-hint">${esc(c.circleIntroduce)}</small></span><span class="sb-hint">${c.memberCount}/${c.maxMemberCount}</span></button>`)
-            .join('') || '<div class="sb-empty">Empty</div>';
+            .map((c, i) => `<button class="lp-cell lp-cell-circle" type="button" data-i="${i}">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<b>${esc(c.circleName)}</b><p>${esc(c.circleIntroduce)}</p><small>${c.memberCount}/${c.maxMemberCount}</small><i>Visit</i></button>`)
+            .join('') || `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/circle_search_noresult.png')}</div>`;
         list.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
           b.addEventListener('click', () => {
             const id = rows[Number(b.dataset.i)].circleId;
@@ -144,7 +145,7 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
   const level = rank(d.circleMemberList.find((m) => m.avatarId === me));
   const applies = own && level === 'MASTER' ? (await api<{ applyJoinList: Member[] }>(`/v4/circle/apply/invite/${id}`)).applyJoinList : [];
   const row = (m: Member, extra: string) =>
-    `<div class="lp-row"><button class="lp-link lp-grow" type="button" data-aid="${esc(m.avatarId)}">${esc(m.avatarName)}</button>${extra}</div>`;
+    `<div class="lp-cell"><button type="button" data-aid="${esc(m.avatarId)}" aria-label="${esc(m.avatarName)}">${face(m.obsProfileImagePath)}</button><b>${esc(m.avatarName)}</b>${extra}</div>`;
   const button = own
     ? `<button class="lp-btn lp-btn-white" type="button" data-act="leave">Leave Circle</button><button class="lp-btn lp-btn-coral" type="button" data-act="room">Visit</button>`
     : d.invitedYn
@@ -155,11 +156,12 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
           ? ''
           : `<button class="lp-btn lp-btn-coral" type="button" data-act="join">Send Request</button>`;
   body.innerHTML = `
-    <div class="lp-craft">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<h3>${esc(c.circleName)}</h3><p>${esc(c.circleIntroduce)}</p></div>
+    <div class="lp-circle-top">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<h3>${esc(c.circleName)}</h3><p>${esc(c.circleIntroduce)}</p>
+      <span class="lp-circle-flags"><i>${art('/ui_assets/UIImage_hd/circle_deco_ico_member_flag.png')}${c.memberCount}/${c.maxMemberCount}</i></span></div>
     <div class="lp-list lp-grow">
-      ${applies.length ? `<h3 class="sb-list-heading">Manage Applications</h3>${applies.map((m) => row(m, `<button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-refuse="${esc(m.avatarId)}">Decline</button><button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-approve="${esc(m.avatarId)}">Approve</button>`)).join('')}` : ''}
+      ${applies.length ? `<h3 class="sb-list-heading">Manage Applications</h3>${applies.map((m) => row(m, `<span class="lp-cell-end"><button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-refuse="${esc(m.avatarId)}">Decline</button><button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-approve="${esc(m.avatarId)}">Approve</button></span>`)).join('')}` : ''}
       <h3 class="sb-list-heading">Members ${c.memberCount}/${c.maxMemberCount}</h3>
-      ${d.circleMemberList.map((m) => row(m, `<span class="sb-hint">${LEVELS[rank(m)] ?? ''}</span>`)).join('')}
+      ${d.circleMemberList.map((m) => row(m, `<p>${LEVELS[rank(m)] ?? ''}</p>`)).join('')}
     </div>
     ${button ? `<div class="sb-panel-footer">${button}</div>` : ''}`;
   openProfiles(body, host);

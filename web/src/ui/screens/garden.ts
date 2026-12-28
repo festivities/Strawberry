@@ -85,13 +85,14 @@ export const bagScreen: Screen = {
   },
 };
 
-/** `CraftHomeList`: the themes, as cards (`CraftHomeListCell_1`) or rows (`_2`). */
+/** `NaCraftItemPageSelect` 0x21a4b38: MATERIAL opens the theme the server names, WARDROBE leaves for the Closet; the shop (POWDER) is empty on Cherry.
+ * `CraftHomeList`: the themes, as cards (`CraftHomeListCell_1`) or rows (`_2`). */
 let themesAsRows = false;
 export const atelierScreen: Screen = {
   title: 'Atelier',
   bare: true,
   async draw(body, host) {
-    const { state, themes } = await loadAtelier(asker(host));
+    const { state, themes, materials } = await loadAtelier(asker(host));
     const draw = () => {
       body.innerHTML = `
         <div class="lp-atl">
@@ -102,10 +103,23 @@ export const atelierScreen: Screen = {
               (t, i) => `<button type="button" data-i="${i}"><span>${pic((!themesAsRows && t.banner) || t.icon || t.banner, host)}</span><b>${esc(t.name)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ''}</button>`,
             )
             .join('')}</div>
-          <button class="lp-atl-bag" type="button" aria-label="Bag">${art(`${UI}craft_btn_bag.png`)}</button>
+          <nav class="lp-atl-nav">
+            <button type="button" data-go="material" aria-label="Materials">${art(`${UI}craft_btn_material.png`)}</button>
+            <button type="button" data-go="bag" aria-label="Bag">${art(`${UI}craft_btn_bag.png`)}</button>
+            <button type="button" data-go="closet" aria-label="Closet">${art(`${UI}craft_btn_wardrobe.png`)}</button>
+          </nav>
         </div>`;
       body.querySelector('[data-x]')!.addEventListener('click', () => host.back());
-      body.querySelector('.lp-atl-bag')!.addEventListener('click', () => host.open(bagScreen));
+      const go = (to: string, run: () => void) => body.querySelector(`[data-go="${to}"]`)!.addEventListener('click', run);
+      go('bag', () => host.open(bagScreen));
+      go('closet', () => {
+        host.close();
+        host.game.studio('closet');
+      });
+      go('material', () => {
+        const theme = themes.find((t) => t.id === materials);
+        if (theme) host.open(themeScreen(theme));
+      });
       body.querySelector('.lp-atl-mode')!.addEventListener('click', () => {
         themesAsRows = !themesAsRows;
         draw();
@@ -290,7 +304,7 @@ export const butlerScreen: Screen = {
   title: 'Butler',
   look: 'lp-theme-butler',
   draw(body, host) {
-    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-butlers"></div>';
+    body.innerHTML = '<div class="sb-subtabs"></div><div></div>';
     const [bar, page] = [...body.children] as HTMLElement[];
     tabs(
       bar,
@@ -307,21 +321,18 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
   const request = asker(host);
   const butlers = await loadButlerBook(request);
   const now = Date.now() / 1000;
+  page.className = 'lp-butler-book lp-grow';
   page.innerHTML =
     butlers
       .map(
         (b, i) => `
-      <article class="lp-butler" data-i="${i}">
-        ${pic(b.image, host)}
-        <div><h3>${esc(b.name)}</h3>
-          <p class="sb-hint">Contract: ${days(b.remain)}${b.gathering === 'busy' ? `<br />Collecting: ${days(b.gatherEnd - now)}` : ''}</p>
-          <div class="sb-btn-row">
-            ${b.gathering === 'busy' ? '' : `<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-act="gather">${b.gathering === 'done' ? 'Receive' : 'Auto-collect'}</button>`}
-            <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-act="skin">Skin</button>
-            <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-act="voice">Voice</button>
-            ${b.chief ? '<span class="sb-hint">Chief butler</span>' : '<button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-act="chief">Set as chief</button>'}
-          </div>
-        </div>
+      <article data-i="${i}">
+        <span class="lp-butler-pic">${pic(b.image, host)}</span>
+        <button class="lp-butler-rep" type="button" ${b.chief ? 'disabled aria-label="Chief butler"' : 'data-act="chief" aria-label="Set as chief"'}>${art(`${UI}butler_deco_rep${b.chief ? '_on' : ''}.png`)}</button>
+        <button class="lp-butler-pill" type="button" data-act="voice">Voice</button>
+        <button class="lp-butler-pill" type="button" data-act="skin">Skin</button>
+        <h3>${esc(b.name)}<small>Contract: ${days(b.remain)}</small></h3>
+        ${b.gathering === 'busy' ? `<p>Collecting<b>${days(b.gatherEnd - now)}</b></p>` : `<button class="lp-butler-go" type="button" data-act="gather">${b.gathering === 'done' ? 'Receive' : 'Auto-collect'}</button>`}
       </article>`,
       )
       .join('') || '<div class="sb-empty">You have no butler. Hire one!</div>';
@@ -352,23 +363,32 @@ async function book(page: HTMLElement, host: ScreenHost): Promise<void> {
 async function offers(page: HTMLElement, host: ScreenHost): Promise<void> {
   const request = asker(host);
   const list = await loadButlerShop(request);
-  page.innerHTML = list
-    .map(
-      (b, i) => `
-    <article class="lp-butler" data-i="${i}">
-      ${pic(b.image, host)}
-      <div><h3>${esc(b.name)}</h3>
-        <div class="sb-btn-row">
-          ${b.freeDays ? `<button class="lp-btn lp-btn-coral lp-btn-sm" type="button" data-days="${b.freeDays}" data-cash="0">${b.freeDays}d FREE</button>` : ''}
-          ${b.periods.map((p) => `<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-days="${p.days}" data-cash="${p.cash}">${p.days}d ${coin('CASH')}${p.cash}</button>`).join('')}
-        </div>
-      </div>
-    </article>`,
-    )
-    .join('');
+  let at = 0;
+  const show = () => {
+    const b = list[at];
+    if (!b) return void (page.innerHTML = '<div class="sb-empty">Empty</div>');
+    const top = page.querySelector('.lp-hire-list')?.scrollTop ?? 0;
+    page.className = 'lp-hire lp-grow';
+    page.innerHTML = `
+      <div class="lp-hire-stage"><h3>${esc(b.name)}</h3>${pic(b.image, host)}</div>
+      <div class="lp-hire-list">${list
+        .map((o, i) => `<button type="button" data-pick="${i}" aria-pressed="${i === at}" aria-label="${esc(o.name)}"><span>${pic(o.image, host)}</span></button>`)
+        .join('')}</div>
+      <div class="lp-hire-terms">
+        ${b.freeDays ? `<button type="button" data-days="${b.freeDays}" data-cash="0">${b.freeDays}d FREE</button>` : ''}
+        ${b.periods.map((p) => `<button type="button" data-days="${p.days}" data-cash="${p.cash}">${p.days}d ${coin('CASH')}${p.cash}</button>`).join('')}
+      </div>`;
+    page.querySelector('.lp-hire-list')!.scrollTop = top;
+  };
+  show();
   page.onclick = (e) => {
+    const chosen = (e.target as Element).closest<HTMLElement>('[data-pick]');
+    if (chosen) {
+      at = Number(chosen.dataset.pick);
+      return show();
+    }
     const btn = (e.target as Element).closest<HTMLElement>('[data-days]');
-    const b = list[Number(btn?.closest<HTMLElement>('[data-i]')?.dataset.i)];
+    const b = list[at];
     if (!btn || !b) return;
     guard(async () => {
       const period = Number(btn.dataset.days);

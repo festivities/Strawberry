@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { gardenButtons } from '../net/gameApi';
+import { gachaCost, gardenButtons, type GachaRow } from '../net/gameApi';
 import { REL_BLOCKED, REL_FRIENDS, REL_RECEIVED, REL_SENT } from '../net/socialApi';
 import { PHONE_QUERY, backButton } from './dom';
 import { ROTATIONS, formatBirthdayGmt9, formatProfileCount, planetIconName, profileBottomTabs, profileRefusal } from './profilePopup';
@@ -86,6 +86,13 @@ describe('1:1 phone layout helpers', () => {
       'left-back',
       'left-front',
     ]);
+  });
+
+  it('charges the lowered gacha price while there is one', () => {
+    const g = { price: 100, discountedPrice: 70, bundlePrice: 900, bundleDiscountedPrice: 900 } as GachaRow;
+    expect(gachaCost(g, false)).toEqual({ price: 70, was: 100 });
+    expect(gachaCost(g, true)).toEqual({ price: 900, was: 900 });
+    expect(gachaCost({ ...g, discountedPrice: 0 }, false).price).toBe(100);
   });
 
   it('stops strangers at a friends-only profile, and requests where they are off', () => {
