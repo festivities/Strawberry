@@ -97,7 +97,9 @@ func (s *Server) Close() {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	s.mux.ServeHTTP(w, r.WithContext(withSlot(r.Context(), ClientIP(r, s.cfg.TrustCloudflare))))
+	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version") // for browserTag
+	ip := ClientIP(r, s.cfg.TrustCloudflare)
+	s.mux.ServeHTTP(w, r.WithContext(withTag(withSlot(r.Context(), ip), s.tagOf(r, ip))))
 }
 
 // Sign-ins per browser IP. Cherry counts them per peer address, and many browsers share one of the bridge's.

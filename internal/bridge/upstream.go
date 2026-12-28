@@ -80,7 +80,7 @@ func newUpstreamTransport(insecureTLS bool) *upstreamTransport {
 }
 
 func (t *upstreamTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	return t[slotOf(r.Context())].RoundTrip(r)
+	return t[slotOf(r.Context())].RoundTrip(tagged(r))
 }
 
 func (t *upstreamTransport) CloseIdleConnections() {
