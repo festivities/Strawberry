@@ -213,7 +213,7 @@ export abstract class IsoView {
   protected mapObjects: MapPackObject[] = [];
   protected blocked: ReadonlySet<number> = new Set();
   private atlas: HTMLImageElement | null = null;
-  private loadedMap = '';
+  protected loadedMap = '';
   private mapLoading = false;
   private calm = 0;
 
@@ -314,12 +314,15 @@ export abstract class IsoView {
 
   // ---- map ----
 
+  protected mapMusic: Uint8Array | null = null;
+
   protected async loadMap(folder: 'garden' | 'world' | 'circle', stem: string): Promise<void> {
     if (this.loadedMap === stem) return;
     this.loadedMap = stem;
     this.mapLoading = true;
     this.ground = null;
     this.atlas = null;
+    this.mapMusic = null;
     this.mapObjects = [];
     this.blocked = new Set();
     try {
@@ -334,6 +337,7 @@ export abstract class IsoView {
         this.maxZoom = Math.min(3, pack.ground.maxZoom || 1.8);
       }
       this.mapObjects = pack.objects;
+      this.mapMusic = pack.music;
       const png = pack.tiles.get(pack.tileNames[0]);
       const atlas = png ? await decodePng(png) : null;
       if (this.loadedMap === stem) this.atlas = atlas;
@@ -511,9 +515,8 @@ export abstract class IsoView {
         }),
     );
     ctx.restore();
-    // `[I]` the width: the original's box is 260 for all, which leaves little ground beside a small pet.
-    const tall = this.pets.tall(pet) * s;
-    const [w, h] = [tall * 0.85, tall];
+    const box = this.pets.box(pet);
+    const [w, h] = [box.wide * s, box.tall * s];
     if (!rider || pet.owner === this.localAid) this.addHitBox(p.x - w / 2, p.y - h, w, h, () => this.tapPet(pet));
   }
 

@@ -10,6 +10,8 @@
  *     - Header: magic, sector x/y (u16 @4/@6), tile count (u32 @9), palette indices + 1 (u8 @13)
  *   - World record header: see `parseWorldGround`
  *   - Tile records: uint32 count + named zlib records (PNG atlases)
+ *   - Background music: uint32 count (0 or 1) + named zlib records (OGG), then lists that are not read: an animation file,
+ *     its pictures, sounds of parades and fireworks, a JSON
  */
 
 import { tileKey } from './iso';
@@ -46,6 +48,8 @@ export interface ParsedWorldPack {
   objects: MapPackObject[];
   tileNames: string[];
   tiles: Map<string, Uint8Array>;
+  /** The map's own music (OGG) [S] `NaLogicWorldMap::GetBGMFileName` 0x186b5f8. */
+  music: Uint8Array | null;
 }
 
 export type ZlibInflateFn = (compressed: Uint8Array) => Promise<Uint8Array>;
@@ -215,6 +219,11 @@ export async function parseWorldPack(
     tiles.set(rec.name, rec.data);
   }
 
+  let music: Uint8Array | null = null;
+  if (pos + 4 <= bytes.length && view.getUint32(pos, true) > 0) {
+    music = await readPackRecord(bytes, view, pos + 4, inflate).then((r) => r.data, () => null);
+  }
+
   // An object that spans several sectors is listed in each of them under one idx.
   const byIdx = new Map<number, MapPackObject>();
   for (const [, sBytes] of [...sectorMap].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -230,5 +239,6 @@ export async function parseWorldPack(
     objects,
     tileNames,
     tiles,
+    music,
   };
 }

@@ -1,4 +1,4 @@
-import { soundEngine, squareThemeBgm } from '../audio/soundEngine';
+import { soundEngine } from '../audio/soundEngine';
 import { sendHeart } from '../net/socialApi';
 import {
   SQUARE_ENTER_FULL,
@@ -179,6 +179,7 @@ export class SquareController {
 
     const canvas = this.container.querySelector('#sb-sq-canvas') as HTMLCanvasElement;
     this.renderer = new SquareRenderer(canvas, {
+      onMusic: (map, ogg) => this.inSquare && soundEngine.setMapBgm(map, ogg),
       onActorTap: (actor) => {
         this.actorPopup = actor;
         this.renderOverlay();
@@ -525,7 +526,6 @@ export class SquareController {
     this.chatLog = [];
     this.renderer?.loadSquareMap(info.themeId, info.mapFile);
     this.renderer?.setNpcs(info.npcs);
-    soundEngine.setSceneBgm(squareThemeBgm(info.themeId));
     soundEngine.playSfx('square_entry');
     this.renderOverlay();
   }

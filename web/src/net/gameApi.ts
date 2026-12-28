@@ -247,11 +247,12 @@ export const eventList = async (): Promise<EventRow[]> =>
   (await api<EventRow[] | null>('/v4/noti/event/en/10.1.0.0/Android.nhn')) ?? [];
 
 /** Garden event buttons, set by the operator and the season. `home_icon` sits on the right (`L_BTN_POS_R01..R04`), birthday on the left (`L_BTN_POS_01..05`). */
+// The first two only [S] `ShowEventAniButton` 0x1f862ec: the operator's own come first, the season's gives way.
 export async function gardenButtons(): Promise<Array<{ icon: string; label: string; linkType: string; detail: string; side: 'left' | 'right' }>> {
 
   type Row = { iconId: string; iconName: string; linkTypeCode: string; linkDetail: string };
   const info = await api<{ home_icon?: Row[]; birthday_home?: { displayYn: boolean } }>('/v4/home/integrated/info');
-  const rows: Array<{ icon: string; label: string; linkType: string; detail: string; side: 'left' | 'right' }> = (info.home_icon ?? []).map((r) => ({
+  const rows: Array<{ icon: string; label: string; linkType: string; detail: string; side: 'left' | 'right' }> = (info.home_icon ?? []).slice(0, 2).map((r) => ({
     icon: r.iconId,
     label: r.iconName,
     linkType: r.linkTypeCode,

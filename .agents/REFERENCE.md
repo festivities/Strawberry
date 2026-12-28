@@ -101,7 +101,7 @@ Pack magics 0x20140207, 0x20161125, 0x20170728 and 0x20190712 share this layout 
 
 **Interior sprites.** Fields [4]/[5] size, [18] direction mask (2 bits per direction: layers l0, l1), [19..34] offsets; a missing direction uses its mirror `3 - dir`. `CalculateImageOffset` 0x29df888; z = `100 * (tx + 1000 * ty)`, categories 15 and 17 always lowest. Room walls: 80x356 strips repeating every 2 tiles, 7 rows of 45 px; `FloorPattern` 0x2ba0e00.
 
-**Pets.** DragonBones 2.3: bone transforms are global, back view is armature `<name>_b`, a rider sits in slot `ride_pos` between the pet's layers and plays `{h,a}_{f,b}_ride_idle_action.avb` from the pet's folder. World scale 1 is `[I]`. The art looks left from both sides and is mirrored for directions 0 and 1 (`PtPetAnimation::SetDir4` 0x2c5fc68).
+**Pets.** DragonBones 2.3: bone transforms are global, back view is armature `<name>_b`, a rider sits in slot `ride_pos` between the pet's layers and plays `{h,a}_{f,b}_ride_idle_action.avb` from the pet's folder. The art stands at **half its size** `[S]` (`PtPetAnimation` ctor 0x2c5fb94: `setScale` 0.5; the rider hangs in it at 2, `AvActor::RideOnPet` 0x29dc028, so stays 1). Its box is half of `iteminfo` values 5 to 8 (left, right, top, bottom); marks stand at its height. The art looks left from both sides and is mirrored for directions 0 and 1 (`PtPetAnimation::SetDir4` 0x2c5fc68).
 
 **What pets do `[S]`** (`world/petBrain.ts`, `world/petPack.ts`). `behavior.xml` beside the art is a JSON behaviour tree, 11 variants; without one Strawberry follows and rests.
 - Nodes: `BehaviorTree::*::Execute` 0x2b01eb0-0x2b0b3cc. `expr` 0-5 name the comparison that *fails*: `<=`, `>=`, `<`, `>`, `!=`, `==` (value left). `selector_cacherandom` weighs by `ratio`, never the same twice running.
@@ -116,6 +116,12 @@ Pack magics 0x20140207, 0x20161125, 0x20170728 and 0x20190712 share this layout 
 **Names and badges `[S]` `[V]`.** Only Squares, Circle rooms and Room Parties name the avatars (`AddAvatarName` 0x20ebe90, 0x24c12e4, 0x1f0a228): `LP_SYSTEM_B` 10 pt of fixed size on the screen, 20 px under the feet, black shadow 1 pt down, own name (170, 255, 50), others white, cut at 65 pt with "...". The worn badge, 15 pt, 2 pt left of the name and a little higher, moves the name 4 pt right. Badge path: Square and party `AvatarInfo` 12, Circle 10. Newcomers get `world_potal/05_w_shadow_star` three times; a whisper partner has `world_icon/06_chat_noti` overhead.
 
 **Banner and maintenance `[S]` `[V]`** (`main.ts` `showPushToast`, `dom.ts` `showMaintenance`). `ShowPushBannerPopup` 0x2121450: a push with `content` shows the bar of `PushAlarm.plist` (320 x 29 pt; `ShowPushMessage` 0x1c897b0: 0.2 s in, 2 s, 0.2 s out) and plays sound 31, `push`; without `content` nothing. Announcements (`postbox`/PBO, `treasure_world`/IPC, sender 0) open nothing. Catg `maint` with `displayType` POPUP: `ScheduleErrPopup.plist`, times in ms. Its "Close App" is "OK" here and loads the page again.
+
+**Garden buttons `[S]`** (`home_icon`): the first two rows only; Cherry puts the operator's before the season's. An uploaded picture is `mainhome_button/cherry_gb_<id>`, its file in `-cherry/`: `EffectSet` takes each picture from where the `.aniproj` lists it (`<png path>`), as the app does; all originals agree with their lists.
+
+**Link preview** (`internal/bridge/server.go` `withPreview`): name and Open Graph tags are put into the page by the bridge. The operator's `preview.jpg` (1200 x 630) in `-ui-assets-dir` is the picture, else the start page's.
+
+**Square music `[S]`** (`NaLogicWorldMap::OnPlaySquareBGM` 0x18869d0): the first (only) track of the list after the tiles in the `.mworldpack`, else sound 93 `BGM_square_park`. 92 of 100 maps have one; the eight of 2015 and 2016 (magic 0x20140207, the winter maps of LINE Cafe, LINE Park and Shibuya among them) do not. The tracks of the same names in the sound archive are silent stubs of 0.05 s. Circle rooms play sound 285 `BGM_fam`. Not built: the parade and firework tracks further back in the pack.
 
 **Circle interests `[S]`** `NaCircleDataManager::InitData` 0x24e1228: 101 Occasionally, 102 Every day, 103 Pretty often (one answer); 201-206 Age; 301-306 Language; 401-404 Purpose (at least one each). Its string numbers are one too high; `InitUI` 0x2501f98 subtracts it. Cherry's comment has them unshifted.
 

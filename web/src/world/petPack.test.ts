@@ -9,7 +9,7 @@ const CLIPS = ['idle', 'walk', 'run', 'happy', 'secret'];
 function pack(over: Partial<PetScene> = {}) {
   const me = { aid: '7', px: 100, py: 100, dir: 1, route: [], appearance: { items: [] }, action: null } as unknown as IsoActor;
   const sent: unknown[] = [];
-  const art = { about: () => ({ clips: CLIPS, brain: null, pace: 0.2, tall: 130 }), seconds: () => 1 } as unknown as PetSprites;
+  const art = { about: () => ({ clips: CLIPS, brain: null, pace: 0.2, wide: 130, tall: 77.5 }), seconds: () => 1 } as unknown as PetSprites;
   const pets = new PetPack(
     art,
     {

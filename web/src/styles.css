@@ -5430,26 +5430,48 @@ button:disabled {
 }
 
 .lp-login-hero {
+  --edge: #0b78b8;
+
+  margin-top: clamp(0px, 3vh, 32px);
   text-align: center;
-  margin-top: 8vh;
 }
 
+/* Outlined like a game's logo: the sky behind it is nearly white in places. */
 .lp-login-brand {
   margin: 0;
   color: #fff;
-  font-size: clamp(28px, 9vw, 42px);
+  font-size: clamp(34px, 11vw, 52px);
   font-weight: 700;
+  line-height: 1.1;
   letter-spacing: 0.04em;
-  text-shadow: 0 3px 12px rgba(0, 88, 28, 0.35);
+  text-shadow:
+    3px 0px 0 var(--edge),
+    -3px 0px 0 var(--edge),
+    0px 3px 0 var(--edge),
+    0px -3px 0 var(--edge),
+    2.1px 2.1px 0 var(--edge),
+    -2.1px 2.1px 0 var(--edge),
+    2.1px -2.1px 0 var(--edge),
+    -2.1px -2.1px 0 var(--edge),
+    0 6px 0 rgb(6 82 128 / 55%);
 }
 
 .lp-login-sub {
-  margin: 10px 0 0;
-  color: rgba(255, 255, 255, 0.96);
-  font-size: 14px;
+  margin: 14px 0 0;
+  color: #fff;
+  font-size: 16px;
   font-weight: 700;
-  line-height: 1.45;
-  text-shadow: 0 1px 6px rgba(0, 88, 28, 0.35);
+  line-height: 1.4;
+  text-shadow:
+    2px 0px 0 var(--edge),
+    -2px 0px 0 var(--edge),
+    0px 2px 0 var(--edge),
+    0px -2px 0 var(--edge),
+    1.4px 1.4px 0 var(--edge),
+    -1.4px 1.4px 0 var(--edge),
+    1.4px -1.4px 0 var(--edge),
+    -1.4px -1.4px 0 var(--edge),
+    0 0 6px var(--edge);
 }
 
 .lp-login-card {
@@ -9635,8 +9657,8 @@ button:disabled {
   font-weight: 700;
 }
 
-.lp-roster-grid canvas,
-.lp-roster-grid img {
+.lp-roster-grid button > canvas,
+.lp-roster-grid button > img {
   width: calc(75 * var(--pt));
   height: calc(75 * var(--pt));
   border-radius: 50%;

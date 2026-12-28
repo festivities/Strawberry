@@ -120,6 +120,15 @@ describe('.mworldpack inflate', () => {
     expect((await parseWorldPack(pack)).tiles.get('tile_1.png')).toEqual(big);
   });
 
+  it("finds the map's music after the tiles, and does without", async () => {
+    const u32 = (n: number) => new Uint8Array(new Uint32Array([n]).buffer);
+    const start = pbConcat(u32(MWORLDPACK_MAGIC), await buildPackRecord('w', new Uint8Array([1])), u32(0), u32(0));
+    const song = new Uint8Array([79, 103, 103, 83]);
+    expect((await parseWorldPack(pbConcat(start, u32(1), await buildPackRecord('BGM_x.ogg', song), u32(0)))).music).toEqual(song);
+    expect((await parseWorldPack(pbConcat(start, u32(0)))).music).toBeNull();
+    expect((await parseWorldPack(start)).music).toBeNull();
+  });
+
   it('reads the versions of older Squares and Circle rooms, and no others', async () => {
     const u32 = (n: number) => new Uint8Array(new Uint32Array([n]).buffer);
     const rest = pbConcat(await buildPackRecord('w', new Uint8Array([1])), u32(0), u32(0));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePetSkeleton, ridePace, samplePetLine } from './pets';
+import { parsePetSkeleton, petBox, ridePace, samplePetLine } from './pets';
 
 const XML = `<dragonBones name="minipet" frameRate="24" version="2.3">
  <armature name="minipet">
@@ -25,6 +25,11 @@ describe('pet skeleton', () => {
     expect(sk.first).toBe('minipet');
     expect(sk.armatures.has('minipet_b')).toBe(true);
     expect(sk.armatures.get('minipet')!.slots[0].displays[0]).toMatchObject({ name: 'image/body', px: 7, py: 8 });
+  });
+
+  it('stands at half the size of its art', () => {
+    expect(petBox('0;0;0;10;20;-130;130;130;-25;minipet')).toEqual({ wide: 130, tall: 77.5 });
+    expect(petBox('')).toEqual({ wide: 130, tall: 77.5 });
   });
 
   it('reads how fast a riding pet is', () => {

@@ -157,11 +157,24 @@ interface PetBundle {
   brain: BrainNode | null;
   /** How much faster its rider gets on. */
   pace: number;
-  /** Height of its box in world px. */
+  /** Its box in world px. */
+  wide: number;
   tall: number;
 }
 
 const FPS = 24;
+
+/**
+ * A pet's art stands at half its size [S] `PtPetAnimation::PtPetAnimation` 0x2c5fb94 (`setScale` 0.5). The rider hangs
+ * in it at double size (`AvActor::RideOnPet` 0x29dc028), so keeps their own; only the seat is nearer.
+ */
+const PET_SCALE = 0.5;
+
+/** `iteminfo`: left, right, top and bottom from the sixth value on [S] `PtPet::_OnItemDownComplete`. */
+export function petBox(stats: string): { wide: number; tall: number } {
+  const v = stats.split(';');
+  return { wide: (num(v[6], 130) - num(v[5], -130)) * PET_SCALE, tall: (num(v[7], 130) - num(v[8], -25)) * PET_SCALE };
+}
 
 /** The number after the tree's file name and its flag; ordinary pets have none [S] `AvActor::ApplyRideOnSpeed` 0x29db400. */
 export const ridePace = (stats: string): number => num(stats.split('behavior.xml;')[1]?.split(';')[1], 1) || 1;
@@ -195,7 +208,7 @@ export class PetSprites {
       return;
     }
     ctx.save();
-    if (mirror) ctx.scale(-1, 1);
+    ctx.scale(mirror ? -PET_SCALE : PET_SCALE, PET_SCALE);
     const sk = bundle.skeleton;
     if (!sk) {
       ctx.drawImage(bundle.img, -138, -151); // only the shop picture exists: its own ground point
@@ -206,7 +219,7 @@ export class PetSprites {
     const name = back && sk.armatures.has(`${sk.first}_b`) ? `${sk.first}_b` : sk.first;
     let seat = rider;
     this.drawArmature(ctx, bundle, name, anim, seconds, 0, (x, y) => {
-      seat?.(mirror ? -x : x, y);
+      seat?.((mirror ? -x : x) * PET_SCALE, y * PET_SCALE);
       seat = undefined;
     });
     ctx.restore();
@@ -214,9 +227,9 @@ export class PetSprites {
   }
 
   /** What is known of a pet once its art is here. */
-  about(code: string): { clips: readonly string[]; brain: BrainNode | null; pace: number; tall: number } | null {
+  about(code: string): { clips: readonly string[]; brain: BrainNode | null; pace: number; wide: number; tall: number } | null {
     const b = this.get(code);
-    return b && { clips: [...(b.skeleton?.armatures.get(b.skeleton.first)?.anims.keys() ?? [])], brain: b.brain, pace: b.pace, tall: b.tall };
+    return b && { clips: [...(b.skeleton?.armatures.get(b.skeleton.first)?.anims.keys() ?? [])], brain: b.brain, pace: b.pace, wide: b.wide, tall: b.tall };
   }
 
   /** Seconds one round of a clip takes. */
@@ -294,11 +307,11 @@ export class PetSprites {
         img: await decodePng(png),
         brain: parseBrain(brain),
         pace: ridePace(stats),
-        tall: num(stats.split(';')[7], 130),
+        ...petBox(stats),
       };
     } catch {
       try {
-        return { skeleton: null, rects: new Map(), img: await decodePng(await file('dp.png')), brain: null, pace: 1, tall: 130 };
+        return { skeleton: null, rects: new Map(), img: await decodePng(await file('dp.png')), brain: null, pace: 1, ...petBox('') };
       } catch {
         return null;
       }

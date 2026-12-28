@@ -102,7 +102,7 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
       scene.loadCircleMap(state.map);
       scene.setRoster(state.players);
       state.players.forEach((p) => names.set(p.aid, p.name));
-      soundEngine.setSceneBgm('friendroom');
+      soundEngine.setSceneBgm('circle');
 
       const chat = new ChatBar({
         max: 170,

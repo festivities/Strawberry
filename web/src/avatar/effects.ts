@@ -8,6 +8,16 @@ import { evaluateAniprojSymbol, parseAniprojXml, type AnSymbol } from './aniproj
 const POLE_END = 'fish_node.png';
 
 /** One `.aniproj` file with its pictures, loaded on first use: of the original's `animation/` tree, or of an item. */
+export function listedPictures(xml: string, file: string): Map<string, string> {
+  const folder = file.slice(0, file.lastIndexOf('/') + 1);
+  const found = new Map<string, string>();
+  for (const [, path] of xml.matchAll(/<png\s+path="([^"]+)"/g)) {
+    const from = path.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!from.startsWith('/') && !from.split('/').includes('..')) found.set(from.split('/').pop()!, folder + from);
+  }
+  return found;
+}
+
 export class EffectSet {
   private readonly cache: AssetCache;
   private readonly cdn: () => string;
@@ -15,6 +25,8 @@ export class EffectSet {
   private readonly pictures: string;
   private readonly address: (path: string) => string;
   private symbols: Map<string, AnSymbol> | null | undefined;
+  /** Where the file itself says each picture is, from its own place; the server adds some in a folder of its own. */
+  private listed = new Map<string, string>();
   private readonly images = new Map<string, HTMLImageElement | null>();
   private readonly missing = new Set<string>();
   /** Where the last drawing had the mark at the end of a fishing pole, in pixels of the canvas. */
@@ -37,7 +49,11 @@ export class EffectSet {
     if (this.symbols === undefined) {
       this.symbols = null;
       void this.fetch(this.file).then(
-        (xml) => (this.symbols = parseAniprojXml(new TextDecoder().decode(xml))),
+        (data) => {
+          const xml = new TextDecoder().decode(data);
+          this.listed = listedPictures(xml, this.file);
+          this.symbols = parseAniprojXml(xml);
+        },
         () => undefined, // not served: the scene goes on without the effect
       );
     }
@@ -48,7 +64,7 @@ export class EffectSet {
     const hit = this.images.get(name);
     if (hit !== undefined) return hit;
     this.images.set(name, null);
-    void this.fetch(`${this.pictures}${name}`)
+    void this.fetch(this.listed.get(name) ?? `${this.pictures}${name}`)
       .then((b) => decodePng(new Uint8Array(b)))
       .then((img) => this.images.set(name, img), () => this.missing.add(name));
     return null;

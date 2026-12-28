@@ -23,11 +23,8 @@ export type SceneBgm =
   | 'myroom'
   | 'friendroom'
   | 'square'
-  | 'square_city'
-  | 'square_cafe'
-  | 'square_island'
-  | 'square_shibuya'
-  | 'square_ocean'
+  | 'square_map'
+  | 'circle'
   | 'treasure'
   | 'boss_lobby'
   | 'boss_play'
@@ -87,33 +84,14 @@ export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
   myroom: ['BGM_myroom_mono.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
   friendroom: ['BGM_youroom_mono.ogg', 'BGM_myroom_mono.ogg', 'BGM_create_mono.ogg'],
   square: ['BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
-  square_city: ['BGM_square_global.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
-  square_cafe: ['BGM_square_cafee.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
-  square_island: ['BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
-  square_shibuya: ['BGM_square_shibuya.ogg', 'BGM_square_global.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
-  square_ocean: ['BGM_square_ocean.ogg', 'BGM_square_island.ogg', 'BGM_square_park.ogg', 'BGM_create_mono.ogg'],
+  /** A Square's map brings its own; this is for one without [S] `NaLogicWorldMap::OnPlaySquareBGM` 0x18869d0. */
+  square_map: ['BGM_square_park.ogg'],
+  circle: ['BGM_fam.ogg', 'BGM_youroom_mono.ogg'], // `NaLayerCircleRoom::ChangeBGM` 0x25cef6c
   treasure: ['BGM_tw_global.ogg', 'BGM_home_mono.ogg', 'BGM_create_mono.ogg'],
   boss_lobby: ['BGM_boss_lobby.ogg', 'BGM_square_island.ogg', 'BGM_create_mono.ogg'],
   race: ['BGM_rp_racing.ogg', 'BGM_square_global.ogg', 'BGM_create_mono.ogg'],
   boss_play: ['BGM_boss_play.ogg', 'BGM_boss_lobby.ogg', 'BGM_create_mono.ogg'],
 };
-
-export function squareThemeBgm(themeId: number): SceneBgm {
-  switch (themeId) {
-    case 1:
-      return 'square_city';
-    case 3:
-      return 'square_cafe';
-    case 6:
-      return 'square_island';
-    case 8:
-      return 'square_shibuya';
-    case 24:
-      return 'square_ocean';
-    default:
-      return 'square';
-  }
-}
 
 export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   click: ['FX_click_st.ogg'],
@@ -218,6 +196,7 @@ class SoundEngine {
   private readonly inflight = new Map<string, Promise<AudioBuffer | null>>();
 
   private cdnHost = '';
+  private mapTrack: { map: string; ogg: Uint8Array | null } | null = null;
   private soundVer = '00530';
   private muted = false;
   private unlocked = false;
@@ -304,6 +283,15 @@ class SoundEngine {
     if (this.muted || !this.unlocked) return;
     if (this.currentBgmScene === scene && this.currentBgmSource) return;
     void this.startSceneBgm(scene);
+  }
+
+  /** The music that a Square's map brings along, or null when it has none. */
+  setMapBgm(map: string, ogg: Uint8Array | null): void {
+    if (map !== this.mapTrack?.map) {
+      this.mapTrack = { map, ogg };
+      if (this.currentBgmScene === 'square_map') this.currentBgmScene = null;
+    }
+    this.setSceneBgm('square_map');
   }
 
   /** The record of the Garden's gramophone, or '' for the usual Garden music. */
@@ -416,7 +404,9 @@ class SoundEngine {
   private async startSceneBgm(scene: SceneBgm): Promise<void> {
     const seq = ++this.bgmLoadSeq;
     const tracks = scene === 'garden' && this.gardenRecord ? [this.gardenRecord, ...SCENE_BGM_TRACKS[scene]] : SCENE_BGM_TRACKS[scene];
-    const buf = await this.loadFirstAvailable(tracks);
+    const own = scene === 'square_map' ? this.mapTrack?.ogg : null;
+    // A copy: decoding takes the bytes away, and they are needed again after muting.
+    const buf = (own && (await this.decodeOggBuffer(own.slice().buffer).catch(() => null))) || (await this.loadFirstAvailable(tracks));
     if (seq !== this.bgmLoadSeq || !buf || !this.ctx || !this.bgmGain) return;
 
     if (this.currentBgmSource) {

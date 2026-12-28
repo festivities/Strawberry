@@ -1,10 +1,13 @@
 package bridge
 
 import (
+	"bytes"
+	"html"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -264,7 +267,7 @@ func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
 
 	fullPath := filepath.Join(s.cfg.WebDir, cleanPath)
 	info, err := os.Stat(fullPath)
-	if err == nil && !info.IsDir() {
+	if err == nil && !info.IsDir() && cleanPath != "index.html" {
 		// Hashed Vite assets under /assets/ get immutable caching.
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -281,6 +284,47 @@ func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Strawberry web bundle not built yet (run npm --prefix web run build)", http.StatusServiceUnavailable)
 		return
 	}
+	page, err := os.ReadFile(indexPath)
+	if err != nil {
+		http.Error(w, "page not readable", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, indexPath)
+	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(s.withPreview(page, r)))
+}
+
+const (
+	pageTitle   = "<title>LINE PLAY</title>"
+	previewText = "Create your own avatar, visit Gardens and Squares and make friends. Free, right in your browser on phone, tablet and computer."
+)
+
+// withPreview puts the site's name and what chat apps show for a link to it into the page: those read no script.
+// The operator's preview.jpg (1200 x 630) among the UI assets is the picture; without it the start page's own.
+func (s *Server) withPreview(page []byte, r *http.Request) []byte {
+	name := html.EscapeString(s.cfg.BrandName)
+	head := "<title>" + name + "</title>"
+	meta := func(kind, key, value string) {
+		head += "\n    <meta " + kind + `="` + key + `" content="` + html.EscapeString(value) + `" />`
+	}
+	meta("name", "description", previewText)
+	meta("property", "og:type", "website")
+	meta("property", "og:site_name", s.cfg.BrandName)
+	meta("property", "og:title", s.cfg.BrandName+" - Our Avatar World")
+	meta("property", "og:description", previewText)
+	if s.cfg.UIAssetsDir != "" {
+		scheme := "http"
+		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+			scheme = "https"
+		}
+		picture := "UIImage_hd/login_new_loading_default.png"
+		if info, err := os.Stat(filepath.Join(s.cfg.UIAssetsDir, "preview.jpg")); err == nil {
+			picture = "preview.jpg?v=" + strconv.FormatInt(info.ModTime().Unix(), 10)
+			meta("name", "twitter:card", "summary_large_image")
+			meta("property", "og:image:width", "1200")
+			meta("property", "og:image:height", "630")
+		}
+		meta("property", "og:image", scheme+"://"+r.Host+"/ui_assets/"+picture)
+		meta("property", "og:image:alt", s.cfg.BrandName)
+	}
+	return bytes.Replace(page, []byte(pageTitle), []byte(head), 1)
 }

@@ -3,7 +3,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { WALK_SPEED, dir4, type Dir4, type WorldPoint } from './iso';
 import type { IsoActor } from './isoView';
 import { PetBrain, type PetBody } from './petBrain';
-import type { PetSprites } from './pets';
+import { petBox, type PetSprites } from './pets';
 
 /** A pet as a scene is told of it. */
 export interface PetLook {
@@ -291,7 +291,11 @@ export class PetPack {
   }
 
   tall(look: PetLook): number {
-    return this.art.about(look.code)?.tall ?? 130;
+    return this.box(look).tall;
+  }
+
+  box(look: PetLook): { wide: number; tall: number } {
+    return this.art.about(look.code) ?? petBox('');
   }
 
   /** At the canvas origin, scaled to world px. */

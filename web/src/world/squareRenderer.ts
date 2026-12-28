@@ -25,6 +25,8 @@ export interface SquareRendererCallbacks {
   onWalk: (curPx: number, curPy: number, targetPx: number, targetPy: number, dir: Dir4) => void;
   /** The player reached a fishing spot or the bait shop they tapped. */
   onNpc?: (npc: SquareNpc) => void;
+  /** The map is here, with its music if it has any. */
+  onMusic?: (map: string, ogg: Uint8Array | null) => void;
   /** The yellow gem: the list of Squares. */
   onGem?: () => void;
   /** The player ran to the ball and kicks it. */
@@ -97,7 +99,9 @@ export class SquareRenderer extends IsoView {
   loadSquareMap(themeId: number, mapFile: string): void {
     this.mapSize = themeMapSize(themeId);
     const stem = mapFile.replace(/\.mworldpack$/i, '');
-    if (stem) void this.loadMap('world', stem);
+    const done = () => this.cb.onMusic?.(stem, this.mapMusic);
+    if (stem) void this.loadMap('world', stem).then(() => stem === this.loadedMap && done());
+    else done();
   }
 
   setNpcs(npcs: SquareNpc[]): void {

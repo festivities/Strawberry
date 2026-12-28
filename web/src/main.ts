@@ -847,7 +847,7 @@ async function loadBootstrap(): Promise<void> {
 
     const boot = await fetchBootstrap();
     state.bootstrap = boot;
-    document.title = `${brandName()} — ${boot.serverName}`;
+    document.title = brandName();
     stage?.setCdnHost(boot.cdnHost);
     soundEngine.setCdnHost(boot.cdnHost);
     await loadVersions();

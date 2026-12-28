@@ -30,6 +30,8 @@ describe('1:1 phone layout helpers', () => {
           result: {
             home_icon: [
               { iconSeq: 1, iconId: 'ev_1', iconName: 'Event', linkTypeCode: 'goSomewhere(subMoreEvent)', linkDetail: '' },
+              { iconSeq: 2, iconId: 'ev_2', iconName: 'Two', linkTypeCode: 'x', linkDetail: '' },
+              { iconSeq: 3, iconId: 'ev_3', iconName: 'One too many', linkTypeCode: 'x', linkDetail: '' },
             ],
             birthday_home: { displayYn: true },
           },
@@ -37,9 +39,10 @@ describe('1:1 phone layout helpers', () => {
       }),
     );
     const buttons = await gardenButtons();
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     expect(buttons[0]).toMatchObject({ icon: 'ev_1', side: 'right' });
-    expect(buttons[1]).toMatchObject({ icon: '80_home_l_birthday', linkType: 'avatarBirthday', side: 'left' });
+    expect(buttons[1]).toMatchObject({ icon: 'ev_2', side: 'right' });
+    expect(buttons[2]).toMatchObject({ icon: '80_home_l_birthday', linkType: 'avatarBirthday', side: 'left' });
   });
 
   it('formats Profile_popup_main birthday in GMT+9, capped counts, and planet element icons', () => {
