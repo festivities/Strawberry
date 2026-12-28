@@ -473,16 +473,31 @@ export interface PetSpecies {
   petId: string;
   interiorOwnYn: boolean;
   level: number;
+  /** The Main Pet. */
+  representYn: boolean;
+  /** Hearts and what makes it one's own. */
+  exp: number;
+  maxExp: number;
 }
 
-/** The pet that follows the player, by its item code [Cherry `room/pets.go`]. */
-export const followPet = async (): Promise<string | null> => (await api<Array<{ skinCode: string }>>('/v4/pet/inven/represent'))[0]?.skinCode ?? null;
+export interface PetRow {
+  petId: string;
+  skinCode: string;
+}
+
+/** Somebody's Main Pet, which goes where they go [Cherry `room/pets.go`]. */
+export const mainPet = async (aid: string): Promise<PetRow | null> =>
+  (await api<PetRow[]>(`/v4/pet/inven/represent?avatarId=${encodeURIComponent(aid)}`))[0] ?? null;
+
+/** Cherry keeps one Main Pet; null leaves none. */
+export const setMainPet = (petId: string | null): Promise<unknown> =>
+  petId === null ? api('/v4/pet/inven/remove/represent', []) : api('/v4/pet/inven/change/represent', [Number(petId)]);
 
 /** The pets that live on a floor of somebody's room. */
-export const roomPets = async (aid: string, floor: number): Promise<string[]> =>
-  (await api<{ list: Array<{ skinCode: string; exposureYn?: boolean }> }>(`/v4/pet/room/arrange/list/${encodeURIComponent(aid)}/LEVEL_${floor}`)).list
-    .filter((p) => p.exposureYn !== false && p.skinCode)
-    .map((p) => p.skinCode);
+export const roomPets = async (aid: string, floor: number): Promise<PetRow[]> =>
+  (await api<{ list: Array<PetRow & { exposureYn?: boolean }> }>(`/v4/pet/room/arrange/list/${encodeURIComponent(aid)}/LEVEL_${floor}`)).list.filter(
+    (p) => p.exposureYn !== false && p.skinCode,
+  );
 
 export const petBook = async (kind: string): Promise<PetSpecies[]> => (await api<{ list: PetSpecies[] }>(`/v4/pet/book/race/list/${kind}`)).list;
 

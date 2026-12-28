@@ -101,7 +101,17 @@ Pack magics 0x20140207, 0x20161125, 0x20170728 and 0x20190712 share this layout 
 
 **Interior sprites.** Fields [4]/[5] size, [18] direction mask (2 bits per direction: layers l0, l1), [19..34] offsets; a missing direction uses its mirror `3 - dir`. `CalculateImageOffset` 0x29df888; z = `100 * (tx + 1000 * ty)`, categories 15 and 17 always lowest. Room walls: 80x356 strips repeating every 2 tiles, 7 rows of 45 px; `FloorPattern` 0x2ba0e00.
 
-**Pets.** DragonBones 2.3: bone transforms are global, back view is armature `<name>_b`, a rider sits in slot `ride_pos` between the pet's layers and plays `{h,a}_{f,b}_ride_idle_action.avb` from the pet's folder. World scale 1 is `[I]`.
+**Pets.** DragonBones 2.3: bone transforms are global, back view is armature `<name>_b`, a rider sits in slot `ride_pos` between the pet's layers and plays `{h,a}_{f,b}_ride_idle_action.avb` from the pet's folder. World scale 1 is `[I]`. The art looks left from both sides and is mirrored for directions 0 and 1 (`PtPetAnimation::SetDir4` 0x2c5fc68).
+
+**What pets do `[S]`** (`world/petBrain.ts`, `world/petPack.ts`). `behavior.xml` beside the art is a JSON behaviour tree, 11 variants; without one Strawberry follows and rests.
+- Nodes: `BehaviorTree::*::Execute` 0x2b01eb0-0x2b0b3cc. `expr` 0-5 name the comparison that *fails*: `<=`, `>=`, `<`, `>`, `!=`, `==` (value left). `selector_cacherandom` weighs by `ratio`, never the same twice running.
+- `action_follow` 0x2b07968: sets off beyond `sqrt(distance^2 + 400)`, to 40 px before the owner, looks again once a second, new way when the owner moved over 5 px. The tree finishes its present action first: walking off does not wake it (`userinput` 0x2c655c0 is cleared each frame). Only being petted, hearts, and the owner's `happy`, `highfive`, `waterflowers` do, unless `lock` (`GenerateEnvironmentalChageEvent` 0x2b150b0).
+- Pace: `speed` x rate px/s (`PtPet::GetSpeedFromNextPos` 0x2c607d4 = distance / speed as `CCMoveTo` time): 50 in Gardens and rooms, 70 in Squares and Circles (rate 1.4). Avatars walk 250. The running clip goes on until the next look.
+- Who runs it: in Squares and Circles every game for itself (`aiuse` and `ignorepacket` 1, `_AddPetToWorld` 0x18f966c), so two players see one pet differently, as in the original. In a Room Party the owner's game leads (`_AddPetsToThisRoom` 0x1fbfb5c): 21 `cr_pet_move_req` {1: {1 pet, 2 speed, 3 `_player_move`}} per segment and 22 `cr_pet_action_req` {1 pet, 2: {1 clip, 2 dir}}; back as 25 and 26 with the owner's aid first. A clip's number is its place in the skeleton's own list. (Cherry's note that the client never sends pet moves is wrong for parties.)
+- Riding: tap one's own pet of category `URIDE` (`NaPetRideManager` 0x2161280); Square 92 to 120, party 27 to 35 {pet, state}. Pace 250 x the number after `behavior.xml;1;` in the `.artsitem`. On a pet no emotes (1709), and sitting or fishing asks to get down first (1705). Not in Gardens and rooms: Cherry sends category `PET` there.
+- `/v4/pet/inven/represent` needs `?avatarId=`; without it the answer is empty. Pet numbers are unique per owner only.
+
+**Type `[S]`.** Layouts name `LP_SYSTEM`, `LP_SYSTEM_B` or `Arial`. Android: `Cocos2dxBitmap.newPaint` turns the first two into `Typeface.create("sans", 0 or 1)`, so Roboto 400 and 700. iOS: the same names beside `systemFontOfSize:` `[I]` San Francisco.
 
 **Actor states** (`ct_actor.awd` record order): 1 idle, 2 walk, 14 joy, 30 love, 31 smile, 33 cry, 43 wave, 54 dance, 89 high five.
 

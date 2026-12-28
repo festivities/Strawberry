@@ -29,7 +29,13 @@ try {
         '.avb', '.avc', '.awd', '.awc', '.ast', '.mworld', '.mworldpack', '.aniproj',
         '.i64', '.idb', '.id0', '.id1', '.id2', '.nam', '.til',
         '.keystore', '.jks', '.p12', '.pfx', '.pem', '.key', '.secret',
-        '.pcap', '.pcapng', '.exe', '.dll', '.sqlite', '.db'
+        '.pcap', '.pcapng', '.exe', '.dll', '.sqlite', '.db',
+        # Pictures, sounds, fonts, layouts and archives: the operator brings the game's own, so none belongs here (owner's
+        # rule, .agents/AGENTS.md). Strawberry's few drawings are SVG inside its CSS.
+        '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.ico', '.svg', '.pvr', '.ktx', '.astc', '.psd',
+        '.ogg', '.mp3', '.wav', '.m4a', '.aac', '.opus', '.flac', '.mp4', '.webm', '.mov',
+        '.ttf', '.otf', '.woff', '.woff2', '.eot', '.fnt',
+        '.plist', '.artsitem', '.bin', '.dat', '.zip', '.7z', '.rar', '.tar', '.gz'
     )
 
     $forbiddenPathRegexes = @(
@@ -46,6 +52,7 @@ try {
     )
 
     $secretContentRegexes = @(
+        @{ Name = 'Embedded picture, sound or font'; Pattern = 'data:(image/(?!svg)|audio/|video/|font/|application/(octet-stream|font))' },
         @{ Name = 'Private key PEM block'; Pattern = '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----' },
         @{ Name = 'Hex-Rays raw dump header'; Pattern = '//-----\s*\([0-9A-Fa-f]{8,16}\)' },
         @{ Name = 'Hex-Rays stack warning'; Pattern = '// positive sp value has been detected' },
@@ -94,7 +101,10 @@ try {
                     break
                 }
             }
-            if (-not $isBinary) {
+            if ($isBinary) {
+                $failures.Add("Binary file: $norm")
+            }
+            else {
                 $text = [System.Text.Encoding]::UTF8.GetString($bytes)
                 foreach ($rule in $secretContentRegexes) {
                     if ($text -match $rule.Pattern) {

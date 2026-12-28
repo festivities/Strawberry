@@ -3,6 +3,7 @@ import { ACTION_CLIPS, skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
 import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, NPC_RIDE, RIDE_RACE, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
+import type { PetLook, PetScene } from './petPack';
 import { soundEngine } from '../audio/soundEngine';
 import { ballAt, BALL_REACH, KICK_GOAL, NPC_BALL, type Kick } from './ball';
 import { resolveAssetUrl } from '../net/urls';
@@ -28,6 +29,10 @@ export interface SquareRendererCallbacks {
   onGem?: () => void;
   /** The player ran to the ball and kicks it. */
   onKick?: (ball: number, at: WorldPoint, dir: Dir4) => void;
+  /** The player taps their own riding pet. */
+  onRide?: (petId: string, on: boolean) => void;
+  /** The player wants to sit or fish, but is on a pet. */
+  onRideBlocked?: (petId: string) => void;
 }
 
 interface Ball extends WorldPoint {
@@ -63,7 +68,7 @@ function marker(): HTMLImageElement | null {
 
 export class SquareRenderer extends IsoView {
   private readonly cb: SquareRendererCallbacks;
-  private readonly pets = new Map<string, SquarePetInfo>();
+  private readonly petInfo = new Map<string, SquarePetInfo>();
   private highFive = new Set<string>();
   private whisperPartner = '';
   private npcs: SquareNpc[] = [];
@@ -149,7 +154,7 @@ export class SquareRenderer extends IsoView {
     this.upsertPlayer({ ...me, pet: null, ...this.tilePx(start.tx, start.ty) });
     const actor = this.actors.get(me.aid)!;
     Object.assign(actor, this.tilePx(start.tx, start.ty), { dir: 0, route: [] });
-    this.setPet(me.aid, pet, true);
+    this.setPet(me.aid, { id: 'race', code: pet, riding: true });
     this.recenter();
   }
 
@@ -232,6 +237,7 @@ export class SquareRenderer extends IsoView {
     this.walkTo({ px: npc.px, py: npc.py }, () => {
       const me = this.actors.get(this.localAid);
       // The disc itself is blocked, so the path ends beside it; the last step onto it is for the others to see.
+      if (npc.kind === NPC_FISHING_SPOT && this.blockedByRide()) return;
       if (me && npc.kind === NPC_FISHING_SPOT) this.cb.onWalk(me.px, me.py, npc.px, npc.py, dir4(npc.px - me.px, npc.py - me.py));
       this.cb.onNpc?.(npc);
     }, over);
@@ -376,16 +382,16 @@ export class SquareRenderer extends IsoView {
     const isNew = !this.actors.has(p.aid);
     const actor = this.putActor(p.aid, p.name, appearance, p);
     if (isNew) actor.dir = (p.dir & 3) as Dir4;
-    if (p.pet) this.pets.set(p.aid, p.pet);
-    else this.pets.delete(p.aid);
-    this.setPet(p.aid, p.pet?.code ?? null, (p.pet?.rideState ?? 0) !== 0);
+    if (p.pet) this.petInfo.set(p.aid, p.pet);
+    else this.petInfo.delete(p.aid);
+    this.showPet(p.aid);
   }
 
   removePlayer(aid: string, force = false): void {
     if (aid === this.localAid && !force) return;
     this.floats.delete(aid);
     this.actors.delete(aid);
-    this.pets.delete(aid);
+    this.petInfo.delete(aid);
   }
 
   moveRemotePlayer(aid: string, px: number, py: number): void {
@@ -393,14 +399,33 @@ export class SquareRenderer extends IsoView {
   }
 
   petOf(aid: string): SquarePetInfo | undefined {
-    return this.pets.get(aid);
+    return this.petInfo.get(aid);
   }
 
   updatePetRide(aid: string, petId: number, rideState: number): void {
-    const pet = this.pets.get(aid);
+    const pet = this.petInfo.get(aid);
     if (pet?.id !== petId) return;
-    this.pets.set(aid, { ...pet, rideState });
-    this.setPet(aid, pet.code, rideState !== 0);
+    this.petInfo.set(aid, { ...pet, rideState });
+    this.showPet(aid);
+  }
+
+  /** Riding is for pets of this category [S] `NaPetRideManager::IsRideableCategory` 0x21128d0. */
+  private showPet(aid: string): void {
+    const pet = this.petInfo.get(aid);
+    this.setPet(aid, pet ? { id: String(pet.id), code: pet.code, riding: pet.rideState !== 0, rideable: pet.category === 'URIDE' } : null);
+  }
+
+  /** Every game runs the pets of a Square itself and heeds no word of the others [S] `_AddPetToWorld` 0x18f966c. */
+  protected override petScene(): Partial<PetScene> {
+    return { rate: 1.4 };
+  }
+
+  protected override onRide(pet: PetLook, on: boolean): void {
+    this.cb.onRide?.(pet.id, on);
+  }
+
+  protected override onRideBlocked(pet: PetLook): void {
+    this.cb.onRideBlocked?.(pet.id);
   }
 
   protected override onSegment(from: IsoActor, to: WorldPoint, dir: Dir4): void {

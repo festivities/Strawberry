@@ -38,7 +38,7 @@ import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { raceScreen, rideShop } from './screens/ride';
 import { ChatBar } from './chatBar';
-import { art, ask as question, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
+import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask as question, askToDismount, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
 import { transition } from './transition';
 import { reportAvatar } from './report';
 import { SquareRenderer } from '../world/squareRenderer';
@@ -168,6 +168,7 @@ export class SquareController {
       cdn: this.deps.cdnHost(),
       send: (text) => this.submitChat(text),
       emote: (action) => {
+        if (this.renderer?.riding) return void tell(NO_EMOTE_RIDING);
         this.client?.sendAction(action);
         this.renderer?.playAction(this.selfAid, action);
       },
@@ -196,6 +197,8 @@ export class SquareController {
         else this.deps.openScreen(baitShop(this.ask));
       },
       onKick: (ball, at, dir) => this.client?.sendData(31, encodeKick(ball, at, kickDegrees(dir))),
+      onRide: (petId, on) => this.client?.sendPetRide(petId, on),
+      onRideBlocked: (petId) => void askToDismount().then((yes) => yes && this.client?.sendPetRide(petId, false)),
     });
     this.renderer.setCdnHost(this.deps.cdnHost());
     this.renderer.setLocalAid(this.selfAid);
@@ -258,8 +261,9 @@ export class SquareController {
         onRace: (msgid, body) => this.race?.push(msgid, body),
         onKick: (kick) => this.renderer?.kickBall(kick),
         onPlaced: (serial, px, py) => this.renderer?.placeBall(serial, { px, py }),
-        onPetRide: (aid, petId, rideState) => {
-          this.renderer?.updatePetRide(aid, petId, rideState);
+        onPetRide: (ok, aid, petId, rideState) => {
+          if (ok) this.renderer?.updatePetRide(aid, petId, rideState);
+          else if (aid === this.selfAid) void tell(NOT_MAIN_PET);
         },
       });
     }

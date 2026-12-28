@@ -41,7 +41,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 
 **Owner's rules, do not regress:**
 - MENU, SHOP and Event show exactly what Cherry serves. Rely on Cherry wherever possible, and say so when it lacks something.
-- Brand name is configurable ("LINE REPLAY" in the lab); no "Cherry" in the UI, except as the name of the mascot. Noto Sans, original sounds, the original's wording.
+- Brand name is configurable ("LINE REPLAY" in the lab); no "Cherry" in the UI, except as the name of the mascot. The original's type (Roboto; AGENTS), its sounds and its wording.
 - **Never open the reference screenshots and recordings** in the archives (`*-references-*`, `*-recordings-*`; AGENTS, "Line PLAY archives"). Work strictly from `.plist` layout files, `UIImage_hd`, and `libgame.so` (copied `.i64` only).
 - Omitted on purpose: VIP, Charge, Notices, LINE Official Account, "Cherry's Special Lesson", "Cherry's Tips", Story and Select in the shop, "Visit Gardens", the "My Garden" title.
 - Order NEWS, then QUEST. Tapped things open after 0.5 s with the loading ring. A tap on the gramophone does nothing.
@@ -111,7 +111,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - **Fishing line** from the pole's end to the float, in the Garden and in Squares.
 - **Chairs** can be sat on in Squares, Circle rooms and My Room; only the player sees it, as in the original.
 - **Change Diary Design** in the Diary's settings: the 12 designs Cherry lists.
-- **Pets:** the following pet comes along in Gardens, and the pets of a floor walk about in My Room. The lab accounts own none, so this was seen with made-up answers. Still a simple walk, not the original's behaviour tree.
+- **Pets `[V]`:** they run the original's behaviour trees at its pace, everywhere; two browsers in one Room Party saw the same pet do the same. Riding by tapping one's own pet, in Squares and parties. The Minipet Book has the original's cards and the switch for the Main Pet, which Strawberry lacked. Fixed: following pets never appeared in Gardens with real accounts (the request lacked the avatar). Missing: the pet's own popup (`Minipet_petprofile.plist`) and Details (`Minipet_book_pop_petinfo.plist`).
 
 **Discord sign-in for the public, 2026-12-28, `[V]` against unmodified Cherry with a fake Discord, `76f4ee6`:** no Cherry code change, only its existing `auth.discord.redirect` setting (steps and costs in CONTRACT §2). Open: a try with the real Discord, on a phone with the Discord app installed, before the live setting changes.
 
@@ -208,7 +208,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 2. (done) Butler memories, talk and special orders.
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
 4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
-5. Pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button). Pets in the Garden and solo My Room are done.
+5. The pet's popup and Details (memo, first met, gift). Everything else about pets is done.
 6. (done) Square race and soccer, selling items back, profile picture and profile editing.
 7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 

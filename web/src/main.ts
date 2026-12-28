@@ -1,4 +1,4 @@
-import '@fontsource-variable/noto-sans';
+import '@fontsource-variable/roboto';
 import './styles.css';
 import { soundEngine } from './audio/soundEngine';
 import {

@@ -141,7 +141,8 @@ export interface SquareClientCallbacks {
   onKick?: (kick: Kick) => void;
   /** The server puts a thing of the scene somewhere: the ball after a goal. */
   onPlaced?: (serial: number, px: number, py: number) => void;
-  onPetRide?: (aid: string, petId: number, rideState: number) => void;
+  /** `ok` is false when the server does not let that pet be ridden. */
+  onPetRide?: (ok: boolean, aid: string, petId: number, rideState: number) => void;
 }
 
 function buildSquareOpenFrame(sid: Uint8Array): Uint8Array {
@@ -498,6 +499,10 @@ export class SquareClient {
     this.sendData(9, pbBytes(1, pbVarint(1, actionType)));
   }
 
+  sendPetRide(petId: string, on: boolean): void {
+    this.sendData(92, pbConcat(pbVarint(1, BigInt(petId)), pbVarint(2, on ? 1 : 0)));
+  }
+
   sendWhisperStep(targetAid: string, step: number): void {
     this.sendData(10, encodeSquareWhisper(targetAid, step));
   }
@@ -712,13 +717,11 @@ export class SquareClient {
       }
       case 120: {
         // rc_pet_ride_res
-        const ok = pbFirstNumber(body, 1);
+        const ok = pbFirstNumber(body, 1) !== 0;
         const aid = pbFirstBigInt(body, 2).toString();
         const petId = pbFirstNumber(body, 3);
         const rideState = pbFirstNumber(body, 4);
-        if (ok && aid !== '0') {
-          this.cb.onPetRide?.(aid, petId, rideState);
-        }
+        if (aid !== '0') this.cb.onPetRide?.(ok, aid, petId, rideState);
         break;
       }
       default:

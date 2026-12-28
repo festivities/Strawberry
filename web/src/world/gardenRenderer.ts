@@ -217,9 +217,9 @@ export class GardenRenderer extends IsoView {
     this.focus(this.putActor(aid, name, appearance, gardenTileToPx(tx, ty), true));
   }
 
-  /** The pet that follows the player. */
-  setMyPet(code: string | null): void {
-    this.setPet(this.localAid, code);
+  /** The pet that follows a player. */
+  setPetOf(aid: string, pet: { petId: string; skinCode: string } | null): void {
+    this.setPet(aid, pet ? { id: pet.petId, code: pet.skinCode } : null);
   }
 
   syncRemoteActors(

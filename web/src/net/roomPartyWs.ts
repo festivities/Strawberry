@@ -62,9 +62,20 @@ export interface PartyPetInfo {
   petId: string;
   name: string;
   code: string;
-  px: number;
-  py: number;
+  /** Where it is, for the host's own; a guest's comes in with the guest. */
+  at: { px: number; py: number } | null;
   rideable: boolean;
+  riding: boolean;
+}
+
+/** `LPNP::PetMoveInfo` [S] 0x2629624. */
+export interface PartyPetMove {
+  owner: string;
+  id: string;
+  /** World px a second. */
+  speed: number;
+  /** `action` is the place of the clip in the pet's own list. */
+  move: PartyMoveState;
 }
 
 export interface PartyChatMessage {
@@ -88,6 +99,10 @@ export interface RoomPartyCallbacks {
   onInvitePush: (hostAid: string) => void;
   onInviteResult: (invitedAids: string[], failedAids: string[]) => void;
   onBow: (srcAid: string, dstAid: string) => void;
+  onPetMove: (move: PartyPetMove) => void;
+  onPetPose: (owner: string, id: string, clip: number, dir: number) => void;
+  /** `ok` is false when the server lets nobody get on that pet. */
+  onPetRide: (ok: boolean, owner: string, petId: string, on: boolean) => void;
 }
 
 function buildPartyOpen(sid: Uint8Array): Uint8Array {
@@ -116,7 +131,7 @@ export function encodePartyMove(m: PartyMoveState): Uint8Array {
     pbVarint(3, Math.max(0, Math.round(m.targetX))),
     pbVarint(4, Math.max(0, Math.round(m.targetY))),
     pbVarint(5, m.dir),
-    pbVarint(6, m.action || 1),
+    pbVarint(6, m.action),
   );
 }
 
@@ -169,7 +184,7 @@ export function decodePartyPets(listBytes: Uint8Array[]): PartyPetInfo[] {
     const move = decodePartyMove(mv);
     const rideable = pbFirstNumber(p, 9, 0) !== 0;
     if (petId !== '0') {
-      out.push({ ownerAid, petId, name, code, px: move.targetX, py: move.targetY, rideable });
+      out.push({ ownerAid, petId, name, code, at: mv ? { px: move.targetX, py: move.targetY } : null, rideable, riding: pbFirstNumber(p, 13, 0) !== 0 });
     }
   }
   return out;
@@ -283,6 +298,21 @@ export class RoomPartyClient {
     if (!this.isLive()) return;
     const act = pbConcat(pbVarint(1, actionType), pbVarint(2, dir));
     this.sendFrame(buildPartyData(this.sid, 10, pbBytes(1, act)));
+  }
+
+  sendPetMove({ id, speed, move }: Omit<PartyPetMove, 'owner'>): void {
+    if (!this.isLive()) return;
+    const info = pbConcat(pbVarint(1, BigInt(id)), pbVarint(2, Math.round(speed)), pbBytes(3, encodePartyMove(move)));
+    this.sendFrame(buildPartyData(this.sid, 21, pbBytes(1, info)));
+  }
+
+  sendPetPose(id: string, clip: number, dir: number): void {
+    if (!this.isLive()) return;
+    this.sendFrame(buildPartyData(this.sid, 22, pbConcat(pbVarint(1, BigInt(id)), pbBytes(2, pbConcat(pbVarint(1, clip), pbVarint(2, dir))))));
+  }
+
+  sendPetRide(id: string, on: boolean): void {
+    if (this.isLive()) this.sendFrame(buildPartyData(this.sid, 27, pbConcat(pbVarint(1, BigInt(id)), pbVarint(2, on ? 1 : 0))));
   }
 
   inviteFriends(aids: string[]): void {
@@ -479,6 +509,23 @@ export class RoomPartyClient {
         if (host !== '0') this.cb.onInvitePush(host);
         break;
       }
+      case 25: {
+        // rc_pet_move_all
+        for (const info of pbAllBytes(body, 2)) {
+          this.cb.onPetMove({ owner: pbFirstBigInt(body, 1, 0n).toString(), id: pbFirstBigInt(info, 1, 0n).toString(), speed: pbFirstNumber(info, 2, 50), move: decodePartyMove(pbFirstBytes(info, 3)) });
+        }
+        break;
+      }
+      case 26: {
+        // rc_pet_action_all
+        const act = pbFirstBytes(body, 3);
+        if (act) this.cb.onPetPose(pbFirstBigInt(body, 1, 0n).toString(), pbFirstBigInt(body, 2, 0n).toString(), pbFirstNumber(act, 1, 0), pbFirstNumber(act, 2, 0));
+        break;
+      }
+      case 35:
+        // rc_pet_ride_res
+        this.cb.onPetRide(pbFirstNumber(body, 1, 0) === 0, pbFirstBigInt(body, 2, 0n).toString(), pbFirstBigInt(body, 3, 0n).toString(), pbFirstNumber(body, 4, 0) !== 0);
+        break;
       case 21: {
         // rc_quest_archive_all (bow)
         const src = pbFirstBigInt(body, 2, 0n).toString();

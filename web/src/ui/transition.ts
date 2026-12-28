@@ -2,7 +2,7 @@ import { soundEngine } from '../audio/soundEngine';
 import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { EffectSet } from '../avatar/effects';
 import { AssetCache } from '../net/cache';
-import { uiImage } from '../world/isoView';
+import { WORLD_FONT, uiImage } from '../world/isoView';
 
 /**
  * Where the player goes: leaves close over a Garden, clouds over a room, a curtain on the way out of one, Squares and
@@ -42,7 +42,7 @@ const TIPS = [
 
 const MIN_HOLD = 600;
 const MAX_HOLD = 9000; // whatever still loads then shows up in the open scene
-const FONT = "'Noto Sans Variable', 'Noto Sans', sans-serif";
+
 
 const isPage = (m: Move): m is keyof typeof PAGES => m in PAGES;
 
@@ -225,10 +225,10 @@ class SceneTransition {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#fff';
-    ctx.font = `600 9.5px ${FONT}`;
+    ctx.font = `700 9.5px ${WORLD_FONT}`;
     ctx.fillText(p.text, 0, 122);
     const bottom = h / 2 / s - 24;
-    ctx.font = `700 10px ${FONT}`;
+    ctx.font = `700 10px ${WORLD_FONT}`;
     ctx.fillStyle = 'rgb(246, 255, 0)';
     ctx.fillText('TIP!', 0, bottom - 14);
     ctx.fillStyle = '#fff';

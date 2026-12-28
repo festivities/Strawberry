@@ -32,11 +32,12 @@ import {
   type TileCoord,
   type WorldPoint,
 } from './iso';
+import { PetPack, type PetLook, type PetScene } from './petPack';
 import { PetSprites } from './pets';
 import { parseWorldPack, type MapPackObject, type WorldGround } from './mworldpack';
 
 const UI = '/ui_assets/UIImage_hd/';
-export const WORLD_FONT = "'Noto Sans Variable', 'Noto Sans', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans TC', 'Noto Sans Thai', sans-serif";
+export const WORLD_FONT = "-apple-system, BlinkMacSystemFont, Roboto, 'Roboto Variable', sans-serif";
 
 /** Ground objects (`CInObjectStatic::CalculateZOrder` types 15 and 17) always lie under everything else. */
 const FLOOR_CATEGORIES = new Set([15, 17]);
@@ -75,25 +76,6 @@ export interface PlacedObject {
   ty: number;
   dir: number;
 }
-
-interface FollowPet {
-  code: string;
-  px: number;
-  py: number;
-  dir: Dir4;
-  walking: boolean;
-  riding: boolean;
-}
-
-/** A pet that lives here and goes about on its own. */
-interface Stray extends FollowPet {
-  route: WorldPoint[];
-  /** When it sets off again. */
-  rests: number;
-}
-
-/** A pet stops this far from its owner. */
-const PET_GAP = 95;
 
 interface HitBox {
   x: number;
@@ -194,10 +176,19 @@ export abstract class IsoView {
   protected readonly avatars = new AvatarEngine();
   protected readonly sprites = new InteriorSprites(this.cache, () => this.cdnHost);
   protected readonly actors = new Map<string, IsoActor>();
-  private readonly petSprites = new PetSprites(this.cache, () => this.cdnHost);
-  /** Follow pets by owner aid. */
-  private readonly followers = new Map<string, FollowPet>();
-  private strays: Stray[] = [];
+  protected readonly pets = new PetPack(
+    new PetSprites(this.cache, () => this.cdnHost),
+    {
+      rate: this.petScene().rate ?? 1,
+      actor: (aid) => this.actors.get(aid),
+      isMe: (aid) => aid === this.localAid,
+      way: (from, to) => this.petWay(from, to),
+      freeSpot: () => this.freeSpot(),
+      ...this.petScene(),
+    },
+    (url) => this.cache.fetchBuffer(resolveAssetUrl(url, this.cdnHost)),
+  );
+
 
   protected cdnHost = '';
   protected mapSize = 60;
@@ -421,105 +412,76 @@ export abstract class IsoView {
     actor.heard = { start, to };
   }
 
-  /** Gives an avatar its follow pet (or none). */
-  protected setPet(aid: string, code: string | null, riding = false): void {
-    const owner = this.actors.get(aid);
-    const old = this.followers.get(aid);
-    if (!code || !owner) this.followers.delete(aid);
-    else if (old?.code === code) old.riding = riding;
-    else this.followers.set(aid, { code, px: owner.px + PET_GAP, py: owner.py, dir: 0, walking: false, riding });
+  /** How pets go about here, and who hears of it. Asked while the scene is being made. */
+  protected petScene(): Partial<PetScene> {
+    return {};
   }
 
-  /** Pets of the place itself. */
-  protected setStrays(codes: readonly string[]): void {
-    this.strays = codes.map((code) => ({ code, ...this.freeSpot(), dir: 0, walking: false, riding: false, route: [], rests: 0 }));
+  /** Gives an avatar its pet (or none). */
+  protected setPet(aid: string, pet: Omit<PetLook, 'owner'> | null): void {
+    this.pets.only((p) => p.owner !== aid || p.id === pet?.id);
+    if (pet && this.actors.has(aid)) this.pets.put({ ...pet, owner: aid });
   }
 
-  /** Somewhere a pet can stand, `near` a place if one is given. */
-  private freeSpot(near?: TileCoord): WorldPoint {
+  /** Somewhere a pet can stand. */
+  private freeSpot(): WorldPoint {
     const blocked = this.blockedNow();
     for (let i = 0; i < 40; i++) {
-      const tx = near ? Math.round(near.tx) + Math.floor(Math.random() * 7) - 3 : Math.floor(Math.random() * this.mapSize);
-      const ty = near ? Math.round(near.ty) + Math.floor(Math.random() * 7) - 3 : Math.floor(Math.random() * this.mapSize);
-      if (tx >= 0 && ty >= 0 && tx < this.mapSize && ty < this.mapSize && !blocked.has(tileKey(tx, ty))) return this.tilePx(tx, ty);
+      const tx = Math.floor(Math.random() * this.mapSize);
+      const ty = Math.floor(Math.random() * this.mapSize);
+      if (!blocked.has(tileKey(tx, ty))) return this.tilePx(tx, ty);
     }
-    return this.tilePx(near?.tx ?? this.mapSize / 2, near?.ty ?? this.mapSize / 2);
+    return this.tilePx(this.mapSize / 2, this.mapSize / 2);
   }
 
-  // ponytail: rests three to eight seconds between short walks; the original runs a behaviour tree with more clips.
-  private stepStrays(dt: number, now: number): void {
-    for (const pet of this.strays) {
-      const next = pet.route[0];
-      pet.walking = next !== undefined;
-      if (!next) {
-        pet.rests ||= now + 3000 + Math.random() * 5000;
-        if (now < pet.rests) continue;
-        pet.rests = 0;
-        const start = this.pxTile(pet.px, pet.py);
-        const goal = this.freeSpot(start);
-        const blocked = this.blockedNow();
-        const last = this.mapSize - 1;
-        const path = findTilePath(start, this.pxTile(goal.px, goal.py), blocked, { minX: 0, maxX: last, minY: 0, maxY: last }, 400);
-        pet.route = simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty));
-        continue;
-      }
-      const [dx, dy] = [next.px - pet.px, next.py - pet.py];
-      const far = Math.hypot(dx, dy);
-      const step = Math.min(far, (WALK_SPEED / 2) * dt);
-      if (far > 0) {
-        pet.dir = dir4(dx, dy);
-        pet.px += (dx / far) * step;
-        pet.py += (dy / far) * step;
-      }
-      if (step >= far) pet.route.shift();
-    }
+  private petWay(from: WorldPoint, to: WorldPoint): WorldPoint[] {
+    const blocked = this.blockedNow();
+    const last = this.mapSize - 1;
+    const [start, goal] = [this.pxTile(from.px, from.py), this.pxTile(to.px, to.py)];
+    const [gx, gy] = [Math.round(goal.tx), Math.round(goal.ty)];
+    const free = gx >= 0 && gy >= 0 && gx <= last && gy <= last && !blocked.has(tileKey(gx, gy));
+    const path = findTilePath(start, goal, blocked, { minX: 0, maxX: last, minY: 0, maxY: last }, 1500);
+    if (path.length === 0) return free ? [to] : [];
+    const way = simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty));
+    const end = path[path.length - 1];
+    if (free && end.tx === gx && end.ty === gy) way[way.length - 1] = to; // not only to the middle of the tile
+    return way;
   }
 
-  // ponytail: pets trail their owner here instead of running the original's behaviour tree and pet_move relay, so
-  // two players may see one pet in slightly different places.
-  private stepPets(dt: number): void {
-    for (const [aid, pet] of this.followers) {
-      const owner = this.actors.get(aid);
-      if (!owner) {
-        this.followers.delete(aid);
-        continue;
-      }
-      const dx = owner.px - pet.px;
-      const dy = owner.py - pet.py;
-      const dist = Math.hypot(dx, dy);
-      pet.walking = owner.route.length > 0 ? dist > PET_GAP : dist > PET_GAP + 5;
-      if (pet.riding) {
-        pet.px = owner.px;
-        pet.py = owner.py;
-        pet.dir = owner.dir;
-        pet.walking = owner.route.length > 0;
-      } else if (pet.walking) {
-        const step = Math.min(WALK_SPEED * dt, dist - PET_GAP);
-        pet.dir = dir4(dx, dy);
-        pet.px += (dx / dist) * step;
-        pet.py += (dy / dist) * step;
-      }
-    }
+  private tapPet(tapped: PetLook): void {
+    const pet = this.pets.touch(tapped);
+    const me = this.actors.get(this.localAid);
+    if (pet && me && !me.pose) this.onRide(pet, !pet.riding);
   }
 
-  private drawPet(ctx: CanvasRenderingContext2D, pet: FollowPet, now: number, rider?: (y: number) => void): void {
+  /** The player taps their own riding pet, to get on or off. */
+  protected onRide(_pet: PetLook, _on: boolean): void {}
+
+  /** The player on a pet wants to do something that takes feet. */
+  protected onRideBlocked(_pet: PetLook): void {}
+
+  protected blockedByRide(): boolean {
+    const pet = this.pets.mount(this.localAid);
+    if (pet) this.onRideBlocked(pet);
+    return Boolean(pet);
+  }
+
+  get riding(): boolean {
+    return Boolean(this.pets.mount(this.localAid));
+  }
+
+  private drawPet(ctx: CanvasRenderingContext2D, pet: PetLook & WorldPoint, rider?: (y: number) => void): void {
     const p = this.toScreen(pet.px, pet.py);
     const r = 300 * this.scale;
     if (p.x < -r || p.x > this.width + r || p.y < 0 || p.y > this.height + r) return;
     const s = this.scale;
-    const back = pet.dir === 1 || pet.dir === 2;
     const base = ctx.getTransform();
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.scale(s, s);
-    // Front art looks left and back art right, like the avatars.
-    this.petSprites.draw(
+    this.pets.draw(
       ctx,
-      pet.code,
-      pet.walking ? 'walk' : 'idle',
-      back,
-      pet.dir === 0 || pet.dir === 2,
-      now / 1000,
+      pet,
       rider &&
         ((x, y) => {
           ctx.save();
@@ -530,6 +492,10 @@ export abstract class IsoView {
         }),
     );
     ctx.restore();
+    // `[I]` the width: the original's box is 260 for all, which leaves little ground beside a small pet.
+    const tall = this.pets.tall(pet) * s;
+    const [w, h] = [tall * 0.85, tall];
+    if (!rider || pet.owner === this.localAid) this.addHitBox(p.x - w / 2, p.y - h, w, h, () => this.tapPet(pet));
   }
 
   /** Whether avatars must walk around a placed object. */
@@ -812,7 +778,7 @@ export abstract class IsoView {
     if (!seat) return;
     this.walkTo(seat, () => {
       const me = this.actors.get(this.localAid);
-      if (!me) return;
+      if (!me || this.blockedByRide()) return;
       me.seat = { up: { px: me.px, py: me.py }, on: o };
       Object.assign(me, seat, { dir: o.dir, action: null, pose: { clip: 'sit_chair', start: performance.now(), then: 'sit_chair_idle' } });
     }, seat);
@@ -825,8 +791,7 @@ export abstract class IsoView {
     this.lastTime = now;
     this.calm = this.mapLoading || this.sprites.pending > 0 ? 0 : this.calm + 1;
     for (const actor of this.actors.values()) this.stepActor(actor, dt, now);
-    this.stepPets(dt);
-    this.stepStrays(dt, now);
+    this.pets.step(dt, now);
     const local = this.actors.get(this.localAid);
     this.stepShot(now, local);
     if (local && !this.panned && !this.shot) {
@@ -1000,20 +965,19 @@ export abstract class IsoView {
     const shown = this.showActors ? [...this.actors.values()].sort((a, b) => b.py - a.py) : [];
     const actors: Array<{ px: number; py: number; on?: PlacedObject; draw: () => void }> = [];
     for (const a of shown) {
-      const pet = this.followers.get(a.aid);
-      if (pet && !pet.riding) actors.push({ px: pet.px, py: pet.py, draw: () => this.drawPet(ctx, pet, now) });
+      const mount = this.pets.mount(a.aid);
       actors.push({
         px: a.px,
         py: a.py,
         on: a.seat?.on,
         draw: () => {
-          if (pet?.riding) this.drawPet(ctx, pet, now, (lift) => this.drawActor(ctx, a, now, lift, pet.code));
+          if (mount) this.drawPet(ctx, { ...mount, px: a.px, py: a.py }, (lift) => this.drawActor(ctx, a, now, lift, mount.code));
           else this.drawActor(ctx, a, now);
         },
       });
     }
     actors.push(...this.movers(now));
-    if (this.showActors) for (const pet of this.strays) actors.push({ px: pet.px, py: pet.py, draw: () => this.drawPet(ctx, pet, now) });
+    if (this.showActors) for (const pet of this.pets.loose()) actors.push({ px: pet.px, py: pet.py, draw: () => this.drawPet(ctx, pet) });
     actors.sort((a, b) => b.py - a.py);
     const tiles = new Map(actors.map((a) => [a, this.pxTile(a.px, a.py)]));
     for (const { o, s } of solid) {
@@ -1106,8 +1070,9 @@ export abstract class IsoView {
     const s = this.scale * AVATAR_SCALE;
     const h = AVATAR_HEIGHT * s;
     if (p.x < -h || p.x > this.width + h || p.y < 0 || p.y > this.height + h) return;
-    const ride = mount && `${itemAssetBasePath(mount)}/{rig}_ride_idle_action.avb`;
-    this.avatars.setAppearance(ride ? { ...actor.appearance, animation: ride, animationStart: 0 } : actor.appearance);
+    const glad = actor.action?.clip === 'heart_get';
+    const ride = mount && `${itemAssetBasePath(mount)}/{rig}_ride_${glad ? 'happy' : 'idle'}_action.avb`;
+    this.avatars.setAppearance(ride ? { ...actor.appearance, animation: ride, animationStart: glad ? actor.action!.start : 0 } : actor.appearance);
     this.avatars.draw(ctx, now, p.x, p.y + lift, s);
     const end = this.avatars.poleEnd;
     actor.poleEnd = end && { x: end.x / this.dpr, y: end.y / this.dpr };

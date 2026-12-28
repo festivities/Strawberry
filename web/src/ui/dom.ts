@@ -113,4 +113,9 @@ export function choose(text: string, options: readonly string[]): Promise<number
   );
 }
 
+/** Riding, in the original's words (1702, 1705, 1709). */
+export const askToDismount = (): Promise<boolean> => ask('Want to do some activities? Get down from the pet and try again!');
+export const NOT_MAIN_PET = 'You can only ride a pet set as Main Pet.';
+export const NO_EMOTE_RIDING = 'You cannot send stickers while riding on the pet.';
+
 export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);

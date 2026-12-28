@@ -1,7 +1,8 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import type { RoomDir, RoomLayoutData, RoomPlacedItem } from '../net/roomApi';
-import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo } from '../net/roomPartyWs';
+import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo, type PartyPetMove } from '../net/roomPartyWs';
+import type { PetLook, PetScene } from './petPack';
 import { resolveAssetUrl } from '../net/urls';
 import { INTERIOR_DIRS, decodePng, type InteriorSprite } from './interior';
 import { soundEngine } from '../audio/soundEngine';
@@ -18,6 +19,11 @@ export interface RoomRendererCallbacks {
   onSelectPlaced: (item: RoomPlacedItem | null) => void;
   onMovePlaced: (seq: string, tx: number, ty: number) => void;
   onLocalWalk: (move: PartyMoveState) => void;
+  /** One of the player's pets sets off, or does something where it is. */
+  onPetWalk: (move: PartyPetMove) => void;
+  onPetPose: (id: string, clip: number, dir: number) => void;
+  onRide: (petId: string, on: boolean) => void;
+  onRideBlocked: (petId: string) => void;
   onActorTap: (actor: IsoActor) => void;
 }
 
@@ -114,16 +120,50 @@ export class RoomRenderer extends IsoView {
     this.recenter();
   }
 
-  /** Pets that live in the room; a party brings its own. */
-  setPets(codes: readonly string[]): void {
-    this.setStrays(codes);
+  /** Pets that live in the room, and the player's Main Pet; a party brings its own. */
+  setPets(host: string, rows: ReadonlyArray<{ petId: string; skinCode: string }>, mine: { petId: string; skinCode: string } | null): void {
+    this.pets.only(() => false);
+    for (const p of rows) this.pets.put({ id: p.petId, owner: host, code: p.skinCode, home: true });
+    if (mine) this.pets.put({ id: mine.petId, owner: this.localAid, code: mine.skinCode });
+  }
+
+  protected override petScene(): Partial<PetScene> {
+    return {
+      went: (pet, to, speed, clip) => this.cb.onPetWalk({ owner: this.localAid, id: pet.id, speed, move: { curX: pet.px, curY: pet.py, targetX: to.px, targetY: to.py, dir: pet.dir, action: clip } }),
+      posed: (pet, clip) => this.cb.onPetPose(pet.id, clip, pet.dir),
+    };
+  }
+
+  protected override onRide(pet: PetLook, on: boolean): void {
+    this.cb.onRide(pet.id, on);
+  }
+
+  protected override onRideBlocked(pet: PetLook): void {
+    this.cb.onRideBlocked(pet.id);
+  }
+
+  /** In a party each game leads its own player's pets and tells the others [S] `_AddPetsToThisRoom` 0x1fbfb5c. */
+  private putPartyPet(p: PartyPetInfo): void {
+    if (this.actors.has(p.ownerAid)) this.pets.put({ id: p.petId, owner: p.ownerAid, code: p.code, riding: p.riding, rideable: p.rideable, at: p.at, led: p.ownerAid !== this.localAid });
+  }
+
+  movePet(p: PartyPetMove): void {
+    this.pets.led(p.owner, p.id, p.move.action, { to: { px: p.move.targetX, py: p.move.targetY }, speed: p.speed });
+  }
+
+  posePet(owner: string, id: string, clip: number, dir: number): void {
+    this.pets.led(owner, id, clip, undefined, dir);
+  }
+
+  ridePet(owner: string, id: string, on: boolean): void {
+    this.pets.ride(owner, id, on);
   }
 
   syncPartyRoster(
     members: Array<{ aid: string; name: string; appearance: AvatarAppearance; move: PartyMoveState }>,
     pets: PartyPetInfo[],
   ): void {
-    this.setStrays([]);
+    this.pets.only(() => false);
     const keep = new Set([this.localAid, ...members.map((m) => m.aid)]);
     for (const aid of [...this.actors.keys()]) if (!keep.has(aid)) this.actors.delete(aid);
     for (const m of members) {
@@ -135,7 +175,7 @@ export class RoomRenderer extends IsoView {
         this.putActor(m.aid, m.name, m.appearance, at);
       }
     }
-    for (const m of members) this.setPet(m.aid, pets.find((p) => p.ownerAid === m.aid)?.code ?? null);
+    for (const p of pets) this.putPartyPet(p);
   }
 
   upsertPartyMember(
@@ -145,7 +185,7 @@ export class RoomRenderer extends IsoView {
     if (m.aid !== this.localAid) {
       this.putActor(m.aid, m.name, m.appearance, { px: m.move.curX, py: m.move.curY }, true);
     }
-    for (const p of extraPets) this.setPet(p.ownerAid, p.code);
+    for (const p of extraPets) this.putPartyPet(p);
   }
 
   removePartyMember(aid: string): void {

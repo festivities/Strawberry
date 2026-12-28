@@ -16,13 +16,16 @@ import {
   remodelItems,
   roomSets,
   sendGift,
+  setMainPet,
   type GachaReward,
   type GachaRow,
+  type PetSpecies,
   type ShopRow,
 } from '../../net/gameApi';
 import { itemName, loadItemNames, searchRows } from '../../net/itemNames';
 import { REL_FRIENDS, fetchFriendsSync } from '../../net/socialApi';
 import { art, ask, errorText, esc, tell } from '../dom';
+import { guard } from './garden';
 import { pagedGrid, tabs, type Screen, type ScreenHost } from './host';
 
 const UI = '/ui_assets/UIImage_hd/';
@@ -191,7 +194,7 @@ export const petBookScreen: Screen = {
   title: 'Minipet Book',
   look: 'lp-theme-navy',
   draw(body, host) {
-    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>';
+    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-petbook"></div>';
     const [bar, grid] = [...body.children] as HTMLElement[];
     let current = '';
     const show = async (kind: string) => {
@@ -200,14 +203,28 @@ export const petBookScreen: Screen = {
       try {
         const rows = await petBook(kind);
         if (current !== kind) return;
+        const own = (p: PetSpecies) => p.petId !== '0';
         grid.innerHTML = rows.length
           ? rows
-              .map((p) => {
-                const mine = p.petId !== '0' || p.interiorOwnYn;
-                return `<figure class="lp-shop-tile" data-locked="${!mine}"><span class="lp-shop-art">${itemArt(p.skinCode, host.game.cdnHost())}</span><b>${esc(p.petName || p.raceNm)}</b><span class="lp-price">${p.petId !== '0' ? `Lv. ${p.level}` : mine ? 'Owned' : '-'}</span></figure>`;
+              .map((p, i) => {
+                const name = p.petName || p.raceNm;
+                return `<figure class="lp-petcard" data-locked="${!own(p) && !p.interiorOwnYn}">
+                  ${own(p) ? art(`${UI}img_minipet_book_mypet_badge_s.png`, 'lp-petcard-badge') : ''}
+                  ${p.representYn ? art(`${UI}img_minipet_flag_inuse.png`, 'lp-petcard-used') : ''}
+                  <span class="lp-shop-art">${itemArt(p.skinCode, host.game.cdnHost())}</span><b>${esc(name)}</b>
+                  <span class="lp-petcard-gauge" data-empty="${p.exp <= 0}" style="--v:${p.maxExp > 0 ? Math.min(1, p.exp / p.maxExp) : 0}"><b>${p.exp}</b>/${p.maxExp}</span>
+                  ${own(p) ? `<button type="button" data-i="${i}" aria-pressed="${p.representYn}" aria-label="Main Pet: ${esc(name)}">${art(`${UI}minipet_btn_fav_${p.representYn ? 'on' : 'off'}.png`)}</button>` : ''}
+                </figure>`;
               })
               .join('')
-          : '<div class="sb-empty">Empty</div>';
+          : `<div class="lp-petcard-none">${art(`${UI}img_minipet_petbook_nomypet.png`)}You don't have any Personal Pets yet.</div>`;
+        grid.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
+          el.addEventListener('click', guard(async () => {
+            const p = rows[Number(el.dataset.i)];
+            await setMainPet(p.representYn ? null : p.petId);
+            await show(kind);
+          })),
+        );
       } catch (err) {
         if (current === kind) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
       }

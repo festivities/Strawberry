@@ -96,7 +96,7 @@ Strawberry splits cleanly into two components so VPS resource usage stays minima
    - **MENU, SHOP and Event cells come from Cherry** (rows, order, names, pictures): never keep a list in Strawberry. Their pictures are Cherry's `/cherry/menu/*`. Square list icons come from `/arts_animation_…/world_icon/`. Missing files only lose the picture.
    - **`-avatar-data-dir` needs the `.avc` files beside the `.avb` ones:** faces, blinking, tools in the hand, emote balloons and clip sounds. Emote pictures come from Cherry (`/arts_chatting_…`; lab: `bucket\static\chatting\action_hd`).
    - **Tutorial art the operator must serve (`-ui-assets-dir`):** `animation/cherry_closet.aniproj` and `animation/cherry_closet/*.png`, copied from the APK's `assets/animation/`: they ship inside the app, so no server has them. Without them Cherry herself stands there.
-   - **UI & Audio Standards (locked in 2026-12-28):** Authentic bright LINE PLAY 10.1.0 visual chrome reusing original `UIImage_hd` textures, `/cherry/menu/*.png` icons, `.plist` layouts, and original game sprites wherever possible (never generic dark/vibecoded UI, never hardcode `"Cherry"` in user-facing copy); unified **Noto Sans** typography (`@fontsource-variable/noto-sans` + on-demand CJK/Thai subsets); authentic `ct_sound.awd` WebAudio BGM/SFX with lazy Safari WASM Ogg fallback.
+   - **UI & Audio Standards (locked in 2026-12-28):** Authentic bright LINE PLAY 10.1.0 visual chrome reusing original `UIImage_hd` textures, `/cherry/menu/*.png` icons, `.plist` layouts, and original game sprites wherever possible (never generic dark/vibecoded UI, never hardcode `"Cherry"` in user-facing copy); the original's own type (owner, later that day; replaces Noto Sans): Roboto, or the system font on Apple devices, in 400 and 700 only, other scripts from the device; no font from an outside service; authentic `ct_sound.awd` WebAudio BGM/SFX with lazy Safari WASM Ogg fallback.
 
 ---
 
@@ -118,6 +118,7 @@ Use the MCP tools available in the environment instead of ad-hoc CLI guesswork:
 ## Policies
 
 - **Public repo hygiene (GPLv3, endpoint-agnostic):**
+  - **Owner's rule (2026-12-28): the original client's assets may be used in Strawberry, but NEVER push any asset to the public repository. Whoever hosts Strawberry brings their own** (`-ui-assets-dir`, `-avatar-data-dir`, `-sound-dir`, or Cherry's static files). Everything else (lists, prices, names, rewards, balances) comes from Cherry; only what is fixed inside the app too (its wording, layouts, tables of numbers) may be written in code. `scripts/check-repo.ps1` refuses every picture, sound, font, layout, archive and binary file, and embedded ones.
   - **Never commit** LINE binaries or assets (`.apk`, `.ipa`, `.so`, `.dex`, `.avb`, `.avc`, `.awd`, `.mworld`, `.mworldpack`, `.png`/`.ogg` extracted from LINE), IDA databases (`.i64`/`.idb`), raw Hex-Rays decompiler dumps, signing keys, secrets, operator hostnames/ports/CDNs, or live player logs/tokens.
   - Short quoted symbol names, offsets, struct layouts, and clean-room reimplementations derived from studying the binary are fine.
   - Run `git status` and `git diff --cached --stat` before every commit; build and enforce `scripts/check-repo` in the gate early (mirroring Raspberry).

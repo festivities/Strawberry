@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePetSkeleton, samplePetLine } from './pets';
+import { parsePetSkeleton, ridePace, samplePetLine } from './pets';
 
 const XML = `<dragonBones name="minipet" frameRate="24" version="2.3">
  <armature name="minipet">
@@ -25,6 +25,11 @@ describe('pet skeleton', () => {
     expect(sk.first).toBe('minipet');
     expect(sk.armatures.has('minipet_b')).toBe(true);
     expect(sk.armatures.get('minipet')!.slots[0].displays[0]).toMatchObject({ name: 'image/body', px: 7, py: 8 });
+  });
+
+  it('reads how fast a riding pet is', () => {
+    expect(ridePace('0;1;0;10;20;-130;130;275;-25;minipet;minipet;minipet;1;behavior.xml;1;1.40;1;pet_sound.ogg;')).toBe(1.4);
+    expect(ridePace('0;0;0;10;20;-130;130;130;-25;minipet;minipet;minipet;1;behavior.xml;')).toBe(1);
   });
 
   it('tweens by the shorter angle and holds frames without easing', () => {

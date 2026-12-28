@@ -7,6 +7,7 @@ import { itemAssetBasePath } from '../avatar/itemcode';
 import type { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
 import { decodePng } from './interior';
+import { parseBrain, type BrainNode } from './petBrain';
 
 type Attrs = Record<string, string>;
 interface Tag {
@@ -153,9 +154,17 @@ interface PetBundle {
   skeleton: PetSkeleton | null;
   rects: Map<string, [number, number, number, number]>;
   img: HTMLImageElement;
+  brain: BrainNode | null;
+  /** How much faster its rider gets on. */
+  pace: number;
+  /** Height of its box in world px. */
+  tall: number;
 }
 
 const FPS = 24;
+
+/** The number after the tree's file name and its flag; ordinary pets have none [S] `AvActor::ApplyRideOnSpeed` 0x29db400. */
+export const ridePace = (stats: string): number => num(stats.split('behavior.xml;')[1]?.split(';')[1], 1) || 1;
 
 export class PetSprites {
   private readonly bundles = new Map<string, PetBundle | null>();
@@ -202,6 +211,18 @@ export class PetSprites {
     });
     ctx.restore();
     seat?.(0, 0);
+  }
+
+  /** What is known of a pet once its art is here. */
+  about(code: string): { clips: readonly string[]; brain: BrainNode | null; pace: number; tall: number } | null {
+    const b = this.get(code);
+    return b && { clips: [...(b.skeleton?.armatures.get(b.skeleton.first)?.anims.keys() ?? [])], brain: b.brain, pace: b.pace, tall: b.tall };
+  }
+
+  /** Seconds one round of a clip takes. */
+  seconds(code: string, clip: string): number {
+    const sk = this.bundles.get(code)?.skeleton;
+    return (sk?.armatures.get(sk.first)?.anims.get(clip)?.dur ?? FPS) / FPS;
   }
 
   private drawArmature(
@@ -255,16 +276,29 @@ export class PetSprites {
     const file = (name: string) => this.cache.fetchBuffer(resolveAssetUrl(`${base}/${name}`, this.cdnHost()));
     const xml = async (name: string) => new TextDecoder().decode(await file(name));
     try {
-      const [skeleton, atlas, png] = await Promise.all([xml('skeleton.xml'), xml('texture.xml'), file('texture.png')]);
+      const [skeleton, atlas, png, brain, stats] = await Promise.all([
+        xml('skeleton.xml'),
+        xml('texture.xml'),
+        file('texture.png'),
+        xml('behavior.xml').catch(() => ''),
+        xml('1409_iteminfo.artsitem').catch(() => ''),
+      ]);
       const rects: PetBundle['rects'] = new Map();
       for (const s of kids(parseXml(atlas).kids[0], 'SubTexture')) {
         const a = s.attrs;
         rects.set(a.name, [num(a.x, 0), num(a.y, 0), num(a.width, 0), num(a.height, 0)]);
       }
-      return { skeleton: parsePetSkeleton(skeleton), rects, img: await decodePng(png) };
+      return {
+        skeleton: parsePetSkeleton(skeleton),
+        rects,
+        img: await decodePng(png),
+        brain: parseBrain(brain),
+        pace: ridePace(stats),
+        tall: num(stats.split(';')[7], 130),
+      };
     } catch {
       try {
-        return { skeleton: null, rects: new Map(), img: await decodePng(await file('dp.png')) };
+        return { skeleton: null, rects: new Map(), img: await decodePng(await file('dp.png')), brain: null, pace: 1, tall: 130 };
       } catch {
         return null;
       }

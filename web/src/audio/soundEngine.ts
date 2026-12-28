@@ -179,7 +179,7 @@ const CLIP_SOUNDS: Readonly<Record<number, string>> = {
   'fx_npc_worldcup_1', 172: 'fx_npc_worldcup_4', 175: 'fx_npc_worldcup_7', 178: 'fx_pass', 179: 'fx_shoot', 180:
   'fx_shootpotion', 181: 'fx_whistle_1', 182: 'fx_whistle_2', 185: 'fx_whistle_3', 186: 'fx_keeper_1', 191:
   'fx_fish_casting', 192: 'fx_fish_fail', 193: 'fx_fish_get', 195: 'fx_fish_pop', 196: 'fx_fish_waterpop', 198:
-  'fx_fish_can', 254: 'fx_cari_krakenattack', 269: 'fx_hallo_kissmotion', 374: 'fx_gd_fishing', 376:
+  'fx_fish_can', 214: 'fx_pet_cat', 215: 'fx_pet_dog', 254: 'fx_cari_krakenattack', 269: 'fx_hallo_kissmotion', 374: 'fx_gd_fishing', 376:
   'fx_gd_mining',
 };
 
@@ -328,17 +328,24 @@ class SoundEngine {
 
   private playFirst(candidates: readonly string[]): void {
     if (this.muted || !this.unlocked || !this.ctx || !this.sfxGain || candidates.length === 0) return;
-    void this.loadFirstAvailable(candidates).then((buf) => {
-      if (!buf || this.muted || !this.ctx || !this.sfxGain) return;
-      try {
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(this.sfxGain);
-        src.start();
-      } catch {
-        // Ignore transient WebAudio state errors
-      }
-    });
+    void this.loadFirstAvailable(candidates).then((buf) => this.sound(buf));
+  }
+
+  /** A sound that is not of the archive, such as a pet's own. */
+  async playOgg(ogg: ArrayBuffer): Promise<void> {
+    if (!this.muted && this.unlocked) this.sound(await this.decodeOggBuffer(ogg));
+  }
+
+  private sound(buf: AudioBuffer | null): void {
+    if (!buf || this.muted || !this.ctx || !this.sfxGain) return;
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.sfxGain);
+      src.start();
+    } catch {
+      // Ignore transient WebAudio state errors
+    }
   }
 
   /** Plays a butler's voice line; a new line cuts the one before it. */

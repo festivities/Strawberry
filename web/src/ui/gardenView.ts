@@ -1,5 +1,5 @@
 import { soundEngine } from '../audio/soundEngine';
-import { api, followPet, gardenButtons } from '../net/gameApi';
+import { api, gardenButtons, mainPet } from '../net/gameApi';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
 import { fetchAvatarInfo } from '../net/avatarApi';
@@ -166,7 +166,7 @@ export class GardenController {
           this.arrived = true;
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
-          void followPet().then((code) => this.renderer?.setMyPet(code), () => undefined);
+          this.loadPet(this.selfAid);
           this.renderOverlay();
         },
         onEnterRefused: (reason) => {
@@ -178,6 +178,7 @@ export class GardenController {
             this.npcs = relay.npcs;
             this.gardenMusic();
           }
+          const known = new Set(this.remotePlayers.map((p) => p.aid));
           this.remotePlayers = relay.players;
           this.butler = relay.butler ?? this.butler;
           this.gatherInfos = relay.gatherInfos;
@@ -194,6 +195,7 @@ export class GardenController {
               py: p.py,
             })),
           );
+          for (const p of relay.players) if (!known.has(p.aid) && p.aid !== this.selfAid) this.loadPet(p.aid);
           this.renderOverlay();
         },
         onPlayerLeave: (aid) => {
@@ -349,6 +351,11 @@ export class GardenController {
       }),
     );
     if (aids.length && this.footprintModalRows) this.renderOverlay();
+  }
+
+  private loadPet(aid: string): void {
+    const { renderer } = this;
+    void mainPet(aid).then((pet) => renderer?.setPetOf(aid, pet), () => undefined);
   }
 
   private setNotice(kind: 'ok' | 'err', text: string): void {

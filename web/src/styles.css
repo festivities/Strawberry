@@ -37,8 +37,9 @@ body,
   overflow: hidden;
   background: #54cbe9;
   color: var(--ink);
-  font: 400 14px/1.4 'Noto Sans Variable', 'Noto Sans', 'Noto Sans JP', 'Noto Sans KR', 'Noto Sans TC', 'Noto Sans SC',
-    'Noto Sans Thai', sans-serif;
+  /* The original's `LP_SYSTEM`: Android's `sans` [S] `Cocos2dxBitmap.newPaint`, which is Roboto, and the system font of
+     Apple devices. It knows two weights, regular and bold (`LP_SYSTEM_B`). Other scripts come from the device, as there. */
+  font: 400 14px/1.4 -apple-system, BlinkMacSystemFont, Roboto, 'Roboto Variable', sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
@@ -1669,7 +1670,7 @@ p {
   min-height: 108px;
   padding: 10px 2px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.25;
 }
 
@@ -4994,7 +4995,7 @@ button:disabled {
   place-items: center;
   color: #82888b;
   font-size: calc(12 * var(--ppt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* Both parts hang on the middle of the screen: the avatar stands 47 points above it, the name's foot 12. */
@@ -5160,7 +5161,7 @@ button:disabled {
   margin-top: calc(12 * var(--ppt));
   color: rgb(42, 48, 71);
   font-size: calc(10 * var(--ppt));
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
 }
 
@@ -5219,7 +5220,7 @@ button:disabled {
   margin-top: calc(10 * var(--ppt));
   color: rgb(86, 94, 123);
   font-size: calc(10 * var(--ppt));
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .lp-prof-bday img {
@@ -5258,7 +5259,7 @@ button:disabled {
   background: rgba(34, 38, 52, 0.88);
   color: #fff;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   text-align: center;
   pointer-events: none;
 }
@@ -5401,7 +5402,7 @@ button:disabled {
   margin: 0;
   color: #fff;
   font-size: clamp(28px, 9vw, 42px);
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-shadow: 0 3px 12px rgba(0, 88, 28, 0.35);
 }
@@ -5762,7 +5763,7 @@ button:disabled {
   text-align: left;
   color: #2b303a;
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-chat-menu button + button {
@@ -5929,7 +5930,7 @@ button:disabled {
   border-image: url('/ui_assets/UIImage_hd/common_btn_big_red_shop.png') 32 fill / 16px stretch;
   color: #fff;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
   text-shadow: 0 1px 0 rgba(120, 12, 12, 0.35);
 }
 
@@ -6058,7 +6059,7 @@ button:disabled {
   color: rgb(51, 194, 199);
   padding: 14px 16px 6px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   border-bottom: 1px solid #e2e4e6;
 }
 
@@ -6355,7 +6356,7 @@ button:disabled {
   background: url('/ui_assets/UIImage_hd/garden_edit_btn.png') center / 100% 100% no-repeat;
   color: #fff;
   font-size: calc(18 * var(--pt));
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .lp-ge-save:disabled {
@@ -6772,7 +6773,7 @@ button:disabled {
   background: url('/ui_assets/UIImage_hd/craft_btn_pink_3.png') center / 100% 100% no-repeat;
   color: #fff;
   font-size: calc(18 * var(--pt));
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .lp-atl-craft:disabled {
@@ -7035,7 +7036,7 @@ button:disabled {
   border-image: url('/ui_assets/UIImage_hd/gachashop_list_buy_btn1.png') 29 fill / calc(14 * var(--pt)) stretch;
   color: #fff;
   font-size: calc(17 * var(--pt));
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .lp-gc-play s {
@@ -7825,7 +7826,7 @@ button:disabled {
   background: url('/ui_assets/UIImage_hd/birth_ava_btn_01.png') center / 100% 100% no-repeat;
   color: #fff;
   font-size: calc(20 * var(--pt));
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .lp-bday-go:disabled {
@@ -7836,7 +7837,7 @@ button:disabled {
   top: calc(330 * var(--pt));
   color: #a0247a;
   font-size: calc(15 * var(--pt));
-  font-weight: 800;
+  font-weight: 700;
   text-align: center;
 }
 
@@ -9442,7 +9443,7 @@ button:disabled {
 
 .lp-sq-list .lp-sheet-head h2 {
   font-size: calc(19 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-sq-list .lp-cell {
@@ -9483,7 +9484,7 @@ button:disabled {
 .lp-sq-list .lp-cell-main strong {
   color: #333;
   font-size: calc(14 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
   white-space: normal;
 }
@@ -9528,7 +9529,7 @@ button:disabled {
   background: none;
   color: #666;
   font-size: calc(13 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
   line-height: calc(16 * var(--pt));
 }
 
@@ -9595,7 +9596,7 @@ button:disabled {
   gap: calc(4 * var(--pt));
   padding: calc(9 * var(--pt)) 0;
   font-size: calc(13 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-roster-grid canvas,
@@ -9693,7 +9694,7 @@ button:disabled {
   border-top: 1px solid #e6e7ec;
   background: #f9f9fb;
   font-size: calc(10 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-mini-card > button:disabled {
@@ -9858,7 +9859,7 @@ button:disabled {
   max-width: 100%;
   margin: calc(13 * var(--pt)) 0 0;
   font-size: calc(20 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
   color: var(--skin-title, #fff);
@@ -9947,7 +9948,7 @@ button:disabled {
 .lp-guest b {
   color: var(--skin-name, #00b380);
   font-size: calc(15 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
@@ -9983,7 +9984,7 @@ button:disabled {
   margin: calc(14 * var(--pt)) 0 0 calc(-3 * var(--pt));
   color: #9c9c9c;
   font-size: calc(11 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-guest-reply img,
@@ -10092,7 +10093,7 @@ button:disabled {
 
 .lp-theme-chat .lp-sheet-head h2 {
   font-size: calc(19 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-theme-chat .sb-talk-row {
@@ -10111,7 +10112,7 @@ button:disabled {
 .lp-theme-chat .sb-talk-top strong {
   color: #000;
   font-size: calc(16 * var(--pt));
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .lp-theme-chat .sb-talk-preview {
@@ -10196,4 +10197,137 @@ button:disabled {
 
 .lp-designs [aria-pressed='true'] {
   background: url('/ui_assets/UIImage_hd/setting_skin_select.png') center / calc(104 * var(--pt)) auto no-repeat var(--skin);
+}
+
+/* Minipet Book: `Minipet_petbook.plist` and the cards of `Minipet_petbook_list_cell.plist`, 135 x 185 points each. */
+.lp-petbook {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, calc(135 * var(--pt)));
+  justify-content: center;
+  gap: calc(3 * var(--pt));
+  padding: calc(6 * var(--pt)) 0;
+}
+
+.lp-petcard {
+  position: relative;
+  width: calc(135 * var(--pt));
+  height: calc(185 * var(--pt));
+  margin: 0;
+  color: #000;
+  text-align: center;
+  background:
+    url('/ui_assets/UIImage_hd/img_minipet_book_card_bg_color.png') center / 100% 100% no-repeat,
+    url('/ui_assets/UIImage_hd/img_minipet_book_card_bg_base.png') center / 100% 100% no-repeat;
+}
+
+.lp-petcard[data-locked='true'] {
+  background:
+    url('/ui_assets/UIImage_hd/img_minipet_book_card_bg_disable.png') center / 100% 100% no-repeat,
+    url('/ui_assets/UIImage_hd/img_minipet_book_card_bg_base.png') center / 100% 100% no-repeat;
+}
+
+.lp-petcard > .lp-shop-art {
+  position: absolute;
+  inset: calc(20 * var(--pt)) calc(18 * var(--pt)) auto;
+  width: auto;
+  height: calc(86 * var(--pt));
+  background: none;
+}
+
+.lp-petcard > .lp-shop-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lp-petcard > b {
+  position: absolute;
+  inset: calc(108 * var(--pt)) calc(5 * var(--pt)) auto;
+  overflow: hidden;
+  font-size: calc(11 * var(--pt));
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-petcard-badge {
+  position: absolute;
+  top: calc(11.5 * var(--pt));
+  left: calc(14 * var(--pt));
+  z-index: 1;
+  height: calc(19 * var(--pt));
+}
+
+.lp-petcard-used {
+  position: absolute;
+  top: calc(12.5 * var(--pt));
+  right: calc(11 * var(--pt));
+  z-index: 1;
+  height: calc(17 * var(--pt));
+}
+
+.lp-petcard-gauge {
+  position: absolute;
+  top: calc(130 * var(--pt));
+  left: 50%;
+  display: block;
+  width: calc(107 * var(--pt));
+  height: calc(15 * var(--pt));
+  padding: 0 calc(7 * var(--pt)) 0 calc(60 * var(--pt));
+  color: #646464;
+  font-size: calc(8 * var(--pt));
+  line-height: calc(15 * var(--pt));
+  white-space: nowrap;
+  text-align: right;
+  background: url('/ui_assets/UIImage_hd/img_minipet_book_card_gauge_bg.png') center / 100% 100% no-repeat;
+  transform: translateX(-50%);
+}
+
+.lp-petcard-gauge::before {
+  content: '';
+  position: absolute;
+  top: calc(3.5 * var(--pt));
+  left: calc(3 * var(--pt));
+  box-sizing: border-box;
+  width: calc(55 * var(--pt) * var(--v));
+  min-width: calc(8 * var(--pt));
+  height: calc(8 * var(--pt));
+  border: calc(4 * var(--pt)) solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/img_minipet_book_card_gauge_bar.png') 7 fill;
+}
+
+.lp-petcard-gauge[data-empty='true']::before {
+  display: none;
+}
+
+.lp-petcard-gauge b {
+  color: #f00;
+  font-weight: 400;
+}
+
+.lp-petcard > button {
+  position: absolute;
+  right: calc(2 * var(--pt));
+  bottom: calc(2 * var(--pt));
+  min-width: 44px;
+  min-height: 44px;
+  padding: calc(8 * var(--pt));
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.lp-petcard > button img {
+  display: block;
+  height: calc(24 * var(--pt));
+}
+
+.lp-petcard-none {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 40px 0;
+  color: #dcb482;
+  font-weight: 700;
 }

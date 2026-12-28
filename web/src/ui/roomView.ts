@@ -1,5 +1,5 @@
 import { roomReport } from '../net/safety';
-import { roomPets } from '../net/gameApi';
+import { mainPet, roomPets } from '../net/gameApi';
 import { reportAvatar } from './report';
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
@@ -36,7 +36,7 @@ import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../ne
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
 import { ChatBar } from './chatBar';
-import { art, ask, backButton, errorText, esc, icon, keepFocus } from './dom';
+import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
@@ -143,6 +143,7 @@ export class RoomController {
       cdn: this.deps.cdnHost(),
       send: (text) => this.party?.sendChat(text) ?? false,
       emote: (action) => {
+        if (this.renderer?.riding) return void tell(NO_EMOTE_RIDING);
         this.party?.sendAction(action);
         this.renderer?.playAction(this.selfAid, action);
       },
@@ -164,6 +165,10 @@ export class RoomController {
         onLocalWalk: (move) => {
           this.party?.sendMove(move);
         },
+        onPetWalk: (move) => this.party?.sendPetMove(move),
+        onPetPose: (id, clip, dir) => this.party?.sendPetPose(id, clip, dir),
+        onRide: (petId, on) => this.party?.sendPetRide(petId, on),
+        onRideBlocked: (petId) => void askToDismount().then((yes) => yes && this.party?.sendPetRide(petId, false)),
         onActorTap: (actor) => {
           this.actorPopup = actor;
           this.renderOverlay();
@@ -603,6 +608,12 @@ export class RoomController {
             this.setNotice('err', 'You were unable to send the Room Party invitation.');
           }
         },
+        onPetMove: (move) => this.renderer?.movePet(move),
+        onPetPose: (owner, id, clip, dir) => this.renderer?.posePet(owner, id, clip, dir),
+        onPetRide: (ok, owner, petId, on) => {
+          if (ok) this.renderer?.ridePet(owner, petId, on);
+          else if (owner === this.selfAid) void tell(NOT_MAIN_PET);
+        },
         onBow: (srcAid, dstAid) => {
           this.renderer?.playAction(srcAid, 68);
           if (dstAid === this.selfAid) {
@@ -629,8 +640,9 @@ export class RoomController {
   /** Pets that live on this floor. A party shows its guests' pets instead. */
   private async loadPets(): Promise<void> {
     const [aid, floor] = [this.hostAid, this.currentFloor];
-    const pets = await roomPets(aid, floor).catch(() => []);
-    if (aid === this.hostAid && floor === this.currentFloor && this.partyStatus !== 'live') this.renderer?.setPets(pets);
+    if (!aid) return;
+    const [pets, mine] = await Promise.all([roomPets(aid, floor).catch(() => []), mainPet(this.selfAid).catch(() => null)]);
+    if (aid === this.hostAid && floor === this.currentFloor && this.partyStatus !== 'live') this.renderer?.setPets(aid, pets, mine);
   }
 
   private handleEndParty(): void {
