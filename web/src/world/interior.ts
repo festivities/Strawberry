@@ -24,6 +24,14 @@ export interface InteriorInfo {
   /** Where one sits or lies, from the object's own upper left corner, and how; null when one does not. */
   seat: { x: number; y: number; clip: string } | null;
   height: number;
+  /** The number behind `height`; what stands on the object is saved with it as `z`. */
+  tall: number;
+  /** Height of its top in world px, for the things that can stand on it; 0 when none can [S] `IsUpAble` 0x29eedd0. */
+  top: number;
+  /** It may stand on other things [S] `IsDownAble` 0x29eedf0. */
+  small: boolean;
+  /** 4: turns through all directions, 2: between the two front ones, else not at all [S] `RotateNext` 0x29eebcc. */
+  turns: number;
 }
 
 /** `CInObjectStatic::st_fHeight` 0x3007840. */
@@ -87,7 +95,7 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
   };
   const anis = list();
   const plays = list();
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: rest(f[35], f[9] !== 0, f[36], f[37]), height: HEIGHTS[f[6]] ?? 0 };
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: rest(f[35], f[9] !== 0, f[36], f[37]), height: HEIGHTS[f[6]] ?? 0, tall: f[6], top: HEIGHTS[f[7]] ?? 0, small: f[8] !== 0, turns: f[11] };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */

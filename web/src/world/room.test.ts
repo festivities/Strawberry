@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRoomSavePayload,
   itemRoomLayer,
-  nextRoomDir,
   type RoomLayoutData,
 } from '../net/roomApi';
 import {
@@ -23,13 +22,11 @@ describe('My Room projection, layer rules, and save delta', () => {
     expect(inv.ty).toBeCloseTo(4, 5);
   });
 
-  it('classifies floor/wall/item layers and cycles directions', () => {
+  it('classifies floor/wall/item layers', () => {
     expect(itemRoomLayer('RUTD003K2')).toBe('floor');
     expect(itemRoomLayer('RUDO0002Z')).toBe('wall');
     expect(itemRoomLayer('RUWD0000S')).toBe('wall');
     expect(itemRoomLayer('RUCH0011X')).toBe('item');
-    expect(nextRoomDir('FR')).toBe('FL');
-    expect(nextRoomDir('BR')).toBe('FR');
   });
 
   it('builds minimal Cherry /v4/room/save/new deltas', () => {

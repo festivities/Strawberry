@@ -3,6 +3,7 @@ import {
   canShare,
   commentDiary,
   diaryAlbum,
+  diaryEntry,
   diaryComments,
   diaryIntro,
   diarySkin,
@@ -89,8 +90,7 @@ export const counters = (d: Pick<DiaryIntro, 'diaryCount' | 'totalVisitor' | 'to
   `Posts ${d.diaryCount}   Total ${d.totalVisitor}   Today ${d.todayVisitor}`;
 
 /** A player's Diary: picture, title, introduction and counters over the four tabs (`Diary2Main_profile`, `Diary2Main_cell2_tab`). */
-export function diaryScreen(aid: string, name: string): Screen {
-  let tab: string = DIARY_TABS[0][0];
+export function diaryScreen(aid: string, name: string, tab: string = DIARY_TABS[0][0]): Screen {
   return {
     title: 'Diary',
     bare: true,
@@ -221,6 +221,11 @@ const entryScreen = (post: DiaryPost, picture: string | null): Screen => ({
     void entries(body.firstElementChild as HTMLElement, host, post.avatarId, { only: post, erased: () => host.back(), picture });
   },
 });
+
+/** Opens one entry of a Diary, or says why it cannot be shown. */
+export async function openEntry(host: ScreenHost, aid: string, no: string, picture: string): Promise<void> {
+  await attempt(async () => host.open(entryScreen(await diaryEntry(aid, no), resolveProfilePhotoUrl(picture))));
+}
 
 /** What the player tells about themselves (`Diary2_ProfileCell_info`); fields marked private come empty from the server. */
 async function about(page: HTMLElement, aid: string, player: { name: string; intro?: string }): Promise<void> {

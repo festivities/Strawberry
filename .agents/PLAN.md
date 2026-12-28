@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29 (Strawberry is live beside Cherry; no task is open).
+Last revision: 2026-12-29 (face tickets, Room Deco and What's NEW built; packed for the server, live once the owner has copied it and it is installed).
 
 ---
 
@@ -18,8 +18,8 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `fc74ae2`; every commit after it only touches notes and the README. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
-- The gate is green: Go race tests, 119 Vitest tests, bundle 176 kB JS and 34 kB CSS gzipped.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `fc74ae2`; `cabc043` after it only touches notes; the commit after that (tickets, Room Deco, NEWS) is a new build and not installed yet. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- The gate is green: Go race tests, 126 Vitest tests.
 - Nothing runs in the lab, and no IDA copy is left.
 
 **Waiting for an answer from outside:**
@@ -51,6 +51,20 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - `node layout.mjs bucket/static/ui/<File>.plist` prints a layout as names, anchors, positions and pictures.
 - Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
 
+### HANDOFF ACCEPTED — 2026-12-29
+
+Verified: `main` = `cabc043`, clean; artifacts ignored; Cherry and Raspberry untouched. The owner allowed read-only queries to Cherry's live logs and database for this session.
+
+**Built from two players' reports and the owner's, `[V]` in the lab (phone 390 x 844 with touch, desktop with a mouse); committed, installed on the server only once the owner has copied the package:**
+- **Face Shop tickets** (`ui/faceTickets.ts`). The web client never showed or sold them, so BUY ended in "An error has occurred" for everybody without one: 1,189 refused and 67 accepted purchases on the live site in nine hours, 92 of 98 players without a ticket.
+- **Room Deco 1:1** (`world/roomEdit.ts`, `RoomRenderer`, `ui/roomView.ts`): a finger on a thing moves the thing, not the room; ring of buttons, coloured cells, things on tables (`superpose`), the original's drawer, slots and SHOP button. Before, a table moved on the web lost what stood on it; no live room was harmed (checked 2026-12-29).
+- **Floors** came from the wrong folder (`arts_item_interior_` for `arts_item_tile_`), so no room on the web ever showed its own.
+- **What's NEW** (`ui/screens/news.ts`): the feed first, the bell for the notifications, every row leads somewhere, a Heart can go back, stickers on entries, red dots are put out.
+
+**Differences on purpose, tell the owner before changing them:** SAVE saves the room at once (the original first shows the slots); a thing is picked up and dragged with one touch (the original wants a touch to select and another to drag); the ticket shop leaves out "saved for 90 days", which is not so with Cherry.
+
+**Not tested:** a real phone; sounds by ear; an app player looking at a room with things stacked on the web; animals' ears and tails in the Face Shop; the friend request button in the bell list; hot posts and shared entries in the feed.
+
 ---
 
 ## State of the Client (2026-12-29)
@@ -65,12 +79,12 @@ Feature parity with the app is reached for everything Cherry offers, apart from 
 | **Garden** | Mood and weather, buttons, Footprints, the gathering games and the pond, Edit Garden, Atelier, Bag | `world/{gardenRenderer,gatherGame,wallpaper}.ts`, `ui/gardenView.ts`, `ui/screens/garden.ts` |
 | **People without a player** | Owners in visited rooms and Gardens, the chief butler in one's own Garden | `world/npcBrain.ts` |
 | **Butlers** | Hire, gather, chat, special orders, skins, voices, Memories | `ui/screens/{butler,garden}.ts` |
-| **Rooms** | Editor, presets, Room Party, greeting and heart buttons, pets of the room | `world/roomRenderer.ts`, `ui/roomView.ts` |
+| **Rooms** | Editor as in the original with things on furniture, presets, Room Party, greeting and heart buttons, pets of the room | `world/{roomEdit,roomRenderer}.ts`, `ui/roomView.ts` |
 | **Squares** | List, code rooms, chat, whispers, high five with its quest card, emotes, invitations, fishing, Boss Raid, stadium ball, Ride Exchange | `world/{squareRenderer,ball}.ts`, `ui/{squareView,fishing,bossRaid,questProgress,invite}.ts` |
 | **Pets** | The original's behaviour trees, riding, Minipet Book, petting, adopting | `world/{pets,petBrain,petPack}.ts`, `ui/petPopups.ts` |
-| **Look** | Creation with the tutorial, Closet, Face Shop, Colorant, Avatar Pic, Style Magazine, profile pictures | `ui/{dressupView,intro}.ts`, `ui/screens/{avatarPic,magazine}.ts`, `internal/bridge/profile_picture.go` |
+| **Look** | Creation with the tutorial, Closet, Face Shop with its tickets, Colorant, Avatar Pic, Style Magazine, profile pictures | `ui/{dressupView,faceTickets,intro}.ts`, `ui/screens/{avatarPic,magazine}.ts`, `internal/bridge/profile_picture.go` |
 | **Shops, games of chance** | All shops of Cherry's list with search, Recycle, Gacha, both spins | `ui/screens/{shop,sell,spin}.ts` |
-| **Social** | Friends, 1:1 chat, Lounge, Diary, Circle and its room, News, Mailbox, profile, reports and blocking | `ui/{socialView,profilePopup,report}.ts`, `ui/screens/{diary,circle,circleRoom,lounge,profile}.ts` |
+| **Social** | Friends, 1:1 chat, Lounge, Diary, Circle and its room, What's NEW (feed and bell), Mailbox, profile, reports and blocking | `ui/{socialView,profilePopup,report}.ts`, `ui/screens/{news,diary,circle,circleRoom,lounge,profile}.ts` |
 | **Daily** | Quests, attendance, login popups, Avatar Birthday, Treasure World | `ui/screens/{quest,treasure}.ts` |
 | **Phone** | `<= 600px`: the original's own 320-point layouts; wider windows keep a dock | `ui/dom.ts` `PHONE_QUERY`, `styles.css` |
 | **Site** | Name, link preview, start screen, limits for each visitor, marks in Cherry's log | `internal/bridge/{server,ratelimit,upstream,tag}.go` |

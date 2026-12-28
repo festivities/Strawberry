@@ -5,8 +5,6 @@
 
 export type RoomDir = 'FR' | 'BR' | 'BL' | 'FL';
 
-export const ROOM_DIRS: readonly RoomDir[] = ['FR', 'FL', 'BL', 'BR'];
-
 export interface RoomSurfaceRef {
   seq: string;
   cd: string;
@@ -21,7 +19,8 @@ export interface RoomPlacedItem {
   y: number;
   z?: number;
   layer: 'floor' | 'wall' | 'item';
-  superpose?: { seq: string[] };
+  /** The thing it stands on (`superpose` of that row on the wire); `x` and `y` then count from the back tile of that one. */
+  on?: string;
 }
 
 export interface RoomLayoutData {
@@ -67,6 +66,7 @@ export interface RoomSavePayload {
     y: number;
     z: number;
     direction: RoomDir;
+    superpose?: { seq: number[] };
   }>;
   additionItems: Array<{
     seq: number;
@@ -75,6 +75,7 @@ export interface RoomSavePayload {
     y?: number;
     z?: number;
     direction?: RoomDir;
+    superpose?: { seq: number[] };
   }>;
 }
 
@@ -97,11 +98,6 @@ export function itemRoomLayer(cd: string): 'floor' | 'wall' | 'item' {
 export function maxFloorNumber(levelStr?: string): number {
   const n = Number.parseInt(String(levelStr ?? '').replace(/^LEVEL_/, ''), 10);
   return Number.isFinite(n) && n >= 1 ? Math.min(3, n) : 2;
-}
-
-export function nextRoomDir(dir: RoomDir): RoomDir {
-  const idx = ROOM_DIRS.indexOf(dir);
-  return ROOM_DIRS[(idx + 1) % ROOM_DIRS.length];
 }
 
 function normalizePlaced(
@@ -130,6 +126,21 @@ function normalizePlaced(
   return out;
 }
 
+/** Reads from the rows what stands on what [S] `NaRoutineLoadMyRoomJson::_MakeItem` 0x22889a8. */
+function stack(items: RoomPlacedItem[], raw: unknown): RoomPlacedItem[] {
+  const bySeq = new Map(items.map((p) => [p.seq, p]));
+  for (const row of Array.isArray(raw) ? (raw as Array<{ seq?: unknown; superpose?: { seq?: unknown[] } }>) : []) {
+    const base = bySeq.get(String(row.seq));
+    for (const seq of base && Array.isArray(row.superpose?.seq) ? row.superpose.seq : []) {
+      const child = bySeq.get(String(seq));
+      let up: RoomPlacedItem | undefined = base;
+      while (up && up !== child) up = up.on ? bySeq.get(up.on) : undefined;
+      if (child && !child.on && !up) child.on = base!.seq; // never on itself, however long the way round
+    }
+  }
+  return items;
+}
+
 function normalizeRoomInfo(raw: Record<string, unknown>, fallbackLevel: string): RoomLayoutData {
   const floorRaw = (raw.floor ?? {}) as Record<string, unknown>;
   const wallRaw = (raw.wall ?? {}) as Record<string, unknown>;
@@ -148,12 +159,26 @@ function normalizeRoomInfo(raw: Record<string, unknown>, fallbackLevel: string):
     },
     floorItem: normalizePlaced(raw.floorItem as Array<Record<string, unknown>>, 'floor'),
     wallItem: normalizePlaced(raw.wallItem as Array<Record<string, unknown>>, 'wall'),
-    item: normalizePlaced(raw.item as Array<Record<string, unknown>>, 'item'),
+    item: stack(normalizePlaced(raw.item as Array<Record<string, unknown>>, 'item'), raw.item),
   };
 }
 
 export function allPlacedItems(layout: RoomLayoutData): RoomPlacedItem[] {
   return [...layout.floorItem, ...layout.wallItem, ...layout.item];
+}
+
+/** One row as the original sends it [S] `AddJsonItemFromMapInObject` 0x1aeb30c. Without `superpose` the server would forget what stands on it. */
+function saveRow(p: RoomPlacedItem, layout: RoomLayoutData): RoomSavePayload['modifiedItems'][number] {
+  const seq = layout.item.filter((i) => i.on === p.seq).map((i) => Number(i.seq));
+  return {
+    seq: Number(p.seq),
+    cd: p.cd,
+    x: p.x,
+    y: p.y,
+    z: p.layer === 'wall' ? p.z ?? 3 : p.z ?? 0,
+    direction: p.direction,
+    ...(seq.length ? { superpose: { seq } } : {}),
+  };
 }
 
 /**
@@ -189,34 +214,14 @@ export function buildRoomSavePayload(
     const cur = draftMap.get(seq);
     if (!cur) {
       deleteItems.push(Number(seq));
-    } else if (
-      cur.x !== prev.x ||
-      cur.y !== prev.y ||
-      (cur.z ?? 0) !== (prev.z ?? 0) ||
-      cur.direction !== prev.direction
-    ) {
-      modifiedItems.push({
-        seq: Number(cur.seq),
-        cd: cur.cd,
-        x: cur.x,
-        y: cur.y,
-        z: cur.layer === 'wall' ? cur.z ?? 3 : cur.z ?? 0,
-        direction: cur.direction,
-      });
+    } else {
+      const row = saveRow(cur, draft);
+      if (JSON.stringify(row) !== JSON.stringify(saveRow(prev, original))) modifiedItems.push(row);
     }
   }
 
   for (const [seq, cur] of draftMap) {
-    if (!origMap.has(seq)) {
-      additionItems.push({
-        seq: Number(cur.seq),
-        cd: cur.cd,
-        x: cur.x,
-        y: cur.y,
-        z: cur.layer === 'wall' ? cur.z ?? 3 : cur.z ?? 0,
-        direction: cur.direction,
-      });
-    }
+    if (!origMap.has(seq)) additionItems.push(saveRow(cur, draft));
   }
 
   return {
@@ -319,16 +324,7 @@ export async function saveRoomPreset(slot: number, layout: RoomLayoutData): Prom
   if (Number(layout.wall.seq) > 0) {
     additionItems.push({ seq: Number(layout.wall.seq), cd: layout.wall.cd });
   }
-  for (const p of allPlacedItems(layout)) {
-    additionItems.push({
-      seq: Number(p.seq),
-      cd: p.cd,
-      x: p.x,
-      y: p.y,
-      z: p.layer === 'wall' ? p.z ?? 3 : p.z ?? 0,
-      direction: p.direction,
-    });
-  }
+  for (const p of allPlacedItems(layout)) additionItems.push(saveRow(p, layout));
   const res = await roomJson<boolean>(`/v4/room/preset/save/${slot}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -347,4 +343,8 @@ export async function saveRoomPreset(slot: number, layout: RoomLayoutData): Prom
 export async function loadRoomPreset(slot: number, groundLevel: string): Promise<RoomLayoutData> {
   const res = await roomJson<Record<string, unknown>>(`/v4/room/preset/find/${slot}`);
   return normalizeRoomInfo(res ?? {}, groundLevel);
+}
+
+export async function removeRoomPreset(slot: number): Promise<void> {
+  await roomJson(`/v4/room/preset/remove/${slot}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'null' });
 }

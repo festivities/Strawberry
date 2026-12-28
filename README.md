@@ -98,7 +98,7 @@ What a feature offers in detail (shops, prices, quests, Squares, events) depends
 <details>
 <summary><b>My Room and Room Party</b></summary>
 
-- **Room editor** with floors, walls, presets and storage. Chairs, beds and baths can be used.
+- **Room editor** by finger or mouse, with floors, walls, things on tables, presets and storage. Chairs, beds and baths can be used.
 - **Room Party:** walk, chat, emotes, greetings, hearts, pets and invitations.
 
 </details>

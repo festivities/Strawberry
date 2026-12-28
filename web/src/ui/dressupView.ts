@@ -11,7 +11,7 @@ import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance, AvatarRenderItem } from '../avatar/avatarRenderer';
 import { HUMAN_SKIN_COLORS, skinNumber, type DyeTone } from '../avatar/colors';
 import { itemAssetBasePath, itemSlot } from '../avatar/itemcode';
-import { buyRows, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
+import { buyRows, faceTickets, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
 import { askBuy, coin, findRows, onSearch, searchBox, shopTile } from './screens/shop';
 import {
   applyDyeItem,
@@ -42,7 +42,8 @@ import {
   type StyleSlotListResponse,
 } from '../net/avatarApi';
 import { resolveAssetUrl } from '../net/urls';
-import { backButton, errorText, esc, icon, keepFocus } from './dom';
+import { art, backButton, errorText, esc, icon, keepFocus, tell } from './dom';
+import { openTicketShop } from './faceTickets';
 
 export type StudioMode = 'create' | 'closet' | 'fashion' | 'slots' | 'faceshop' | 'dye';
 
@@ -168,6 +169,8 @@ export class DressupController {
   faceShopTab = '';
   facePreviewSkin = 0;
   facePreviewParts = new Map<string, string>();
+  /** Face Shop tickets: one pays for a change, however many parts it has. Null until the server has told. */
+  tickets: number | null = null;
 
   // Dye state
   dyeShop: DyeShopItem[] = [];
@@ -366,7 +369,7 @@ export class DressupController {
       this.busy = true;
       this.render();
       try {
-        this.faceShop = await fetchFaceShop();
+        [this.faceShop, this.tickets] = await Promise.all([fetchFaceShop(), faceTickets()]);
         this.facePreviewSkin = skinNumber(this.avatar?.skin);
         this.facePreviewParts.clear();
         const keys = this.getFaceShopCategoryKeys();
@@ -671,8 +674,8 @@ export class DressupController {
       footerHtml = `
         <div class="sb-panel-footer lp-closet-footer">
           <span></span>
-          <button id="sb-btn-fs-buy" class="lp-closet-save" type="button" ${this.busy ? 'disabled' : ''}>
-            BUY
+          <button id="sb-btn-fs-buy" class="lp-closet-save" type="button" ${this.busy || !this.faceChanged ? 'disabled' : ''}>
+            ${art('/ui_assets/UIImage_hd/faceshop_icon_ticket.png')} BUY
           </button>
           <span></span>
         </div>`;
@@ -1089,6 +1092,9 @@ export class DressupController {
     const isAnimal = this.faceShop?.avatarType === 'A';
 
     return `
+      <button id="sb-face-tickets" class="lp-ticket-spot" type="button" aria-label="Buy Face Shop tickets">
+        ${art('/ui_assets/UIImage_hd/faceshop_icon_ticket.png')}MY TICKETS <b>${this.tickets ?? ''}</b><i>+</i>
+      </button>
       ${
         !isAnimal
           ? `<div class="sb-field"><label>Skin</label>${this.renderSkinSwatches(this.facePreviewSkin, 'data-fs-skin')}</div>`
@@ -1107,7 +1113,8 @@ export class DressupController {
         ${list
           .map((it) => {
             const slot = itemSlot(it.itemCode);
-            const selected = this.facePreviewParts.get(slot) === it.itemCode || this.equippedCodes.includes(it.itemCode);
+            const picked = this.facePreviewParts.get(slot);
+            const selected = picked ? picked === it.itemCode : this.equippedCodes.includes(it.itemCode);
             return this.renderItemTile(it.itemCode, selected, it.name);
           })
           .join('') || `<p class="sb-empty">${this.busy ? 'Loading' : this.shopQuery ? 'No results found.' : 'Empty'}</p>`}
@@ -1116,8 +1123,24 @@ export class DressupController {
     `;
   }
 
+  /** Whether the tried-on face differs from the worn one [S] `NaFaceShop::CheckChangeAvatar` 0x1b0226c. */
+  private get faceChanged(): boolean {
+    const human = this.faceShop?.avatarType !== 'A';
+    return (human && this.facePreviewSkin !== skinNumber(this.avatar?.skin)) || [...this.facePreviewParts.values()].some((c) => !this.equippedCodes.includes(c));
+  }
+
+  private async buyTickets(): Promise<void> {
+    try {
+      this.tickets = await openTicketShop(() => this.cb.onPurchase());
+    } catch (err) {
+      await tell(errorText(err));
+    }
+    this.render();
+  }
+
   private bindFaceShopEvents(): void {
     if (!this.container) return;
+    this.container.querySelector('#sb-face-tickets')?.addEventListener('click', () => void this.buyTickets());
     this.container.querySelectorAll<HTMLButtonElement>('[data-fs-skin]').forEach((b) => {
       b.addEventListener('click', () => {
         this.facePreviewSkin = Number(b.dataset.fsSkin ?? 0);
@@ -1143,6 +1166,8 @@ export class DressupController {
     });
     this.bindShopScroll(this.container);
     this.container.querySelector('#sb-btn-fs-buy')?.addEventListener('click', async () => {
+      // Without a ticket the original opens its ticket shop instead of asking the server [S] `CheckVoucherPurchase` 0x1c092cc.
+      if (!this.tickets) return void this.buyTickets();
       this.busy = true;
       this.notice = null;
       this.render();
@@ -1163,14 +1188,18 @@ export class DressupController {
         this.avatar = updated;
         this.equippedCodes = (updated.items ?? []).map((i) => i.cd);
         this.facePreviewParts.clear();
-        this.notice = { kind: 'ok', text: 'New face saved.' };
         this.emitAppearance();
+        soundEngine.playSfx('save');
+        this.cb.onSaved();
+        const closet = await fetchClosetItems().catch(() => null); // the new parts belong to the player now
+        if (closet) this.closetItems = closet.inventoryList ?? [];
       } catch (err) {
         this.notice = { kind: 'err', text: errorText(err) };
-      } finally {
-        this.busy = false;
-        this.render();
       }
+      const had = this.tickets;
+      this.tickets = await faceTickets().catch(() => had);
+      this.busy = false;
+      this.render();
     });
   }
 

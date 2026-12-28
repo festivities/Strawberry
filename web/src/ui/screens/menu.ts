@@ -1,9 +1,9 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, newsList, receiveMail, saveSetting, shopRows, tipList, type EventRow, type MailRow, type MenuRow } from '../../net/gameApi';
+import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, receiveMail, saveSetting, shopRows, tipList, type EventRow, type MailRow, type MenuRow } from '../../net/gameApi';
 import { fetchRandomRoom } from '../../net/roomApi';
 import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
-import { art, badge, errorText, esc, face, icon, tell } from '../dom';
+import { art, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
 import { diaryScreen, openProfiles, todaysBest, when } from './diary';
 import { atelierScreen, bagScreen, butlerScreen, gardenEditScreen } from './garden';
@@ -85,37 +85,6 @@ export const mailbox: Screen = {
       on('[data-all]', () => void take(mail));
     };
     show();
-  },
-};
-
-/** The original's News lines (strings 4019, 6005-6051, 10104, 10156) by alert type. */
-const NEWS: Record<string, (name: string) => string> = {
-  FRIEND_ACCEPT: () => 'Approved the friend request.',
-  FRIEND_RECEIVE: (n) => `${n} sent you a Friend Request.`,
-  HEART_RECEIVE: () => 'Sent a heart.',
-  POSTBOX_RECEIVE: (n) => `${n} sent you a gift.`,
-  POSTBOX_OPEN: () => 'Received the gift.',
-  DIARY_WRITE_SAVE: () => 'A Diary has been updated.',
-  DIARY_COMMENT_SAVE: () => 'Left a comment on your Diary.',
-  DIARY_STICKER_SAVE: () => 'Left a sticker on your Diary.',
-  DIARY_SCRAP: () => 'Shared in diary.',
-  GUESTBOOK_WRITE_SAVE: () => 'Left a message in your Guestbook.',
-  SQUARE_INVITE_RECEIVE: (n) => `${n} invited you to a Square.`,
-  GUESTBOOK_COMMENT_SAVE: () => 'Commented on your guestbook message.',
-};
-
-export const news: Screen = {
-  title: 'News',
-  look: 'lp-theme-news',
-  async draw(body, host) {
-    const rows = (await newsList()).filter((n) => NEWS[n.type]);
-    body.innerHTML = rows.length
-      ? `<div class="lp-list lp-news-list">${rows
-          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.photo)}</button><b>${badge(n.badgeIcon)}${esc(n.name)}</b><p>${esc(NEWS[n.type](n.name))}</p>${n.type === 'SQUARE_INVITE_RECEIVE' ? `<button class="lp-go" type="button" data-join="${esc(n.avatarId)}">GO</button>` : ''}<time>${esc(when(n.regDate))}</time></div>`)
-          .join('')}</div>`
-      : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>You have no notifications.</span></div>`;
-    openProfiles(body, host);
-    body.querySelectorAll<HTMLElement>('[data-join]').forEach((b) => b.addEventListener('click', () => host.game.joinSquare(b.dataset.join!)));
   },
 };
 

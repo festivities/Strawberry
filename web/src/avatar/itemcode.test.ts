@@ -18,6 +18,7 @@ describe('itemcode 1:1 mapping', () => {
       ['CUSH0009Q', 225300350, 'dress'],
       ['CAFA0005O', 233900204, 'custom'],
       ['RUGO007DR', 122009567, 'interior'],
+      ['RUTI000EW', 121500536, 'tile'],
     ];
     for (const [code, expectedId, expectedKind] of samples) {
       const id = codeToId(code);

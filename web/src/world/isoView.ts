@@ -92,6 +92,14 @@ export interface PlacedObject {
   tx: number;
   ty: number;
   dir: number;
+  /** World px it is raised by what it stands on. */
+  lift?: number;
+}
+
+/** A touch that moves something instead of the camera, from the moment the finger is down. */
+export interface Hold {
+  move: (x: number, y: number) => void;
+  end: () => void;
 }
 
 interface HitBox {
@@ -102,6 +110,8 @@ interface HitBox {
   hit: () => void;
   /** Narrows the box to what is visible of it. */
   solid?: (x: number, y: number) => boolean;
+  /** Takes hold of the thing at once; `hit` is not called then. */
+  hold?: (x: number, y: number) => Hold;
 }
 
 const uiImages = new Map<string, HTMLImageElement>();
@@ -162,7 +172,7 @@ const FOLLOW_UP: Readonly<Record<string, string>> = { w_pass_r: 'w_pass', w_shoo
 /** The yellow gem, the one that stands in every Square [S] `NaWorldStoneInterior::Create` 0x1866c54. */
 export const SQUARE_GEM = idToCode(122800010);
 
-interface DrawnLayer {
+export interface DrawnLayer {
   img: HTMLImageElement;
   flip: boolean;
   x: number;
@@ -174,7 +184,7 @@ interface DrawnLayer {
 let probe: CanvasRenderingContext2D | null = null;
 
 /** Whether a picture has something to touch within a few pixels of a point. */
-function opaqueNear(d: DrawnLayer, x: number, y: number): boolean {
+export function opaqueNear(d: DrawnLayer, x: number, y: number): boolean {
   const reach = 5;
   const size = 2 * reach + 1;
   probe ??= Object.assign(document.createElement('canvas'), { width: size, height: size }).getContext('2d', { willReadFrequently: true })!;
@@ -252,6 +262,7 @@ export abstract class IsoView {
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; camX: number; camY: number; moved: boolean } | null = null;
   private pinch: { dist: number; zoom: number } | null = null;
+  private held: Hold | null = null;
   /** Takes every touch of the scene while it is set. */
   protected grab: ((type: 'down' | 'move' | 'up', x: number, y: number) => void) | null = null;
   /** The camera goes to a place, or back to the player's avatar. */
@@ -302,7 +313,9 @@ export abstract class IsoView {
   protected onGroundTap(_world: WorldPoint): boolean {
     return false;
   }
-  protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number): void {}
+  protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number, _solid: HitBox['solid']): void {}
+  /** Draws what stands on an object, right over it. */
+  protected drawOnTop(_ctx: CanvasRenderingContext2D, _o: PlacedObject, _s: InteriorSprite): void {}
   /** Since when the object plays its second animation, if it does; `once` stays on the last frame. */
   protected inUse(_o: PlacedObject): { start: number; once: boolean } | null {
     return null;
@@ -860,10 +873,13 @@ export abstract class IsoView {
         this.pointers.set(e.pointerId, p);
         if (this.grab) this.grab('down', p.x, p.y);
         else if (this.shot) return;
+        else if (this.pointers.size === 1 && (this.held = this.boxAt(p.x, p.y)?.hold?.(p.x, p.y) ?? null)) return;
         else if (this.pointers.size === 1) {
           this.drag = { ...p, camX: this.camX, camY: this.camY, moved: false };
         } else {
           this.drag = null;
+          this.held?.end();
+          this.held = null;
           if (this.pointers.size === 2) this.pinch = { dist: spread(), zoom: this.zoom };
         }
       },
@@ -880,6 +896,7 @@ export abstract class IsoView {
         const p = at(e);
         this.pointers.set(e.pointerId, p);
         if (this.grab) this.grab('move', p.x, p.y);
+        else if (this.held) this.held.move(p.x, p.y);
         else if (this.pinch && this.pointers.size === 2) {
           if (this.pinch.dist > 10) this.setZoom((this.pinch.zoom * spread()) / this.pinch.dist);
         } else if (this.drag) {
@@ -899,6 +916,8 @@ export abstract class IsoView {
       if (!this.pointers.delete(e.pointerId)) return;
       const p = at(e);
       this.grab?.('up', p.x, p.y);
+      this.held?.end();
+      this.held = null;
       const clicked = tap && this.drag && !this.drag.moved;
       this.pinch = null;
       this.drag = null;
@@ -936,17 +955,27 @@ export abstract class IsoView {
     this.addHitBox(p.x - reach, y - reach, 2 * reach, 2 * reach, hit ?? (() => undefined));
   }
 
-  protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void, solid?: HitBox['solid']): void {
-    this.hitBoxes.push({ x, y, w, h, hit, solid });
+  protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void, solid?: HitBox['solid'], hold?: HitBox['hold']): void {
+    this.hitBoxes.push({ x, y, w, h, hit, solid, hold });
+  }
+
+  private boxAt(x: number, y: number): HitBox | undefined {
+    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
+      const b = this.hitBoxes[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (b.solid?.(x, y) ?? true)) return b;
+    }
+    return undefined;
   }
 
   /** The action of the topmost thing at a point. */
   private hitAt(x: number, y: number): (() => void) | undefined {
-    for (let i = this.hitBoxes.length - 1; i >= 0; i--) {
-      const b = this.hitBoxes[i];
-      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h && (b.solid?.(x, y) ?? true)) return b.hit;
-    }
-    return undefined;
+    return this.boxAt(x, y)?.hit;
+  }
+
+  /** The middle of an object's back tile, as high as it stands. */
+  private centre(o: PlacedObject): WorldPoint {
+    const c = this.tilePx(o.tx, o.ty);
+    return { px: c.px, py: c.py + (o.lift ?? 0) };
   }
 
   /** Walks to a chair and sits down on it; the next walk stands up again. */
@@ -961,7 +990,7 @@ export abstract class IsoView {
 
   private seatOf(o: PlacedObject): WorldPoint | null {
     const info = this.sprites.get(o.code, o.dir)?.info;
-    const c = this.tilePx(o.tx, o.ty);
+    const c = this.centre(o);
     return info ? interiorSeat(info, o.dir, c.px, c.py) : null;
   }
 
@@ -1060,7 +1089,7 @@ export abstract class IsoView {
 
   /** `inside` draws who sits there: before the back layer, behind the front one (z 500000000 between -800000000 and 700000000) [S] `AddInSprite` 0x29f4974. */
   protected drawSprite(ctx: CanvasRenderingContext2D, sprite: InteriorSprite, o: PlacedObject, inside?: () => void): void {
-    const c = this.tilePx(o.tx, o.ty);
+    const c = this.centre(o);
     const corner = interiorCorner(sprite.info, c.px, c.py);
     const { anis, plays, playsAlone } = sprite.info;
     const use = this.inUse(o);
@@ -1115,10 +1144,13 @@ export abstract class IsoView {
     }
     between();
     animate(2);
-    if (x1 <= 0 || x0 >= this.width || y1 <= 0 || y0 >= this.height) return;
-    this.onObjectDrawn(o, x0, y0, x1 - x0, y1 - y0);
-    const tap = this.objectTap(o);
-    if (tap) this.addHitBox(x0, y0, x1 - x0, y1 - y0, tap, (x, y) => drawn.some((d) => opaqueNear(d, x, y)));
+    if (x1 > 0 && x0 < this.width && y1 > 0 && y0 < this.height) {
+      const solid = (x: number, y: number) => drawn.some((d) => opaqueNear(d, x, y));
+      this.onObjectDrawn(o, x0, y0, x1 - x0, y1 - y0, solid);
+      const tap = this.objectTap(o);
+      if (tap) this.addHitBox(x0, y0, x1 - x0, y1 - y0, tap, solid);
+    }
+    this.drawOnTop(ctx, o, sprite);
   }
 
   protected blit(
@@ -1234,7 +1266,7 @@ export abstract class IsoView {
 
   /** Where the mark stands over an object: the seat of a chair, else the top of its box. `[I]` for the latter. */
   protected markOver(o: PlacedObject): WorldPoint {
-    const c = this.tilePx(o.tx, o.ty);
+    const c = this.centre(o);
     const info = this.sprites.get(o.code, o.dir)?.info;
     if (!info) return c;
     const corner = interiorCorner(info, c.px, c.py);
@@ -1304,7 +1336,7 @@ export abstract class IsoView {
   }
 
   /** CSS px to a point of the original's 320 x 480 screen. */
-  private get pt(): number {
+  protected get pt(): number {
     return Math.max(1.15, Math.min(this.width / 320, this.height / 480, 1.6));
   }
 

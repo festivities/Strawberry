@@ -2,26 +2,30 @@ import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { EffectSet } from '../avatar/effects';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import type { RoomPet } from '../net/gameApi';
-import type { RoomDir, RoomLayoutData, RoomPlacedItem } from '../net/roomApi';
+import type { RoomLayoutData, RoomPlacedItem } from '../net/roomApi';
 import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo, type PartyPetMove } from '../net/roomPartyWs';
 import type { PetLook, PetScene } from './petPack';
 import { resolveAssetUrl } from '../net/urls';
-import { INTERIOR_DIRS, decodePng, type InteriorSprite } from './interior';
+import { decodePng, type InteriorSprite } from './interior';
+import { WALL_ROW, WALL_ROWS, anchor, canTurn, dirIndex, fit, moveTo, onRight, pile, placed, ringSize, roomCorner, spot, wallCell, type InfoOf } from './roomEdit';
 import { soundEngine } from '../audio/soundEngine';
-import { IsoView, nineSlice, uiImage, type IsoActor, type PlacedObject } from './isoView';
+import { IsoView, nineSlice, opaqueNear, uiImage, type DrawnLayer, type Hold, type IsoActor, type PlacedObject } from './isoView';
 import type { Dir4, WorldPoint } from './iso';
 
-/** World px per wall row: a wall is seven rows, and a wall item's `z` is its top row (z 3 = a door on the floor). */
-const WALL_ROW = 45;
-const WALL_HEIGHT = 7 * WALL_ROW;
+/** A wall item's `z` is its top row (z 3 = a door on the floor). */
+const WALL_HEIGHT = WALL_ROWS * WALL_ROW;
+/** A free place on the floor or a wall, a free one on other furniture, and one that is not free (`interior_data/mask_*`). */
+const [FREE, ON_TOP, TAKEN] = ['rgba(251, 195, 0, 0.7)', 'rgba(5, 129, 255, 0.7)', 'rgba(255, 0, 0, 0.7)'];
 /** How long the friendship gauge stands over a petted pet: the medal's animation. */
 const PET_GAUGE_MS = 2080;
 
 export interface RoomRendererCallbacks {
   /** The player leaves by the door. */
   onDoor: () => void;
-  onSelectPlaced: (item: RoomPlacedItem | null) => void;
-  onMovePlaced: (seq: string, tx: number, ty: number) => void;
+  /** Room Deco: a thing was touched, the ring's buttons, and a touch beside everything. */
+  onEditSelect: (seq: string) => void;
+  onEdit: (what: 'done' | 'turn' | 'store') => void;
+  onEditTouch: () => void;
   onLocalWalk: (move: PartyMoveState) => void;
   /** One of the player's pets sets off, or does something where it is. */
   onPetWalk: (move: PartyPetMove) => void;
@@ -41,17 +45,9 @@ export interface RoomRendererCallbacks {
 
 interface RoomObject extends PlacedObject {
   placed: RoomPlacedItem;
+  /** What stands on it, from back to front. */
+  over: RoomObject[];
 }
-
-const dirIndex = (d: RoomDir) => INTERIOR_DIRS.indexOf(d.toLowerCase() as (typeof INTERIOR_DIRS)[number]);
-
-const toObject = (placed: RoomPlacedItem): RoomObject => ({
-  placed,
-  code: placed.cd,
-  tx: placed.x,
-  ty: placed.y,
-  dir: dirIndex(placed.direction),
-});
 
 /** Atlas cell of a floor pattern of `count` cells ([S] `MpManager::FloorPattern` 0x2ba0e00). */
 export function floorCell(tx: number, ty: number, count: number): number {
@@ -81,8 +77,11 @@ const isDoor = (o: RoomObject): boolean => /^RUDO/.test(o.code);
 export class RoomRenderer extends IsoView {
   private readonly cb: RoomRendererCallbacks;
   private layout: RoomLayoutData | null = null;
+  /** What stands on the floor; the rest hangs in their `over`. */
   private items: RoomObject[] = [];
   private wallItems: RoomObject[] = [];
+  /** The thing being placed in Room Deco: it is drawn over everything. */
+  private lifted: RoomObject | null = null;
   private editMode = false;
   /** Several people, whose names stand under them. */
   private party = false;
@@ -103,6 +102,7 @@ export class RoomRenderer extends IsoView {
     const changed = editing !== this.editMode;
     this.editMode = editing;
     this.selectedSeq = selectedSeq;
+    this.rebuild();
     this.showActors = !editing;
     if (changed) this.frameRoom(editing);
   }
@@ -110,9 +110,31 @@ export class RoomRenderer extends IsoView {
   setLayout(layout: RoomLayoutData, recenter = false): void {
     this.layout = layout;
     this.mapSize = layout.tileSize;
-    this.items = [...layout.floorItem, ...layout.item].map(toObject);
-    this.wallItems = layout.wallItem.map(toObject);
+    this.rebuild();
     if (recenter) this.frameRoom(this.editMode);
+  }
+
+  /** The point in the middle of the screen. */
+  get middle(): WorldPoint {
+    return this.toWorld(this.width / 2, this.height / 2);
+  }
+
+  readonly infoOf: InfoOf = (p) => this.sprites.get(p.cd, dirIndex(p.direction))?.info ?? null;
+
+  /** Called whenever the layout or something in it has changed. */
+  private rebuild(): void {
+    const l = this.layout;
+    if (!l) return;
+    const make = (p: RoomPlacedItem): RoomObject => {
+      const at = p.on ? spot(l, p, this.infoOf) : p;
+      const over = l.item.filter((o) => o.on === p.seq && o.seq !== this.selectedSeq).map(make);
+      return { placed: p, code: p.cd, tx: at.x, ty: at.y, dir: dirIndex(p.direction), over: over.sort((a, b) => a.tx + a.ty - b.tx - b.ty) };
+    };
+    const seen = (p: RoomPlacedItem) => !p.on && p.seq !== this.selectedSeq;
+    this.items = [...l.floorItem, ...l.item].filter(seen).map(make);
+    this.wallItems = l.wallItem.filter(seen).map(make);
+    const chosen = placed(l, this.selectedSeq ?? undefined);
+    this.lifted = chosen ? make(chosen) : null;
   }
 
   /** Whole room while editing, else the avatar at the original's default zoom. */
@@ -120,9 +142,9 @@ export class RoomRenderer extends IsoView {
     const n = this.mapSize;
     if (whole) {
       this.setZoom(1);
-      this.setZoom(Math.min(this.width / (n * 80 + 40), (this.height * 0.6) / (n * 40 + WALL_HEIGHT)) / this.scale);
-      const c = this.tilePx(n / 2, n / 2);
-      this.focus({ px: c.px, py: c.py - (this.height * 0.2) / this.scale });
+      this.setZoom(Math.min(this.width / (n * 80 + 40), (this.height * 0.75) / (n * 40 + WALL_HEIGHT)) / this.scale);
+      this.camX = 40 * n;
+      this.camY = (40 * n + WALL_HEIGHT) / 2;
       this.panned = true;
     } else {
       this.setZoom(1);
@@ -167,7 +189,7 @@ export class RoomRenderer extends IsoView {
 
   /** The spot before a piece of furniture. */
   private before(code: string): WorldPoint | null {
-    const o = this.items.find((i) => i.code === code);
+    const o = this.everything().find((i) => i.code === code);
     if (!o) return null;
     const c = this.tilePx(o.tx, o.ty);
     return { px: c.px, py: c.py - 40 };
@@ -205,7 +227,7 @@ export class RoomRenderer extends IsoView {
       const { row, host } = pet;
       const own = host === this.localAid;
       const there = row.exposureYn ? this.pets.find(host, row.petId) : null;
-      const item = !row.exposureYn && own && this.items.find((i) => i.code === row.itemCode);
+      const item = !row.exposureYn && own && this.everything().find((i) => i.code === row.itemCode);
       if (pet.busy) continue;
       let symbol = '';
       let at: WorldPoint | null = null;
@@ -277,7 +299,8 @@ export class RoomRenderer extends IsoView {
   }
 
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
-    if (!this.editMode) this.drawButtons(ctx, now);
+    if (this.editMode) this.drawLifted(ctx);
+    else this.drawButtons(ctx, now);
     if (!this.editMode && !this.party) this.drawPetButtons(ctx, now);
   }
 
@@ -380,14 +403,9 @@ export class RoomRenderer extends IsoView {
     this.cb.onActorTap(actor);
   }
 
-  protected override onGroundTap(world: WorldPoint): boolean {
-    if (!this.editMode) return false;
-    if (this.selectedSeq) {
-      const t = this.pxTile(world.px, world.py);
-      const clamp = (v: number) => Math.max(0, Math.min(this.mapSize - 1, Math.round(v)));
-      this.cb.onMovePlaced(this.selectedSeq, clamp(t.tx), clamp(t.ty));
-    }
-    return true;
+  protected override onGroundTap(): boolean {
+    if (this.editMode) this.cb.onEditTouch();
+    return this.editMode;
   }
 
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
@@ -398,18 +416,136 @@ export class RoomRenderer extends IsoView {
     return this.items;
   }
 
-  protected override onObjectDrawn(o: PlacedObject, x: number, y: number, w: number, h: number): void {
-    if (!this.editMode) return;
-    const { placed } = o as RoomObject;
-    this.addHitBox(x, y, w, h, () => {
-      this.selectedSeq = placed.seq;
-      this.cb.onSelectPlaced(placed);
-    });
-    if (placed.seq === this.selectedSeq) {
-      this.ctx.strokeStyle = '#ffae00';
-      this.ctx.lineWidth = 3;
-      this.ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+  /** The furniture with everything that stands on it. */
+  private everything(list = this.items): RoomObject[] {
+    return list.flatMap((o) => [o, ...this.everything(o.over)]);
+  }
+
+  protected override usable(category: number): PlacedObject[] {
+    return this.everything().filter((o) => this.sprites.get(o.code, o.dir)?.info.category === category);
+  }
+
+  protected override drawOnTop(ctx: CanvasRenderingContext2D, o: PlacedObject, s: InteriorSprite): void {
+    for (const child of (o as RoomObject).over ?? []) {
+      child.lift = (o.lift ?? 0) + s.info.top;
+      const sprite = this.sprites.get(child.code, child.dir);
+      if (sprite) this.drawSprite(ctx, sprite, child);
     }
+  }
+
+  protected override onObjectDrawn(o: PlacedObject, x: number, y: number, w: number, h: number, solid?: (x: number, y: number) => boolean): void {
+    if (!this.editMode) return;
+    // What stands on the thing in hand moves with it.
+    const { seq } = (o as RoomObject).placed;
+    const mine = this.layout && this.selectedSeq && pile(this.layout, this.selectedSeq).includes(seq);
+    this.addHitBox(x, y, w, h, () => undefined, mine ? undefined : solid, (px, py) => this.hold(mine ? this.selectedSeq! : seq, px, py));
+  }
+
+  // ---- Room Deco ----
+
+  /** A finger on a thing takes it; it follows until the finger is lifted, and goes back when that is outside the room [S] `CInObjectSelectLayer::TouchEnd` 0x29fc1d0. */
+  private hold(seq: string, x: number, y: number): Hold {
+    if (seq !== this.selectedSeq) this.cb.onEditSelect(seq);
+    const l = this.layout!;
+    const p = placed(l, seq);
+    if (!p) return { move: () => undefined, end: () => undefined };
+    const from = { ...p, on: p.on };
+    const start = this.toWorld(x, y);
+    const at = anchor(l, p, this.infoOf);
+    let moved = false;
+    let ticked = 0;
+    return {
+      move: (nx, ny) => {
+        if (!moved && Math.hypot(nx - x, ny - y) <= 8) return;
+        moved = true;
+        const to = this.toWorld(nx, ny);
+        const was = `${p.x},${p.y},${p.z},${p.on},${p.direction}`;
+        moveTo(l, p, { px: at.px + to.px - start.px, py: at.py + to.py - start.py }, this.infoOf);
+        if (was === `${p.x},${p.y},${p.z},${p.on},${p.direction}`) return;
+        if (performance.now() - ticked > 100) {
+          ticked = performance.now();
+          soundEngine.playSfx('cell');
+        }
+        this.rebuild();
+      },
+      end: () => {
+        if (!moved || !fit(l, p, this.infoOf).outside) return;
+        Object.assign(p, from);
+        this.rebuild();
+      },
+    };
+  }
+
+  /** The thing in hand over its coloured cells, with the ring of buttons (`RoomEdit_controller.plist`). */
+  private drawLifted(ctx: CanvasRenderingContext2D): void {
+    const o = this.lifted;
+    const l = this.layout;
+    if (!o || !l) return;
+    const p = o.placed;
+    const sprite = this.sprites.get(o.code, o.dir);
+    const at = spot(l, p, this.infoOf);
+    const state = fit(l, p, this.infoOf);
+    const base = placed(l, p.on);
+    const under = base && spot(l, base, this.infoOf);
+    for (const c of state.cells) {
+      ctx.fillStyle = !c.ok ? TAKEN : base ? ON_TOP : FREE;
+      ctx.beginPath();
+      if (p.layer === 'wall') this.wallPath(ctx, onRight(p), c.x, c.y);
+      else this.tilePath(ctx, (under?.x ?? 0) + c.x, (under?.y ?? 0) + c.y, at.lift);
+      ctx.fill();
+    }
+    const [tx, ty] = [at.x, at.y];
+    Object.assign(o, { tx, ty, lift: at.lift });
+    if (sprite && p.layer === 'wall') this.drawWallItem(ctx, sprite, o, false);
+    else if (sprite) this.drawSprite(ctx, sprite, o);
+
+    const info = sprite?.info ?? null;
+    const first = anchor(l, p, this.infoOf);
+    const [sx, sy] = [info?.sizeX ?? 1, info?.sizeY ?? 1];
+    // Its middle lies on the thing, a quarter of the way up [S] `UpdateControllerPos` 0x20e5ee4.
+    const middle =
+      p.layer === 'wall'
+        ? { px: first.px + (onRight(p) ? 20 : -20) * (sx - 1), py: first.py - 10 * (sx - 1) + (WALL_ROW / 2) * (sy - 1) }
+        : { px: first.px + (o.dir % 2 ? 20 : -20) * (sx - sy), py: first.py - 10 * (sx + sy - 2) + (info?.height ?? 0) / 4 };
+    const c = this.toScreen(middle.px, middle.py);
+    const { name, r } = ringSize(p, info);
+    const size = Math.max(2 * this.scale, 0.78 * this.pt); // to one of its points; never too small for a finger
+    const image = (file: string, x: number, y: number) => {
+      const img = uiImage(file);
+      if (img) ctx.drawImage(img, c.x + x * size - (img.naturalWidth * size) / 4, c.y + y * size - (img.naturalHeight * size) / 4, (img.naturalWidth * size) / 2, (img.naturalHeight * size) / 2);
+    };
+    image(`myroom_edit_deco_${name}_circle_on`, 0, 0);
+    const out = r - 15;
+    const button = (file: string, x: number, y: number, hit: () => void, hold?: (px: number, py: number) => Hold) => {
+      image(file, x * out, y * out - 1);
+      this.addHitBox(c.x + (x * out - 29) * size, c.y + (y * out - 29) * size, 58 * size, 58 * size, hit, undefined, hold);
+    };
+    const turns = canTurn(p, this.infoOf);
+    button(state.ok ? 'common_deco_small_check_red' : 'common_deco_small_check_gray', 1, 0, () => state.ok && this.cb.onEdit('done'));
+    button(turns ? 'myroom_edit_deco_rotate' : 'myroom_edit_deco_rotate_gray', 0, -1, () => turns && this.cb.onEdit('turn'));
+    button('myroom_edit_deco_delete', -1, 0, () => this.cb.onEdit('store'));
+    button('myroom_edit_deco_move', 0, 1, () => undefined, (px, py) => this.hold(p.seq, px, py));
+  }
+
+  private tilePath(ctx: CanvasRenderingContext2D, tx: number, ty: number, lift = 0): void {
+    const m = this.tilePx(tx, ty);
+    [[0, 20], [40, 0], [0, -20], [-40, 0]].forEach(([x, y], i) => {
+      const p = this.toScreen(m.px + x, m.py + lift + y);
+      if (i) ctx.lineTo(p.x, p.y);
+      else ctx.moveTo(p.x, p.y);
+    });
+    ctx.closePath();
+  }
+
+  private wallPath(ctx: CanvasRenderingContext2D, right: boolean, at: number, row: number): void {
+    const m = wallCell(this.mapSize, right, at, row);
+    const drop = right ? -10 : 10;
+    [[-20, WALL_ROW / 2 - drop], [20, WALL_ROW / 2 + drop], [20, drop - WALL_ROW / 2], [-20, -drop - WALL_ROW / 2]].forEach(([x, y], i) => {
+      const p = this.toScreen(m.px + x, m.py + y);
+      if (i) ctx.lineTo(p.x, p.y);
+      else ctx.moveTo(p.x, p.y);
+    });
+    ctx.closePath();
   }
 
   // ---- surfaces ----
@@ -446,7 +582,7 @@ export class RoomRenderer extends IsoView {
   }
 
   private corner(): WorldPoint {
-    return { px: 40 * this.mapSize, py: 40 * this.mapSize };
+    return roomCorner(this.mapSize);
   }
 
   protected drawBackdrop(ctx: CanvasRenderingContext2D): void {
@@ -484,22 +620,15 @@ export class RoomRenderer extends IsoView {
   }
 
   protected override drawUnderlay(ctx: CanvasRenderingContext2D): void {
-    if (this.editMode) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    // The cells of the floor or the walls, for the thing in hand [S] `AddGridLayer` 0x29faeac.
+    if (this.editMode && this.lifted) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       const n = this.mapSize;
-      for (let i = 0; i <= n; i++) {
-        for (const [a, b] of [
-          [this.tilePx(i - 0.5, -0.5), this.tilePx(i - 0.5, n - 0.5)],
-          [this.tilePx(-0.5, i - 0.5), this.tilePx(n - 0.5, i - 0.5)],
-        ]) {
-          const p = this.toScreen(a.px, a.py);
-          const q = this.toScreen(b.px, b.py);
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(q.x, q.y);
-        }
-      }
+      if (this.lifted.placed.layer === 'wall') {
+        for (let at = 0; at < n; at++) for (let row = 0; row < WALL_ROWS; row++) for (const right of [true, false]) this.wallPath(ctx, right, at, row);
+      } else for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) this.tilePath(ctx, x, y);
       ctx.stroke();
     }
     for (const o of this.wallItems) {
@@ -530,7 +659,8 @@ export class RoomRenderer extends IsoView {
       const w = img.naturalWidth * this.scale;
       const h = img.naturalHeight * this.scale;
       this.blit(ctx, img, flip, p.x, p.y - h, w, h);
-      if (layer === 0) this.onObjectDrawn(o, p.x, p.y - h, w, h);
+      const drawn: DrawnLayer = { img, flip, x: p.x, y: p.y - h, w, h };
+      if (layer === 0) this.onObjectDrawn(o, p.x, p.y - h, w, h, (x, y) => opaqueNear(drawn, x, y));
       if (door && layer === 0) {
         const foot = this.toWorld(p.x + w / 2, p.y);
         this.addHitBox(p.x, p.y - h, w, h, () => this.leaveBy(o, foot));

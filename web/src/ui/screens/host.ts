@@ -9,6 +9,7 @@ export interface GameContext {
   photo(): string | null;
   badges(): BadgeInfos;
   refreshBalances(): void;
+  refreshBadges(): void;
   setQuestBadge(on: boolean): void;
   refreshQuestBadge(): void;
   /** Request on the player's own Garden connection; opens the Garden first when needed. */

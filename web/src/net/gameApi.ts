@@ -6,8 +6,14 @@ import type { StyleSlot } from './avatarApi';
 const MESSAGES: Record<string, string> = {
   '60001': 'Not enough gems.',
   '71001': 'Not enough gems.',
+  '61001': 'Incorrect purchase information.\nPlease try again.',
   '61003': 'The shop has been updated.\nPlease visit the shop again.',
   '61009': 'Item already purchased.',
+  // Diary, strings 3057, 4048, 3066
+  '10001': 'This is a diary of a deleted avatar.',
+  '200002': 'This diary cannot be displayed.',
+  '210001': 'This diary cannot be displayed.',
+  '200003': 'This diary has been deleted.',
   // Circle, strings 5241 to 5273
   '190002': 'This avatar cannot be invited.',
   '190201': 'This application is no longer valid.',
@@ -199,15 +205,84 @@ export interface MailRow {
 export const mailList = async (): Promise<MailRow[]> => (await api<{ items: MailRow[] }>('/v4/postbox/list')).items ?? [];
 export const receiveMail = (seq: string) => api(`/v4/postbox/receive/${seq}`, null);
 
-export interface NewsRow {
+/** What a News entry tells, all optional: each type fills its own (Cherry `internal/web/news.go`). */
+export interface NewsData {
+  avatarId?: string;
+  name?: string;
+  /** Empty for a player without a photo. */
+  obsProfileImagePath?: string;
+  badgeIcon?: string;
+  /** Number of the Diary entry or guestbook message it is about. */
+  giftBoxId?: string;
+  message?: string;
+  imageUrl?: string;
+  imageLocationType?: string;
+  imageTypeKind?: string;
+  petName?: string;
+  circleId?: string;
+  circleName?: string;
+  scrapAvatarName?: string;
+  scrapAvatarContent?: string;
+  scrapAvatarImageUrl?: string;
+  scrapAvatarImageLocationType?: string;
+  scrapAvatarStatus?: string;
+  // banners and hot posts
+  linkType?: string;
+  link?: string;
+  flag?: string;
+  image?: string;
+  bannerId?: number;
+  description?: string;
+  categoryTypeNm?: string;
+  icnImage?: string;
+  showEndingNotiYn?: string;
+  eventPeriodStartYmdt?: number;
+  eventPeriodEndYmdt?: number;
+}
+export interface NewsEntry {
   type: string;
   regDate: string;
-  avatarId: string;
-  name: string;
-  /** Empty for a player without a photo. */
-  photo: string;
-  badgeIcon: string;
+  refId: string;
+  heartReceivable: boolean;
+  data: NewsData;
 }
+
+/** The feed, the notifications behind the bell, and how many of those (the first ones) are new. */
+export async function loadNews(): Promise<{ feed: NewsEntry[]; alerts: NewsEntry[]; fresh: number }> {
+  type Raw = Omit<NewsEntry, 'data'> & { data: string };
+  const r = await api<{ newsList?: Raw[]; alertList?: Raw[]; newAlertCount?: number }>('/v4/noti/lists?timestamp=0&deviceType=Android');
+  const read = (list: Raw[] = []): NewsEntry[] =>
+    list.map((n) => {
+      let data: NewsData = {};
+      try {
+        data = (JSON.parse(n.data) as NewsData | null) ?? {};
+      } catch {
+        // A row without data still shows its text.
+      }
+      return { ...n, data };
+    });
+  return { feed: read(r.newsList), alerts: read(r.alertList), fresh: r.newAlertCount ?? 0 };
+}
+/** Put out the red dots [S] `ReloadNewsList` 0x228f13c and `ResetAlerCount` 0x21e2434. */
+export const newsRead = () => api('/v4/r/badge/reset/NEWS', null);
+export const alertsRead = () => api('/v4/r/badge/reset/ALERT', null);
+export const bannerSeen = (id: number) => api(`/v4/noti/banner/view/${id}`);
+
+/** A pack of Face Shop tickets (Cherry `handleVoucherProductList`). */
+export interface TicketPack {
+  productCode: string;
+  productName: string;
+  voucherGiveCount: number;
+  baseDiscountPercentage: number;
+  standardPrice: number;
+  finalPrice: number;
+  paymentType: 'GEM' | 'CASH';
+  cpId: string;
+}
+export const faceTickets = async (): Promise<number> => (await api<{ voucherCount: number }>('/v4/voucher/own/count/faceshop')).voucherCount ?? 0;
+export const ticketPacks = async (): Promise<TicketPack[]> => (await api<TicketPack[] | null>('/v4/voucher/product/list/faceshop')) ?? [];
+export const buyTickets = (p: TicketPack) =>
+  api('/v4/voucher/purchase', { language: 'en', deviceType: 'Android', coinUnit: p.paymentType, productCode: p.productCode, price: p.finalPrice, cpId: p.cpId });
 
 export interface HeartSender {
   avatarId: string;
@@ -217,19 +292,6 @@ export interface HeartSender {
   heartReceivable: boolean;
 }
 export const heartSenders = (aid: string): Promise<HeartSender[]> => api<HeartSender[]>(`/v4/noti/heart/receive/list/${aid}`);
-
-export async function newsList(): Promise<NewsRow[]> {
-  const { alertList } = await api<{ alertList: Array<{ type: string; regDate: string; data: string }> }>('/v4/noti/lists');
-  return (alertList ?? []).map((a) => {
-    let data: Partial<NewsRow & { obsProfileImagePath: string }> = {};
-    try {
-      data = JSON.parse(a.data) as typeof data;
-    } catch {
-      // A row without data still shows its text.
-    }
-    return { type: a.type, regDate: a.regDate, avatarId: data.avatarId ?? '', name: data.name ?? '', photo: data.obsProfileImagePath ?? '', badgeIcon: data.badgeIcon ?? '' };
-  });
-}
 
 /** One row of the Event list (`ResEventMenuList` 0x1c14310). `linkType` is a MENU link such as `goSomewhere(gachaShop)`. */
 export interface EventRow {
@@ -401,8 +463,17 @@ export async function uploadDiaryPhoto(aid: string, file: Blob): Promise<string>
   return `/lineplay/d/download.nhn?userid=${aid}&ctime=${ctime}&oid=${oid}`;
 }
 export const eraseDiary = (p: DiaryPost) => api(`/v4/diary2/erase/${p.avatarId}/${p.diaryNo}`, null);
-export const likeDiary = (p: DiaryPost, me: string, likeType: number) =>
-  api(`/v4/diary2/like/save/${p.avatarId}`, { diaryNo: Number(p.diaryNo), likeAvatarId: me, likeType });
+export const likeDiary = (p: DiaryPost, me: string, likeType: number) => likeEntry(p.avatarId, p.diaryNo, me, likeType);
+/** `likeType`: a sticker from 1 to 6, or 0 to take it back. */
+export const likeEntry = (aid: string, no: string, me: string, likeType: number) =>
+  api(`/v4/diary2/like/save/${aid}`, { diaryNo: Number(no), likeAvatarId: me, likeType });
+/** One entry; the check before it says why there is none. */
+export const diaryEntry = async (aid: string, no: string): Promise<DiaryPost> => {
+  await api(`/v4/diary2/ext/checkExist/${aid}/${no}/`);
+  return api<DiaryPost>(`/v4/diary2/ext/look/${aid}/${no}`);
+};
+/** Whether a guestbook message, or an answer to one, has been deleted. */
+export const guestbookGone = (owner: string, no: string, answer: boolean) => api<boolean>(`/v4/${answer ? 'guestbookreply' : 'guestbook'}/isErased/${owner}/${no}`);
 export const commentDiary = (p: DiaryPost, me: string, content: string) =>
   api(`/v4/diary2/comment/write/${p.avatarId}`, { diaryNo: Number(p.diaryNo), avatarID: me, content });
 

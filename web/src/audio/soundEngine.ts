@@ -32,6 +32,8 @@ export type SceneBgm =
 
 export type GameSfx =
   | 'click'
+  | 'cell'
+  | 'turn'
   | 'delete'
   | 'save'
   | 'dye'
@@ -94,6 +96,8 @@ export const SCENE_BGM_TRACKS: Record<SceneBgm, readonly string[]> = {
 
 export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   click: ['FX_click_st.ogg'],
+  cell: ['fx_cell.ogg'],
+  turn: ['fx_av_move_4.ogg'],
   delete: ['FX_delete_st.ogg', 'FX_click_st.ogg'],
   save: ['FX_buy_complete_st.ogg', 'FX_click_st.ogg'],
   dye: ['fx_dyeing.ogg', 'FX_buy_complete_st.ogg', 'FX_click_st.ogg'],

@@ -4,6 +4,7 @@
  */
 
 import type { DyeTone } from '../avatar/colors';
+import { api } from './gameApi';
 
 export interface CreationSetItem {
   cd: string;
@@ -208,10 +209,7 @@ export async function purchaseFaceShop(
   saveItemList: Array<{ itemCode: string; invenSeq?: number }>,
   invenItemList: string[] = [],
 ): Promise<AvatarInfo> {
-  return cherryJson<AvatarInfo>('/v4/faceshop/saveAndPurchase/v2', {
-    method: 'POST',
-    body: JSON.stringify({ saveItemList, invenItemList }),
-  });
+  return api<AvatarInfo>('/v4/faceshop/saveAndPurchase/v2', { saveItemList, invenItemList });
 }
 
 export async function fetchDyeShop(): Promise<{ list: Record<string, DyeShopItem[]> }> {

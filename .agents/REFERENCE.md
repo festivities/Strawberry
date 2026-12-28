@@ -218,3 +218,16 @@ The original draws every screen on a page 320 points wide from NHNArts `.plist` 
 - The visitor starts at (8, 2) with `welcome` in a room (0x2222f74), with `hello` in a Garden (0x1f47704).
 - `[I]` a seat somebody has is not chosen; the side they stand on by the pond.
 - Cherry itself moves everybody in a visited Garden every 6 s (`garden.go` `gardenWanderTick`), app and browser alike: that is not this.
+
+## Room Deco, Face Shop tickets, What's NEW (2026-12-29) `[S]` `[V]`
+
+- **Touch** (`CInObjectManager::TouchBegan` 0x29ec1d4): first the ring's move button and the thing in hand (drag), then any other thing (it is taken in hand), else the camera. `TouchMoved` 0x29fd34c moves by finger distance / zoom, snaps, plays sound 53 at most every 0.1 s. Letting go outside the room (`eINBUILDABLETYPE` 2) puts it back. Taking another thing puts the old one down, or back where it was when its place is taken (`DoRevertWithLocate` 0x29fc534).
+- **Ring** `RoomEdit_controller.plist`: right check, top turn, left store, bottom move, each 14 pt outside. 200, 159 or 131 pt wide for a picture area over 39,999, over 19,999 or less (0x29eed70). Its middle is a quarter up the picture.
+- **Cells** `mask_*`: free floor or wall (251, 195, 0), free place on furniture (5, 129, 255), taken (255, 0, 0), all at 70 %. The files are inside the APK only, so Strawberry draws them.
+- **`1409_iteminfo.artsitem`** columns from 0: 6 height, 7 height of its top (0 = nothing can stand on it), 8 may stand on things, 11 turns: 4 all directions in the order FR BR BL FL, 2 FL and FR, else none. Both heights index `st_fHeight`.
+- **Things on things:** the lower row has `superpose.seq`; the upper one's `x`, `y` count from the lower one's back tile in the room's axes, `z` is column 6 of the lower one. Turned a quarter, `x` and `y` change places and the upper one turns as well (0x29f0b50). Rugs (`TD`) only collide with rugs. Cherry replaces a modified row whole, so `superpose` must be sent each time.
+- **Wall items:** cells of 40 x 45, seven rows, `z` = lowest row + height - 1; the wall gives the direction (right FL, left FR).
+- **Drawer groups** (0x2146bb8) by `categoryCode`: `EDIT_GROUPS` in `ui/roomView.ts`. Opening Room Deco takes one thing in hand at random (0x2222db8).
+- **Floors** (category 15) are in `arts_item_tile_<id>`, everything else of a room in `arts_item_interior_<id>`.
+- **Tickets:** `GET /v4/voucher/own/count/faceshop`, `GET /v4/voucher/product/list/faceshop`, `POST /v4/voucher/purchase`. One ticket pays for one change of any number of parts. With none the original opens the ticket shop without asking the server (`CheckVoucherPurchase` 0x1c092cc). A face the player owns already is refused with 61009; it is changed in the Closet.
+- **What's NEW** (`NaNewsLayerDX`): `GET /v4/noti/lists` has `newsList` (feed: one banner, then up to three entries) and `alertList` (bell). Hot posts are banners with `goSomewhere(diaryDetail)`: owner in `link`, entry in `refId`. Heart button `45_news_heart_r`, given `45_news_heart`. `POST /v4/r/badge/reset/NEWS` on opening, `ALERT` on the bell and on closing. Cherry's full spec: `%TEMP%\opencode\cherry\news-20261125\spec.md`.

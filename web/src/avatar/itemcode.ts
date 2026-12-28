@@ -55,7 +55,7 @@ export const CAT_MOUTH = 43;
 export const CAT_HAIR = 44;
 export const CAT_HEAD_LAST = 44;
 
-export type ItemArchiveKind = 'custom' | 'dress' | 'interior' | 'pet' | 'garden';
+export type ItemArchiveKind = 'custom' | 'dress' | 'interior' | 'tile' | 'pet' | 'garden';
 
 export function idToCode(id: number): string | null {
   if (!Number.isInteger(id) || id < 100_000_000) {
@@ -149,7 +149,7 @@ export function itemCategoryFromId(id: number): number {
 
 export function itemArchiveKindFromId(id: number): ItemArchiveKind {
   const attr = Math.floor(id / 100_000_000);
-  if (attr === 1) return 'interior';
+  if (attr === 1) return itemCategoryFromId(id) === 15 ? 'tile' : 'interior'; // floors have a folder of their own [S] `CreateItemFolder` 0x2aefd38
   if (attr === 3) return 'pet';
   if (attr === 4) return 'garden';
   const cat = itemCategoryFromId(id);

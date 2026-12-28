@@ -27,8 +27,9 @@ import { picToDiary } from './ui/screens/avatarPic';
 import { diaryScreen } from './ui/screens/diary';
 import { circleInfo } from './ui/screens/circle';
 import { chiefScreen } from './ui/screens/butler';
-import { mailbox, mainMenu, hearts, news } from './ui/screens/menu';
-import { gachaShop, interiorShop, petBookScreen, petShop } from './ui/screens/shop';
+import { mailbox, mainMenu, hearts } from './ui/screens/menu';
+import { newsScreen } from './ui/screens/news';
+import { gachaShop, interiorShop, petBookScreen, petShop, remodelShop, setShop } from './ui/screens/shop';
 import { loadQuests } from './net/quests';
 import { nameTiles } from './net/itemNames';
 import { transition } from './ui/transition';
@@ -267,7 +268,7 @@ function initShell(): void {
     },
     onMailbox: () => screens?.open(mailbox),
     onButler: () => screens?.open(chiefScreen),
-    onNews: () => screens?.open(news),
+    onNews: () => screens?.open(newsScreen(openLink)),
     onQuest: () => screens?.open(questScreen),
     onMenu: () => screens?.open(mainMenu),
     onNeighborCall: () => screens?.open(neighborCall()),
@@ -292,7 +293,7 @@ function initShell(): void {
       go('dressup');
     },
     onScreen: (kind) => {
-      const target = { petbook: petBookScreen, petshop: petShop, interior: interiorShop, gacha: gachaShop }[kind];
+      const target = { petbook: petBookScreen, petshop: petShop, interior: interiorShop, gacha: gachaShop, sets: setShop, remodel: remodelShop, recycle: sellScreen('interior', () => void roomCtrl?.loadBox()) }[kind];
       screens?.open(target);
     },
     onLost: recoverScene,
@@ -329,6 +330,7 @@ function initShell(): void {
     photo: () => state.photo,
     badges: () => state.badges,
     refreshBalances: () => void refreshBalances(),
+    refreshBadges: () => void refreshBadges(),
     joinSquare,
     setQuestBadge: (on) => {
       state.questBadge = on;
