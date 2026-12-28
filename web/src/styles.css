@@ -11172,3 +11172,106 @@ button:disabled {
   border-radius: 0 0 calc(12 * var(--pt)) calc(12 * var(--pt));
   cursor: pointer;
 }
+
+/* `QuestLayerPopup.plist`: 274 x 94, 125 above the middle. */
+.lp-quest-card {
+  position: absolute;
+  z-index: 30;
+  top: calc(50% - 125 * var(--pt));
+  left: 50%;
+  width: calc(274 * var(--pt));
+  height: calc(94 * var(--pt));
+  border: 0 solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/quest_layerpopup_bg.png') 0 60 fill / 0 calc(30 * var(--pt)) stretch;
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lp-quest-card[data-step] {
+  transform: translate(-50%, -50%);
+  opacity: 1;
+  transition: transform 0.1s, opacity 0.1s;
+}
+
+.lp-quest-card[data-step='out'] {
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.lp-quest-card-pic {
+  position: absolute;
+  top: calc(42 * var(--pt));
+  left: calc(47 * var(--pt));
+  transform: translate(-50%, -50%);
+}
+
+.lp-quest-card-pic img {
+  display: block;
+  width: calc(75 * var(--pt));
+}
+
+.lp-quest-card p {
+  position: absolute;
+  top: calc(43 * var(--pt));
+  left: calc(78 * var(--pt));
+  width: calc(125 * var(--pt));
+  margin: 0;
+  color: #333;
+  font-size: calc(12 * var(--pt));
+  line-height: 1.2;
+  white-space: pre-line;
+  transform: translateY(-50%);
+}
+
+.lp-quest-card-bar {
+  position: absolute;
+  top: calc(52 * var(--pt));
+  right: calc(28 * var(--pt));
+  width: calc(40 * var(--pt));
+  height: calc(11 * var(--pt));
+  border-image: url('/ui_assets/UIImage_hd/quest_img_progress_01.png') 9 10 fill / calc(4.5 * var(--pt)) calc(5 * var(--pt)) stretch;
+  transform: translateY(-50%);
+}
+
+.lp-quest-card-bar i {
+  display: block;
+  height: 100%;
+  min-width: calc(10 * var(--pt));
+  border-image: url('/ui_assets/UIImage_hd/quest_img_progress_02.png') 9 10 fill / calc(4.5 * var(--pt)) calc(5 * var(--pt)) stretch;
+}
+
+.lp-quest-card-bar i[style='width:0.0%'] {
+  visibility: hidden;
+}
+
+.lp-quest-card-bar b,
+.lp-quest-card-bar small {
+  position: absolute;
+  top: calc(22 * var(--pt));
+  font-size: calc(10 * var(--pt));
+  font-weight: 400;
+  line-height: 1;
+}
+
+.lp-quest-card-bar b {
+  right: calc(22.5 * var(--pt));
+  color: #ff7402;
+  transform: translateY(-50%);
+}
+
+.lp-quest-card-bar b[data-up] {
+  animation: lp-count-up 0.2s;
+}
+
+.lp-quest-card-bar small {
+  left: calc(18 * var(--pt));
+  color: #ababab;
+  transform: translateY(-50%);
+}
+
+@keyframes lp-count-up {
+  50% {
+    transform: translateY(-50%) scale(1.3);
+  }
+}

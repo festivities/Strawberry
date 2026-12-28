@@ -65,7 +65,6 @@ export type GameSfx =
   | 'cloud_out'
   | 'square_chat'
   | 'square_whisper'
-  | 'square_hifive'
   | 'goal'
   | 'race_ready'
   | 'race_start'
@@ -128,7 +127,6 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   square_entry: ['fx_square_entry.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   square_chat: ['fx_square_chatsend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
   square_whisper: ['fx_square_whispersend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
-  square_hifive: ['fx_square_hifive.ogg', 'FX_quest_complete_st.ogg', 'FX_click_st.ogg'],
   goal: ['fx_goalsuccess.ogg', 'FX_quest_complete_st.ogg'],
   race_ready: ['fx_rp_ready.ogg', 'FX_click_st.ogg'],
   race_start: ['fx_rp_start.ogg', 'FX_click_st.ogg'],

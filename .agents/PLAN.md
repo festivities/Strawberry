@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (review of the 1:1 phone layout done, `0057195`, `91123fe`, `7c690b7`; `76f4ee6`; the fourth part not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
+Last revision: 2026-12-29 (live beside Cherry since 2026-12-28; buttons over avatars, Garden Mood, depth sort and camera limits done, see REFERENCE's last section; Phase 6 not started). Not tested: the high five's QUEST COMPLETE at the goal, a web and an app player in one Square or party.
 
 ---
 

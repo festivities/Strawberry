@@ -1,6 +1,9 @@
 package bridge
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"io"
 	"log"
 	"net/http"
@@ -40,17 +43,24 @@ func TestPagePreview(t *testing.T) {
 		for _, want := range []string{
 			"<title>Our &#34;Play&#34; &amp; more</title>",
 			`property="og:site_name" content="Our &#34;Play&#34; &amp; more"`,
-			`property="og:image" content="https://play.example.org/ui_assets/UIImage_hd/login_new_loading_default.png"`,
+			`property="og:image" content="https://play.example.org/ui_assets/UIImage_hd/friend_add_invite_fb_banner.png"`,
 		} {
 			if !strings.Contains(page, want) {
 				t.Errorf("%s lacks %s", path, want)
 			}
 		}
 	}
-	if err := os.WriteFile(filepath.Join(ui, "preview.jpg"), []byte("x"), 0o600); err != nil {
+	var own bytes.Buffer
+	if err := png.Encode(&own, image.NewRGBA(image.Rect(0, 0, 1024, 500))); err != nil {
 		t.Fatal(err)
 	}
-	if page := get("/"); !strings.Contains(page, "/ui_assets/preview.jpg?v=") || !strings.Contains(page, "summary_large_image") {
-		t.Error("the operator's own picture is not used")
+	if err := os.WriteFile(filepath.Join(ui, "preview.jpg"), own.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	page := get("/")
+	for _, want := range []string{"/ui_assets/preview.jpg?v=", `og:image:width" content="1024"`, `og:image:height" content="500"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("with the operator's own picture the page lacks %s", want)
+		}
 	}
 }

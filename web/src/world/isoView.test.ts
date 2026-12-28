@@ -71,6 +71,9 @@ describe('map ground', () => {
     v.setUint32(4, 5, true);
     const p = 13;
     [1, 1, 2, 2].forEach((n, i) => v.setUint16(p + i * 2, n, true));
+    v.setUint16(p + 16, 960, true);
+    v.setUint16(p + 18, 20, true);
+    w.set([89, 85, 79], p + 28);
     v.setFloat32(p + 20, 1, true);
     v.setFloat32(p + 31, 0.5, true);
     v.setFloat32(p + 35, 1.5, true);
@@ -86,7 +89,7 @@ describe('map ground', () => {
     const g = parseWorldGround(w, [sector])!;
     expect([...g.cells]).toEqual([7, -1, 9, 7]);
     expect([...g.blocked]).toEqual([tileKey(1, 0), tileKey(1, 1)]);
-    expect(g).toMatchObject({ spawnX: 1, minZoom: 0.5, maxZoom: 1.5 });
+    expect(g).toMatchObject({ spawnX: 1, minZoom: 0.5, maxZoom: 1.5, marginX: 960, marginY: 20, beyond: 'rgb(89, 85, 79)' });
   });
 
   it('refuses a truncated record', () => {

@@ -38,6 +38,7 @@ import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { raceScreen, rideShop } from './screens/ride';
 import { ChatBar } from './chatBar';
+import { showQuestProgress } from './questProgress';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask as question, askToDismount, backButton, badge, errorText, esc, icon, keepFocus, tell } from './dom';
 import { petInfo } from './petPopups';
 import { transition } from './transition';
@@ -132,7 +133,8 @@ export class SquareController {
 
   private players = new Map<string, SquarePlayer>();
   private roomCap = 20;
-  private highFiveTargets = new Set<string>();
+  private readonly highFiveTargets = new Set<string>();
+  private highFiveQuest = { goal: 0, gems: 0 };
 
   // Private 1:1 Whisper state
   private whisperPartnerAid = '';
@@ -198,6 +200,7 @@ export class SquareController {
         else if (npc.kind === NPC_RIDE) this.deps.openScreen(npc.event === RIDE_RACE ? raceScreen(this.ask, (w) => this.toRace(w)) : rideShop(this.ask));
         else this.deps.openScreen(baitShop(this.ask));
       },
+      onHighFive: (aid) => this.client?.sendHighFive(aid),
       onKick: (ball, at, dir) => this.client?.sendData(31, encodeKick(ball, at, kickDegrees(dir))),
       onRide: (petId, on) => this.client?.sendPetRide(petId, on),
       onPetTap: (petId) => void petInfo(petId, { cdn: this.deps.cdnHost(), own: false }),
@@ -205,6 +208,7 @@ export class SquareController {
     });
     this.renderer.setCdnHost(this.deps.cdnHost());
     this.renderer.setLocalAid(this.selfAid);
+    this.renderer.highFives = this.highFiveTargets;
 
     if (!this.client) {
       this.client = new SquareClient({
@@ -249,8 +253,11 @@ export class SquareController {
         onChat: (chat) => this.handleChat(chat),
         onWhisper: (ev) => this.handleWhisper(ev),
         onHighFiveTargets: (targets) => {
-          this.highFiveTargets = new Set(targets);
+          for (const aid of targets) this.highFiveTargets.add(aid); // a newcomer comes in a list of one
           this.renderOverlay();
+        },
+        onHighFiveQuest: (goal, gems) => {
+          this.highFiveQuest = { goal, gems };
         },
         onHighFiveAchieved: (ev) => this.handleHighFiveAchieved(ev),
         onPlayerList: (_count, cap, profiles) => this.handlePlayerList(cap, profiles),
@@ -659,17 +666,21 @@ export class SquareController {
   }
 
   private handleHighFiveAchieved(ev: SquareHighFiveEvent): void {
+    this.renderer?.highFived(ev.myAid, ev.targetAid, ev.ok);
     if (!ev.ok) {
       this.showNotice('err', 'An error has occurred. Please try again.');
       return;
     }
-    const otherAid = ev.myAid === this.selfAid ? ev.targetAid : ev.myAid;
-    this.highFiveTargets.delete(otherAid);
-    this.renderer?.playAction(ev.myAid, 89);
-    this.renderer?.playAction(ev.targetAid, 89);
-    soundEngine.playSfx('square_hifive');
-    this.deps.onBalanceChanged();
-    this.showNotice('ok', `Give high fives (${ev.count}/5)`);
+    if (ev.myAid !== this.selfAid) return; // the count is the other one's
+    this.highFiveTargets.delete(ev.targetAid);
+    const { goal, gems } = this.highFiveQuest;
+    if (ev.count < goal && this.container) showQuestProgress(this.container, 'myroom_popup_deco_quest_item_05.png', 'High Five in the \nSquare.', ev.count, goal);
+    if (goal && ev.count >= goal) {
+      this.highFiveTargets.clear();
+      this.deps.onBalanceChanged();
+      void tell(`High five\nQUEST COMPLETE${gems ? `\nYou got ${gems} Gems!` : ''}`);
+    }
+    this.renderOverlay();
   }
 
   /**
@@ -1001,7 +1012,7 @@ export class SquareController {
         void reportAvatar(target.aid, target.name, (c) => this.client?.sendData(12, roomReport(target.aid, target.name, c)));
       });
       overlay.querySelector('#sq-act-hifive')?.addEventListener('click', () => {
-        this.client?.sendHighFive(target.aid);
+        this.renderer?.highFive(target.aid);
         this.actorPopup = null;
         this.renderOverlay();
       });

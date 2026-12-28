@@ -132,6 +132,8 @@ export interface SquareClientCallbacks {
   onChat: (chat: SquareChatEvent) => void;
   onWhisper: (ev: SquareWhisperEvent) => void;
   onHighFiveTargets: (targets: string[]) => void;
+  /** How many high fives a day the quest asks for, and its Gems. */
+  onHighFiveQuest?: (goal: number, gems: number) => void;
   onHighFiveAchieved: (ev: SquareHighFiveEvent) => void;
   onPlayerList: (count: number, cap: number, profiles: SquarePlayerProfile[]) => void;
   onFisher?: (aid: string, fishing: boolean) => void;
@@ -315,6 +317,24 @@ export function decodeHighFiveTargets(body: Uint8Array): string[] {
     }
   });
   return out;
+}
+
+const QUEST_AGENT = 5;
+const HIGH_FIVE_QUEST = 7;
+
+/** `tc_questlist_res` {quest#2 {id#1, master#2 {goal#13, params#21 (JSON)}}}. */
+export function decodeHighFiveQuest(body: Uint8Array): { goal: number; gems: number } | null {
+  const quest = pbAllBytes(body, 2).find((q) => pbFirstNumber(q, 1) === HIGH_FIVE_QUEST);
+  const master = quest && pbFirstBytes(quest, 2);
+  const goal = master ? pbFirstNumber(master, 13) : 0;
+  if (!master || !goal) return null;
+  let gems = 0;
+  try {
+    gems = Number(JSON.parse(pbFirstString(master, 21)).completed_gem) || 0;
+  } catch {
+    // none named
+  }
+  return { goal, gems };
 }
 
 export function decodeHighFiveAchieve(body: Uint8Array): SquareHighFiveEvent {
@@ -557,7 +577,21 @@ export class SquareClient {
     this.ws.send(buildSquareDataFrame(this.sid, msgid, body));
   }
 
+  /** Asks the quest agent (5) for its list, which has the high five's goal. */
+  private requestQuests(): void {
+    const out = new Uint8Array(18);
+    out[0] = 0x44; // 'D'
+    out.set(this.sid, 2);
+    out[10] = QUEST_AGENT;
+    this.ws?.send(out);
+  }
+
   private handleFrame(frame: Uint8Array): void {
+    if (frame[0] === 0x44 && frame.length > 18 && frame[10] === QUEST_AGENT && frame[16] + frame[17] === 0) {
+      const quest = decodeHighFiveQuest(frame.subarray(18));
+      if (quest) this.cb.onHighFiveQuest?.(quest.goal, quest.gems);
+      return;
+    }
     if (frame.length < 10 || frame[0] !== 0x47) return;
     const b1 = frame[1];
     const agent = ((b1 >> 3) & 0x1f) + 1;
@@ -587,6 +621,7 @@ export class SquareClient {
           this.loggedIn = true;
           this.cb.onStatus('ready');
           this.requestThemeList();
+          this.requestQuests();
           const enter = this.pendingEnter;
           this.pendingEnter = null;
           // After a lost connection the server keeps the place for a while (cr_room_enter_resume_req).

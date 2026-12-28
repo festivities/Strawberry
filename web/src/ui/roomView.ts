@@ -32,7 +32,7 @@ import {
   type PartyChatMessage,
   type PartyMemberInfo,
 } from '../net/roomPartyWs';
-import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
+import { REL_FRIENDS, fetchFriendsSync, fetchProfile, sendHeart, type BuddyEntry } from '../net/socialApi';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
 import { ChatBar } from './chatBar';
@@ -48,6 +48,7 @@ export interface RoomControllerDeps {
   /** Back button on phones returns to the player's own Garden. */
   onBack: () => void;
   onQuest: () => void;
+  onProfile: (aid: string) => void;
   questBadge: () => boolean;
   onStudio: (mode: 'closet' | 'fashion' | 'faceshop') => void;
   onScreen: (kind: 'petbook' | 'petshop' | 'interior' | 'gacha') => void;
@@ -120,6 +121,12 @@ export class RoomController {
   private friendsLoading = false;
   private arrived = false;
   private actorPopup: IsoActor | null = null;
+  /** Whom the player has greeted at a party, until the page is closed. */
+  private readonly greeted = new Set<string>();
+  /** Buttons waiting for the server. */
+  private readonly waiting = new Set<string>();
+  /** The owner of this room, if they can be given a heart. */
+  private heartFor = '';
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
   constructor(deps: RoomControllerDeps) {
@@ -162,6 +169,7 @@ export class RoomController {
         onMovePlaced: (seq, tx, ty) => {
           this.movePlacedItem(seq, tx, ty);
         },
+        onButton: (aid, kind) => (kind === 'hi' ? this.greet(aid) : void this.giveHeart(aid, this.hostName)),
         onDoor: () => this.deps.onGarden(this.hostAid || this.selfAid, this.hostName),
         onLocalWalk: (move) => {
           this.party?.sendMove(move);
@@ -174,6 +182,7 @@ export class RoomController {
         onPetCall: (pet) => void this.callPet(pet),
         onRideBlocked: (petId) => void askToDismount().then((yes) => yes && this.party?.sendPetRide(petId, false)),
         onActorTap: (actor) => {
+          if (this.partyStatus !== 'live') return this.deps.onProfile(actor.aid);
           this.actorPopup = actor;
           this.renderOverlay();
         },
@@ -261,6 +270,7 @@ export class RoomController {
           : await fetchFriendRoom(hostAid, floor);
       this.hostAid = hostAid;
       this.hostName = hostAid === this.selfAid ? this.selfName : res.name || 'Avatar';
+      void this.loadHeart(hostAid);
       this.currentFloor = floor;
       this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
       this.savedLayout = cloneLayout(res.roomInfo);
@@ -564,6 +574,7 @@ export class RoomController {
             })),
             pets,
           );
+          this.updateButtons();
           this.renderOverlay();
         },
         onFloorAdd: (member, pets) => {
@@ -580,10 +591,12 @@ export class RoomController {
             },
             pets,
           );
+          this.updateButtons();
           this.setNotice('ok', `${member.name} arrived at the party.`);
         },
         onFloorDel: (aid) => {
           this.partyMembers = this.partyMembers.filter((m) => m.aid !== aid);
+          this.updateButtons();
           this.renderer?.removePartyMember(aid);
           this.renderOverlay();
         },
@@ -621,7 +634,11 @@ export class RoomController {
           else if (owner === this.selfAid) void tell(NOT_MAIN_PET);
         },
         onBow: (srcAid, dstAid) => {
-          this.renderer?.playAction(srcAid, 68);
+          // Both bow [S] `NaQuestManager::QuestDoneForBow` 0x228c96c.
+          for (const aid of [srcAid, dstAid]) this.renderer?.playAction(aid, 210);
+          if (srcAid === this.selfAid) this.greeted.add(dstAid);
+          this.waiting.delete(dstAid);
+          this.updateButtons();
           if (dstAid === this.selfAid) {
             this.setNotice('ok', `${this.partyMembers.find((m) => m.aid === srcAid)?.name ?? 'Avatar'}: Hello!`);
           }
@@ -633,12 +650,74 @@ export class RoomController {
     this.renderOverlay();
   }
 
+  /** The buttons over the avatars [S] `NaRoomPartyManager`: first a greeting for everybody, then the owner's heart. */
+  private updateButtons(): void {
+    if (!this.renderer) return;
+    const buttons = new Map<string, 'hi' | 'heart' | 'wait'>();
+    if (this.heartFor && this.heartFor === this.hostAid) buttons.set(this.heartFor, 'heart');
+    if (this.partyStatus === 'live') {
+      for (const { aid } of this.partyMembers) if (aid !== this.selfAid && !this.greeted.has(aid)) buttons.set(aid, 'hi');
+    }
+    for (const aid of this.waiting) if (buttons.has(aid)) buttons.set(aid, 'wait');
+    this.renderer.buttons = buttons;
+  }
+
+  /** Shows the owner, and whether they can be given a heart now; Cherry decides. */
+  private async loadHeart(aid: string): Promise<void> {
+    this.heartFor = '';
+    this.updateButtons();
+    this.renderer?.dropHost();
+    if (aid === this.selfAid) return;
+    const [p] = await Promise.all([fetchProfile(aid).catch(() => null), this.showHost(aid)]);
+    if (aid !== this.hostAid || !p?.haveHeart || !p.heartReceivable) return;
+    this.heartFor = aid;
+    this.updateButtons();
+  }
+
+  /** The owner of a room the player visits; at a party they are there themselves, or not. */
+  private async showHost(aid: string): Promise<void> {
+    if (!aid || aid === this.selfAid) return;
+    const av = await fetchAvatarInfo(aid).catch(() => null);
+    if (!av || aid !== this.hostAid) return; // at a party the scene itself says no
+    this.renderer?.setHost(aid, this.hostName, {
+      animal: av.gender === 'ANIMAL',
+      skin: skinNumber(av.skin),
+      items: av.items.map((it) => ({ code: it.cd, dyes: it.colorAndTransparencies })),
+    });
+  }
+
+  private async giveHeart(aid: string, name: string): Promise<void> {
+    this.waiting.add(aid);
+    this.updateButtons();
+    try {
+      await sendHeart(aid);
+      if (this.heartFor === aid) this.heartFor = '';
+      soundEngine.playSfx('heart');
+      this.renderer?.playAction(this.selfAid, 16);
+      this.deps.onBalanceChanged();
+      this.setNotice('ok', `You gave ${name} a Heart.`);
+    } catch (err) {
+      this.setNotice('err', errorText(err));
+    }
+    this.waiting.delete(aid);
+    this.updateButtons();
+  }
+
+  private greet(aid: string): void {
+    this.party?.sendBow(aid);
+    this.waiting.add(aid);
+    this.updateButtons();
+    setTimeout(() => this.waiting.delete(aid) && this.updateButtons(), 5000); // no answer
+  }
+
   private leaveParty(): void {
     this.party?.disconnect(true);
     this.party = null;
     this.partyStatus = 'disconnected';
     this.partyMembers = [];
     this.renderer?.clearRemoteMembers();
+    void this.showHost(this.hostAid);
+    this.updateButtons();
     void this.loadPets();
     this.renderOverlay();
   }
@@ -1234,7 +1313,7 @@ export class RoomController {
     });
     host.querySelector('#room-actor-bow')?.addEventListener('click', () => {
       if (this.actorPopup) {
-        this.party?.sendBow(this.actorPopup.aid);
+        this.greet(this.actorPopup.aid);
         this.actorPopup = null;
         this.renderOverlay();
       }
@@ -1243,15 +1322,7 @@ export class RoomController {
       const target = this.actorPopup;
       if (!target) return;
       this.actorPopup = null;
-      void sendHeart(target.aid)
-        .then(() => {
-          soundEngine.playSfx('heart');
-          this.deps.onBalanceChanged();
-          this.setNotice('ok', `You gave ${target.name} a Heart.`);
-        })
-        .catch((err) => {
-          this.setNotice('err', errorText(err));
-        });
+      void this.giveHeart(target.aid, target.name);
     });
   }
 }

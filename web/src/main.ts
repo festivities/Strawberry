@@ -285,6 +285,7 @@ function initShell(): void {
     },
     onBack: () => go('garden'),
     onQuest: () => screens?.open(questScreen),
+    onProfile: (aid) => void profilePopup?.open(aid),
     questBadge: () => state.questBadge,
     onStudio: (mode) => {
       dressup?.openAt(mode);

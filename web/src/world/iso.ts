@@ -243,3 +243,35 @@ export function simplifyPath(start: TileCoord, path: TileCoord[], blocked: Reado
   }
   return out;
 }
+
+/** Tiles an object stands on: its back corner and its front corner. */
+export interface TileBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Objects from back to front [S] `MpObjManager::DepthSort` 0x2bd50f0, `SortInteriorObj` 0x2bd3860: put in one by one, first
+ * by their back corners, then each before the first one that stands in front of it (`MpIObj::IsBackMpIObj` 0x2ba587c and
+ * 0x2ba58d8). By the tile's number alone a long thing beside a big one would cover it.
+ */
+export function depthSort<T>(items: readonly T[], box: (item: T) => TileBox): T[] {
+  type Entry = { item: T; b: TileBox };
+  const put = (list: Entry[], e: Entry, inFront: (o: TileBox) => boolean) => {
+    const at = list.findIndex((o) => inFront(o.b));
+    list.splice(at < 0 ? list.length : at, 0, e);
+  };
+  const byCorner: Entry[] = [];
+  for (const item of items) {
+    const b = box(item);
+    put(byCorner, { item, b }, (o) => o.x0 + o.y0 >= b.x0 + b.y0);
+  }
+  const sorted: Entry[] = [];
+  for (const e of byCorner) {
+    const { b } = e;
+    put(sorted, e, (o) => o.x0 + o.y0 > b.x1 + b.y1 || (o.x1 + o.y1 >= b.x0 + b.y0 && o.x1 >= b.x0 && o.y1 >= b.y0));
+  }
+  return sorted.map((e) => e.item);
+}

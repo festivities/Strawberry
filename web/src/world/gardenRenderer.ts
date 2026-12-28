@@ -15,7 +15,8 @@ import { GatherGame, PondGame, type SceneGame } from './gatherGame';
 import { interiorCorner } from './interior';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
-import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx, type WorldPoint } from './iso';
+import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx, nativeScale, type WorldPoint } from './iso';
+import { Wallpaper } from './wallpaper';
 
 export type GardenNpcKind = 'house' | 'mailbox' | 'warp' | 'footprints' | 'essence' | 'ore' | 'fish' | 'hole' | 'bench' | 'circle' | 'workshop' | 'events' | 'bell' | 'music' | 'decor';
 
@@ -107,6 +108,7 @@ export class GardenRenderer extends IsoView {
   /** Where the float is, while the player fishes. */
   private floatAt: (() => WorldPoint) | null = null;
   private readonly gathering = new EffectSet(this.cache, () => this.cdnHost, 'ncraft_effect.aniproj', 'ncraft_effect/');
+  private readonly wallpaper = new Wallpaper(this.cache, () => this.cdnHost);
   private buttons: GardenButton[] = [];
   private readonly buttonArt = new Map<string, EffectSet>();
 
@@ -342,8 +344,8 @@ export class GardenRenderer extends IsoView {
   }
 
   protected drawBackdrop(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = '#92d8e6'; // the standard sky wall's own colour
-    ctx.fillRect(0, 0, this.width, this.height);
+    this.wallpaper.use(this.npcs.find((o) => o.code.startsWith('GUBP'))?.code ?? '');
+    this.wallpaper.draw(ctx, this.width, this.height, nativeScale(this.width, this.height));
   }
 
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {

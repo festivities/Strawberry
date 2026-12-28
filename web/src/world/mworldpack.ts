@@ -36,6 +36,11 @@ export interface WorldGround {
   spawnY: number;
   minZoom: number;
   maxZoom: number;
+  /** World px at each side that the camera keeps out of. */
+  marginX: number;
+  marginY: number;
+  /** What shows beyond the map, as a CSS colour [S] `MpManager::GetBackgroundColor` 0x2ba00e0. */
+  beyond: string;
   /** Atlas cell per tile (row-major), -1 where the map has no ground. */
   cells: Int16Array;
   /** Blocked tiles as `tileKey` values. */
@@ -127,7 +132,7 @@ export function parseSectorObjects(sectorBytes: Uint8Array): MapPackObject[] {
 
 /**
  * World record [S]: magic, length-prefixed name, u16 sectors x/y, u16 sector tiles x/y, u16 tile w/h (80x40),
- * u16 atlas cell w/h (84x42), u32, f32 spawn x/y, 3 bytes, f32 min/max zoom, u32, u32, u32 atlas count,
+ * u16 atlas cell w/h (84x42), u16 camera margin x/y, f32 spawn x/y, u8 background r/g/b, f32 min/max zoom, u32, u32, u32 atlas count,
  * length-prefixed atlas name, u32 palette size, u16 palette[], u16 map w/h, u8 collision[w*h].
  * Collision blocks when `(v & 4) == 0 && (v & 3) != 0` (`MpPathManager::CheckLineCollision` 0x2ba994c).
  */
@@ -139,6 +144,9 @@ export function parseWorldGround(world: Uint8Array, sectors: Iterable<Uint8Array
     const sectorH = v.getUint16(p + 6, true);
     const spawnX = v.getFloat32(p + 20, true);
     const spawnY = v.getFloat32(p + 24, true);
+    const marginX = v.getUint16(p + 16, true);
+    const marginY = v.getUint16(p + 18, true);
+    const beyond = `rgb(${world[p + 28]}, ${world[p + 29]}, ${world[p + 30]})`;
     const minZoom = v.getFloat32(p + 31, true);
     const maxZoom = v.getFloat32(p + 35, true);
     p += 51;
@@ -174,7 +182,7 @@ export function parseWorldGround(world: Uint8Array, sectors: Iterable<Uint8Array
         }
       }
     }
-    return { width, height, spawnX, spawnY, minZoom, maxZoom, cells, blocked };
+    return { width, height, spawnX, spawnY, minZoom, maxZoom, marginX, marginY, beyond, cells, blocked };
   } catch {
     return null; // truncated or unknown header: callers keep their fallback terrain
   }

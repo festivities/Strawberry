@@ -8,7 +8,7 @@
 import { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
 import { faceAt, parseAvc, type AvcFrame } from './avc';
-import { ANIMAL_CLIPS, EffectSet } from './effects';
+import { ANIMAL_CLIPS, EffectSet, paintPiece } from './effects';
 import { parseAniprojXml, evaluateAniprojSymbol, type AnSymbol } from './aniproj';
 import { parseArtsItem, type ArtsItemPart, type ParsedArtsItem } from './artsitem';
 import { parseAvb, sampleAvbNode, type AvbFile } from './avb';
@@ -657,30 +657,13 @@ export class AvatarEngine {
 
       // Attach live .aniproj item animations if present.
       if (bundle.aniproj && pt.anis.length > 0) {
+        const { aniproj, aniImages } = bundle;
         for (const ap of pt.anis) {
-          const draws = evaluateAniprojSymbol(bundle.aniproj, ap.symbol, timeMs);
-          for (const d of draws) {
-            const frameImg = bundle.aniImages.get(d.imageName);
-            if (!frameImg) continue;
-            const fw = frameImg.naturalWidth || frameImg.width;
-            const fh = frameImg.naturalHeight || frameImg.height;
-            const aniNode: AvTreeNode = {
-              img: frameImg,
-              w: fw,
-              h: fh,
-              x: ap.dx + d.m[2],
-              y: ap.dy - d.m[5],
-              ax: 0.5,
-              ay: 0.5,
-              rot: ap.angle,
-              sx: Math.hypot(d.m[0], d.m[3]) || 1,
-              sy: Math.hypot(d.m[1], d.m[4]) || 1,
-              flip: false,
-              z: ap.aniZ,
-              kids: [],
-            };
-            addChildAt(partNode, aniNode, ap.aniZ);
-          }
+          // The animation hangs in the part as one node, turned but not scaled [S] `AvItem::AttachPartsAnimation` 0x29b6b10.
+          const node: AvTreeNode = { ...clone(null), x: ap.dx, y: ap.dy, rot: ap.angle, z: ap.aniZ, paint: (c) => {
+            for (const d of evaluateAniprojSymbol(aniproj, ap.symbol, timeMs)) paintPiece(c, d, aniImages.get(d.imageName));
+          } };
+          addChildAt(partNode, node, ap.aniZ);
         }
       }
       return partNode;

@@ -21,6 +21,7 @@ import {
   TILE_HALF_H,
   TILE_HALF_W,
   WALK_SPEED,
+  depthSort,
   dir4,
   findTilePath,
   nativeScale,
@@ -29,6 +30,7 @@ import {
   squareTileToPx,
   tileKey,
   type Dir4,
+  type TileBox,
   type TileCoord,
   type WorldPoint,
 } from './iso';
@@ -41,6 +43,17 @@ export const WORLD_FONT = "-apple-system, BlinkMacSystemFont, Roboto, 'Roboto Va
 
 /** Ground objects (`CInObjectStatic::CalculateZOrder` types 15 and 17) always lie under everything else. */
 const FLOOR_CATEGORIES = new Set([15, 17]);
+const WEATHER = 82;
+
+interface SceneObject {
+  o: PlacedObject;
+  s: InteriorSprite;
+}
+
+const tileBox = (o: PlacedObject, s: InteriorSprite): TileBox => {
+  const f = interiorFootprint(s.info, o.dir);
+  return { x0: o.tx, y0: o.ty, x1: o.tx + f.w - 1, y1: o.ty + f.h - 1 };
+};
 
 export interface IsoActor {
   aid: string;
@@ -322,6 +335,7 @@ export abstract class IsoView {
     this.mapLoading = true;
     this.ground = null;
     this.atlas = null;
+    this.edge = null;
     this.mapMusic = null;
     this.mapObjects = [];
     this.blocked = new Set();
@@ -335,6 +349,9 @@ export abstract class IsoView {
         this.blocked = pack.ground.blocked;
         this.minZoom = Math.max(0.2, pack.ground.minZoom || 0.2);
         this.maxZoom = Math.min(3, pack.ground.maxZoom || 1.8);
+        const { width, height, marginX, marginY } = pack.ground;
+        this.edge = { x0: marginX, x1: width * 2 * TILE_HALF_W - marginX, y0: marginY, y1: height * 2 * TILE_HALF_H - marginY };
+        this.setZoom(this.zoom);
       }
       this.mapObjects = pack.objects;
       this.mapMusic = pack.music;
@@ -526,7 +543,7 @@ export abstract class IsoView {
   }
 
   /** The map's own collision plus the footprints of the objects placed on it. */
-  private blockedNow(): Set<number> {
+  protected blockedNow(): Set<number> {
     const out = new Set(this.blocked);
     for (const o of this.objects()) {
       const info = this.isSolid(o) ? this.sprites.get(o.code, o.dir)?.info : undefined;
@@ -668,9 +685,44 @@ export abstract class IsoView {
     }
   }
 
+  /** The part of the map the camera may show; null while it is not known. */
+  private edge: { x0: number; y0: number; x1: number; y1: number } | null = null;
+
   protected setZoom(zoom: number): void {
-    this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, zoom));
-    this.scale = this.zoom * nativeScale(this.width, this.height);
+    const { edge } = this;
+    const native = nativeScale(this.width, this.height);
+    // `[I]` Out until the whole map fits, not further: the original's own limit is meant for a narrow screen.
+    const whole = edge ? Math.min(this.width / (edge.x1 - edge.x0), this.height / (edge.y1 - edge.y0)) / native : 0;
+    this.zoom = Math.max(this.minZoom, Math.min(whole, this.maxZoom), Math.min(this.maxZoom, zoom));
+    this.scale = this.zoom * native;
+  }
+
+  /** Keeps the view inside the map, or the map in the middle where the view is the larger one [S] `SbCamera::ConstraintLayerPos` 0x2ab9118. */
+  private keepInside(): void {
+    const { edge } = this;
+    if (!edge || this.shot) return;
+    const keep = (at: number, view: number, from: number, to: number) => (view >= to - from ? (from + to) / 2 : Math.max(from + view / 2, Math.min(to - view / 2, at)));
+    this.camX = keep(this.camX, this.width / this.scale, edge.x0, edge.x1);
+    this.camY = keep(this.camY, this.height / this.scale, edge.y0, edge.y1);
+  }
+
+  /** Lets nothing be drawn beyond the map's own outline: its diamond without the margins. */
+  private clipToMap(ctx: CanvasRenderingContext2D): void {
+    const { edge, mapSize } = this;
+    if (!edge) return;
+    const [w, h] = [mapSize * TILE_HALF_W, mapSize * TILE_HALF_H];
+    const cut = (h * (edge.x0)) / w; // how high the diamond is where the margin cuts it
+    ctx.beginPath();
+    for (const [x, y] of [[w, 2 * h], [edge.x1, h + cut], [edge.x1, h - cut], [w, 0], [edge.x0, h - cut], [edge.x0, h + cut]]) {
+      const p = this.toScreen(x, y);
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.clip();
+  }
+
+  /** What shows beyond the map. */
+  protected beyond(fallback: string): string {
+    return this.ground?.beyond ?? fallback;
   }
 
   protected toScreen(px: number, py: number): { x: number; y: number } {
@@ -779,6 +831,19 @@ export abstract class IsoView {
     if (!this.onGroundTap(world)) this.walkTo(world);
   }
 
+  /** The button over an avatar's head [S] `NaAniButton`: 80 x 80, standing 200 above the feet; `size` is screen px to one of its own. */
+  protected drawAniButton(ctx: CanvasRenderingContext2D, set: EffectSet, symbol: string, now: number, over: WorldPoint, size: number, hit?: () => void): void {
+    const p = this.toScreen(over.px, over.py + 200);
+    const y = p.y - 40 * size;
+    ctx.save();
+    ctx.translate(p.x, y);
+    ctx.scale(size, size);
+    set.draw(ctx, symbol, now);
+    ctx.restore();
+    const reach = Math.max(22, 40 * size);
+    this.addHitBox(p.x - reach, y - reach, 2 * reach, 2 * reach, hit ?? (() => undefined));
+  }
+
   protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void, solid?: HitBox['solid']): void {
     this.hitBoxes.push({ x, y, w, h, hit, solid });
   }
@@ -821,6 +886,7 @@ export abstract class IsoView {
       this.camX += (local.px - this.camX) * follow;
       this.camY += (local.py + AVATAR_HEIGHT / 2 - this.camY) * follow;
     }
+    this.keepInside();
 
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -892,6 +958,8 @@ export abstract class IsoView {
     const corner = interiorCorner(sprite.info, c.px, c.py);
     const { anis, plays, playsAlone } = sprite.info;
     const use = this.inUse(o);
+    // Weather hangs over the map's upper corner. Over a phone's narrow view that is out of sight; here it would float in nothing.
+    const weather = sprite.info.category === WEATHER;
     const shown = !sprite.effects ? [] : !use ? anis : playsAlone ? plays : [...anis, ...plays];
     const time = (a: InteriorAni) => {
       if (!use || !plays.includes(a)) return performance.now();
@@ -905,6 +973,7 @@ export abstract class IsoView {
         const p = this.toScreen(corner.left + a.x, corner.bottom + a.y);
         if (p.x < -200 || p.x > this.width + 200 || p.y < -200 || p.y > this.height + 200) continue;
         ctx.save();
+        if (weather) this.clipToMap(ctx);
         ctx.translate(p.x, p.y);
         ctx.scale(this.scale, this.scale);
         sprite.effects!.draw(ctx, a.symbol, time(a));
@@ -968,19 +1037,28 @@ export abstract class IsoView {
     ctx.restore();
   }
 
+  private depth: { of: SceneObject[]; key: string; flat: SceneObject[]; solid: SceneObject[] } | null = null;
+
+  /** What lies on the ground and what stands on it, each from back to front. Sorted again only when something changed. */
+  private inDepth(all: SceneObject[]): { flat: SceneObject[]; solid: SceneObject[] } {
+    const was = this.depth;
+    const key = [...this.objects()].map((o) => `${o.tx},${o.ty},${o.dir}`).join(';');
+    if (was && was.key === key && was.of.length === all.length && all.every((e, i) => e.o === was.of[i].o && e.s === was.of[i].s)) return was;
+    const lies = ({ o, s }: SceneObject) => FLOOR_CATEGORIES.has(s.info.category) || !this.isSolid(o);
+    const box = ({ o, s }: SceneObject) => tileBox(o, s);
+    this.depth = { of: all, key, flat: depthSort(all.filter(lies), box), solid: depthSort(all.filter((e) => !lies(e)), box) };
+    return this.depth;
+  }
+
   private drawScene(ctx: CanvasRenderingContext2D, now: number): void {
-    const flat: Array<{ o: PlacedObject; s: InteriorSprite }> = [];
-    const solid: typeof flat = [];
+    const shownObjects: SceneObject[] = [];
     for (const list of [this.mapObjects, this.objects()]) {
       for (const o of list) {
         const s = this.sprites.get(o.code, o.dir);
-        if (s) (FLOOR_CATEGORIES.has(s.info.category) || !this.isSolid(o) ? flat : solid).push({ o, s });
+        if (s) shownObjects.push({ o, s });
       }
     }
-    // `CalculateZOrder`: 100 * (tileX + 1000 * tileY).
-    const byTile = (a: { o: PlacedObject }, b: { o: PlacedObject }) => a.o.ty - b.o.ty || a.o.tx - b.o.tx;
-    flat.sort(byTile);
-    solid.sort(byTile);
+    const { flat, solid } = this.inDepth(shownObjects);
     for (const { o, s } of flat) this.drawSprite(ctx, s, o);
     this.drawOnFloor(ctx, now);
 
@@ -1003,12 +1081,14 @@ export abstract class IsoView {
     actors.sort((a, b) => b.py - a.py);
     const tiles = new Map(actors.map((a) => [a, this.pxTile(a.px, a.py)]));
     for (const { o, s } of solid) {
-      const f = interiorFootprint(s.info, o.dir);
+      const b = tileBox(o, s);
+      const front = this.tilePx(b.x1, b.y1).py;
       const isOn = (on?: PlacedObject) => on?.code === o.code && on.tx === o.tx && on.ty === o.ty;
+      // Before the first thing that stands in front of them [S] `MpIObj::GetZValue` 0x2ba5bdc.
       for (let i = 0; i < actors.length; ) {
         const t = tiles.get(actors[i])!;
-        const behind =
-          t.tx < o.tx + f.w - 0.5 && t.ty < o.ty + f.h - 0.5 && (t.tx < o.tx - 0.5 || t.ty < o.ty - 0.5);
+        const [x, y] = [Math.round(t.tx), Math.round(t.ty)];
+        const behind = x <= b.x1 && y <= b.y1 && ((x < b.x0 && y < b.y0) || front < actors[i].py);
         if (behind && !actors[i].on) actors.splice(i, 1)[0].draw();
         else i++;
       }

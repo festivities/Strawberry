@@ -30,6 +30,7 @@ export interface SquareRendererCallbacks {
   /** The yellow gem: the list of Squares. */
   onGem?: () => void;
   /** The player ran to the ball and kicks it. */
+  onHighFive?: (aid: string) => void;
   onKick?: (ball: number, at: WorldPoint, dir: Dir4) => void;
   /** The player taps their own riding pet. */
   onRide?: (petId: string, on: boolean) => void;
@@ -48,6 +49,12 @@ interface Ball extends WorldPoint {
 
 /** Clip ids by kick type [S] `NaWorldManager::_ReceiveKickBall_2_0` 0x18dafbc. */
 const KICK_ACTIONS = [132, 125, 125, 127, 127];
+
+/** The high five's button in some Squares [S] `NaLogicWorldMap::ShowHifiveAniButton` 0x18760f4. */
+const HIGH_FIVE: Readonly<Record<number, string>> = { 10: '23_h_five_disney_r', 11: '23_h_five_disney_r', 22: '39_h_five_caribbean_r', 25: '61_cancam_pparty_hf' };
+
+/** Where to stand to meet somebody, from two tiles to their right [S] `MpPathManager::FindStandTalkTile` 0x2baa5b4; mirrored on the left. */
+const BESIDE = [[0, 0], [1, -1], [1, 0], [0, -1], [1, 1], [2, 1], [-1, -1], [-1, -2], [2, 2], [-2, -2]] as const;
 
 /** A float drawn at its place in the water. */
 interface Float {
@@ -77,9 +84,11 @@ export class SquareRenderer extends IsoView {
   private readonly floats = new Map<string, Float>();
   private readonly fishing = new EffectSet(this.cache, () => this.cdnHost, 'fish.aniproj', 'fish/');
   private readonly signs = new EffectSet(this.cache, () => this.cdnHost, 'world_icon.aniproj', 'world_icon/');
+  private readonly icons = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
   private readonly cheers = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avef_cti.aniproj', 'avatar_effect/');
   private readonly pictures = new Map<string, HTMLImageElement>();
   private ball: Ball | null = null;
+  private theme = 0;
   private scored: { aid: string; start: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement, cb: SquareRendererCallbacks) {
@@ -98,6 +107,7 @@ export class SquareRenderer extends IsoView {
 
   loadSquareMap(themeId: number, mapFile: string): void {
     this.mapSize = themeMapSize(themeId);
+    this.theme = themeId;
     const stem = mapFile.replace(/\.mworldpack$/i, '');
     const done = () => this.cb.onMusic?.(stem, this.mapMusic);
     if (stem) void this.loadMap('world', stem).then(() => stem === this.loadedMap && done());
@@ -122,6 +132,62 @@ export class SquareRenderer extends IsoView {
     const s = canvas.width / 150;
     this.avatars.setAppearance({ ...look, animation: 'idle', animationStart: 0, back: false, facingRight: true });
     this.avatars.draw(ctx, 0, canvas.width / 2, canvas.height + 67 * s, s);
+  }
+
+  /** Those the player can still give a high five; the view keeps the list. */
+  highFives: ReadonlySet<string> = new Set();
+  /** Tapped, and whether the server has been asked; until its answer the button turns. */
+  private readonly asked = new Map<string, boolean>();
+
+  /** Goes to stand beside a player, then asks for the high five [S] `NaLogicWorldMap::TouchedHifiveAniButton` 0x18eeca8. */
+  highFive(aid: string): void {
+    const [me, other] = [this.actors.get(this.localAid), this.actors.get(aid)];
+    if (!me || !other || this.asked.has(aid)) return;
+    const t = this.pxTile(other.px, other.py);
+    const blocked = this.blockedNow();
+    for (const a of this.actors.values()) if (a !== me) blocked.add(tileKey(Math.round(this.pxTile(a.px, a.py).tx), Math.round(this.pxTile(a.px, a.py).ty)));
+    const right = me.px >= other.px;
+    const beside = BESIDE.map(([x, y]) => (right ? { tx: t.tx + 2 + x, ty: t.ty - 2 + y } : { tx: t.tx - 2 + y, ty: t.ty + 2 + x }))
+      .find((c) => !blocked.has(tileKey(Math.round(c.tx), Math.round(c.ty))));
+    this.walkTo(beside ? this.tilePx(beside.tx, beside.ty) : other, () => {
+      this.asked.set(aid, true);
+      this.cb.onHighFive?.(aid);
+    }, other);
+    if (!this.asked.has(aid)) this.asked.set(aid, false);
+  }
+
+  override walkTo(target: WorldPoint, onArrive?: () => void, over?: WorldPoint): void {
+    for (const [aid, sent] of this.asked) if (!sent) this.asked.delete(aid); // on the way to somebody, and now elsewhere
+    super.walkTo(target, onArrive, over);
+  }
+
+  /** The server's answer: the two turn to each other and clap hands, seen from the front. */
+  highFived(from: string, to: string, ok: boolean): void {
+    this.asked.delete(to);
+    const [a, b] = [this.actors.get(from), this.actors.get(to)];
+    if (!ok || !a || !b) return;
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const dir = dir4(y.px - x.px, y.py - x.py);
+      x.dir = dir === 1 ? 0 : dir === 2 ? 3 : dir;
+      this.playAction(x.aid, 89);
+    }
+  }
+
+  private drawHighFives(ctx: CanvasRenderingContext2D, now: number): void {
+    const busy = (a?: IsoActor) => !a || (a.pose && !a.seat);
+    if (busy(this.actors.get(this.localAid))) return;
+    const size = this.scale / this.zoom; // the same on the screen however far the map is
+    for (const aid of this.highFives) {
+      const actor = this.actors.get(aid);
+      if (!actor || busy(actor)) continue;
+      if (this.asked.has(aid)) this.drawAniButton(ctx, this.icons, '19_prograss', now, actor, size);
+      else {
+        this.drawAniButton(ctx, this.signs, HIGH_FIVE[this.theme] ?? '01_h_five_r', now, actor, size, () => {
+          soundEngine.playSfx('click');
+          this.highFive(aid);
+        });
+      }
+    }
   }
 
   /** Somebody kicked the ball. */
@@ -349,6 +415,7 @@ export class SquareRenderer extends IsoView {
       const r = 60 * this.scale;
       this.addHitBox(p.x - r, p.y - r, 2 * r, 2 * r, () => this.approach(n));
     }
+    this.drawHighFives(ctx, now);
     // Over the one the player whispers with [S] `NaWorldChatLayer::AddWhisperingAnimation` 0x1afda40.
     const partner = this.actors.get(this.whisperPartner);
     if (partner) {
@@ -372,7 +439,10 @@ export class SquareRenderer extends IsoView {
     }
   }
 
+  private circle = false;
+
   loadCircleMap(stem: string): void {
+    this.circle = true;
     void this.loadMap('circle', stem);
   }
 
@@ -460,7 +530,8 @@ export class SquareRenderer extends IsoView {
   }
 
   protected drawBackdrop(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = '#8fd6f5';
+    // [S] `NaLogicWorldMap::Initialize` 0x186e610, `NaSceneCircleRoom::MsgProc` 0x2628ce8.
+    ctx.fillStyle = this.circle ? this.beyond('rgb(89, 85, 79)') : 'rgb(162, 194, 49)';
     ctx.fillRect(0, 0, this.width, this.height);
   }
 }

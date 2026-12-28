@@ -9,7 +9,7 @@ import { resolveAssetUrl } from '../net/urls';
 import { INTERIOR_DIRS, decodePng, type InteriorSprite } from './interior';
 import { soundEngine } from '../audio/soundEngine';
 import { IsoView, nineSlice, uiImage, type IsoActor, type PlacedObject } from './isoView';
-import type { Dir4, WorldPoint } from './iso';
+import { tileKey, type Dir4, type WorldPoint } from './iso';
 
 /** World px per wall row: a wall is seven rows, and a wall item's `z` is its top row (z 3 = a door on the floor). */
 const WALL_ROW = 45;
@@ -35,6 +35,8 @@ export interface RoomRendererCallbacks {
   /** A tap on somebody else's pet. */
   onPetTap: (petId: string) => void;
   onActorTap: (actor: IsoActor) => void;
+  /** The button over an avatar. */
+  onButton: (aid: string, kind: 'hi' | 'heart') => void;
 }
 
 interface RoomObject extends PlacedObject {
@@ -135,6 +137,29 @@ export class RoomRenderer extends IsoView {
     this.recenter();
   }
 
+  /** The owner stands in the room while it is visited [S] `NaMyRoomNPCManager::MoveNPCDefaultPos` 0x222703c: tile (5, 4) or near it. */
+  setHost(aid: string, name: string, appearance: AvatarAppearance): void {
+    if (this.party || aid === this.localAid) return;
+    const blocked = this.blockedNow();
+    let at = { tx: 5, ty: 4 };
+    let far = Infinity;
+    for (let tx = 0; tx < this.mapSize; tx++) {
+      for (let ty = 0; ty < this.mapSize; ty++) {
+        const d = Math.hypot(tx - 5, ty - 4);
+        if (d < far && !blocked.has(tileKey(tx, ty))) [at, far] = [{ tx, ty }, d];
+      }
+    }
+    this.putActor(aid, name, appearance, this.tilePx(at.tx, at.ty), true);
+    this.host = aid;
+  }
+
+  private host = '';
+
+  dropHost(): void {
+    if (this.host && !this.party) this.removePartyMember(this.host);
+    this.host = '';
+  }
+
   /** Pets that live in the room, and the player's Main Pet; a party brings its own. */
   setPets(host: string, rows: readonly RoomPet[], mine: { petId: string; skinCode: string } | null): void {
     this.petRows = rows.map((row) => ({ row, host, busy: false }));
@@ -225,7 +250,23 @@ export class RoomRenderer extends IsoView {
     if (ms > 2 * PET_GAUGE_MS) this.petCheer = null;
   }
 
+  /** What stands over whom: a greeting to give, a heart, or the wait for the server. */
+  buttons: ReadonlyMap<string, 'hi' | 'heart' | 'wait'> = new Map();
+
+  private drawButtons(ctx: CanvasRenderingContext2D, now: number): void {
+    for (const [aid, kind] of this.buttons) {
+      const actor = this.actors.get(aid);
+      if (!actor) continue;
+      const symbol = { hi: '25_room_party_hi_r', heart: '08_heart_give_r', wait: '19_prograss' }[kind];
+      this.drawAniButton(ctx, this.petSigns, symbol, now, actor, this.scale, kind === 'wait' ? undefined : () => {
+        soundEngine.playSfx('click');
+        this.cb.onButton(aid, kind);
+      });
+    }
+  }
+
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    if (!this.editMode) this.drawButtons(ctx, now);
     if (!this.editMode && !this.party) this.drawPetButtons(ctx, now);
   }
 
@@ -269,6 +310,7 @@ export class RoomRenderer extends IsoView {
     members: Array<{ aid: string; name: string; badgeIcon: string; appearance: AvatarAppearance; move: PartyMoveState }>,
     pets: PartyPetInfo[],
   ): void {
+    this.dropHost();
     this.party = true;
     this.pets.only(() => false);
     const keep = new Set([this.localAid, ...members.map((m) => m.aid)]);

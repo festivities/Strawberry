@@ -2,12 +2,23 @@ import type { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
 import { animationUrl } from '../net/versions';
 import { decodePng } from '../world/interior';
-import { evaluateAniprojSymbol, parseAniprojXml, type AnSymbol } from './aniproj';
+import { evaluateAniprojSymbol, parseAniprojXml, type AnDrawCmd, type AnSymbol } from './aniproj';
 
 /** An empty picture that marks where the line begins [S] `AvActor::CallFunc_ToolAniNode` 0x29d88b0. */
 const POLE_END = 'fish_node.png';
 
 /** One `.aniproj` file with its pictures, loaded on first use: of the original's `animation/` tree, or of an item. */
+/** One piece of a symbol, with its own turn, mirroring, fading and glow. */
+export function paintPiece(ctx: CanvasRenderingContext2D, d: AnDrawCmd, img: HTMLImageElement | null | undefined): void {
+  if (!img) return;
+  ctx.save();
+  ctx.globalAlpha *= d.alpha;
+  if (d.additive) ctx.globalCompositeOperation = 'lighter';
+  ctx.transform(d.m[0], d.m[3], d.m[1], d.m[4], d.m[2], d.m[5]);
+  ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+  ctx.restore();
+}
+
 export function listedPictures(xml: string, file: string): Map<string, string> {
   const folder = file.slice(0, file.lastIndexOf('/') + 1);
   const found = new Map<string, string>();
@@ -110,13 +121,7 @@ export class EffectSet {
         continue;
       }
       const img = this.image(d.imageName);
-      if (!img) continue;
-      ctx.save();
-      ctx.globalAlpha *= d.alpha;
-      if (d.additive) ctx.globalCompositeOperation = 'lighter';
-      ctx.transform(d.m[0], d.m[3], d.m[1], d.m[4], d.m[2], d.m[5]);
-      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
-      ctx.restore();
+      paintPiece(ctx, d, img);
     }
   }
 }

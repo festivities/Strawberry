@@ -3,6 +3,9 @@ package bridge
 import (
 	"bytes"
 	"html"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"log"
 	"net/http"
 	"os"
@@ -304,8 +307,29 @@ const (
 	previewText = "Create your own avatar, visit Gardens and Squares and make friends. Free, right in your browser on phone, tablet and computer."
 )
 
+// previewSize reads the size of the operator's preview.jpg (JPEG or PNG inside) and when it was written; no width without one.
+func previewSize(dir string) (image.Config, int64) {
+	if dir == "" {
+		return image.Config{}, 0
+	}
+	f, err := os.Open(filepath.Join(dir, "preview.jpg"))
+	if err != nil {
+		return image.Config{}, 0
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return image.Config{}, 0
+	}
+	size, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return image.Config{}, 0
+	}
+	return size, info.ModTime().Unix()
+}
+
 // withPreview puts the site's name and what chat apps show for a link to it into the page: those read no script.
-// The operator's preview.jpg (1200 x 630) among the UI assets is the picture; without it the start page's own.
+// The picture is the one the app itself posted with an invitation; the operator's preview.jpg goes before it, in whatever size it has.
 func (s *Server) withPreview(page []byte, r *http.Request) []byte {
 	name := html.EscapeString(s.cfg.BrandName)
 	head := "<title>" + name + "</title>"
@@ -321,13 +345,13 @@ func (s *Server) withPreview(page []byte, r *http.Request) []byte {
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 		scheme = "https"
 	}
-	picture := "UIImage_hd/login_new_loading_default.png"
-	if info, err := os.Stat(filepath.Join(s.cfg.UIAssetsDir, "preview.jpg")); s.cfg.UIAssetsDir != "" && err == nil {
-		picture = "preview.jpg?v=" + strconv.FormatInt(info.ModTime().Unix(), 10)
-		meta("name", "twitter:card", "summary_large_image")
-		meta("property", "og:image:width", "1200")
-		meta("property", "og:image:height", "630")
+	picture, size := "UIImage_hd/friend_add_invite_fb_banner.png", image.Config{Width: 1200, Height: 630}
+	if own, at := previewSize(s.cfg.UIAssetsDir); own.Width > 0 {
+		picture, size = "preview.jpg?v="+strconv.FormatInt(at, 10), own
 	}
+	meta("name", "twitter:card", "summary_large_image")
+	meta("property", "og:image:width", strconv.Itoa(size.Width))
+	meta("property", "og:image:height", strconv.Itoa(size.Height))
 	meta("property", "og:image", scheme+"://"+r.Host+"/ui_assets/"+picture)
 	meta("property", "og:image:alt", s.cfg.BrandName)
 	return bytes.Replace(page, []byte(pageTitle), []byte(head), 1)

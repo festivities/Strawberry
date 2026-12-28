@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findTilePath, gardenPxToTile, gardenTileToPx, tileKey } from './iso';
+import { findTilePath, gardenPxToTile, gardenTileToPx, tileKey, depthSort } from './iso';
 import { MWORLDPACK_MAGIC, parseWorldPack } from './mworldpack';
 import {
   decodeFootprintList,
@@ -172,5 +172,20 @@ describe('Garden Agent 10 protobuf decoders', () => {
     );
     const fps = decodeFootprintList(pbBytes(3, fpRow));
     expect(fps).toEqual([{ isNew: true, aid: '11', name: 'Peach', elapsedSec: 45, messageId: 1 }]);
+  });
+});
+
+describe('depth of objects', () => {
+  const order = (boxes: Record<string, [number, number, number, number]>) =>
+    depthSort(Object.keys(boxes), (k) => ({ x0: boxes[k][0], y0: boxes[k][1], x1: boxes[k][2], y1: boxes[k][3] })).join(' ');
+
+  it('puts a big thing before the long one beside it, whatever their tile numbers', () => {
+    // The house of a dark Garden and the strip of forest that ran over its moon.
+    expect(order({ house: [25, 30, 32, 37], forest: [23, 35, 23, 46] })).toBe('forest house');
+    expect(order({ forest: [23, 35, 23, 46], house: [25, 30, 32, 37] })).toBe('forest house');
+  });
+
+  it('goes from the back corner of the map to the front', () => {
+    expect(order({ c: [9, 9, 9, 9], a: [1, 1, 2, 2], b: [4, 4, 6, 6] })).toBe('a b c');
   });
 });
