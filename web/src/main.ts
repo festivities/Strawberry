@@ -750,10 +750,9 @@ function render(): void {
       <section class="lp-login-screen">
         <div class="lp-login-hero">
           <h1 class="lp-login-brand">${esc(brandName())}</h1>
-          <p class="lp-login-sub">${errHtml ? '' : 'Create your own avatar<br />to represent yourself.'}</p>
         </div>
         <div class="lp-login-card">
-          ${errHtml}
+          ${errHtml || '<p class="lp-login-sub">Dress up, hang out, make friends.</p>'}
           ${
             isDevFake
               ? `<label class="sb-field">Test account
