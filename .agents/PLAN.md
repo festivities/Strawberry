@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (handoff: thorough review of the 1:1 phone layout and all-route UI changes committed after `0cd883a`; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
+Last revision: 2026-12-28 (review of the 1:1 phone layout done, fixes not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
 
 ---
 
@@ -57,6 +57,23 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - `charlotte_viewport` prints very long output. For phone/tablet checks, navigate to `http://127.0.0.1:18088/api/bootstrap` and mount a same-origin `<iframe id="ph" src="/" style="width:390px;height:844px;border:0">`.
 
 **Not tested yet:** any sound by ear since the tap effects, the Circle's loading page live, search in the Face, Pets, Sets, Gifts and Colorant shops, the one-minute phone lock after its fix, Android and iPad physical devices, a real `.apk`/`.ipa` in the same room, Discord sign-in, load.
+
+### HANDOFF ACCEPTED — 2026-12-28
+
+- **Verified:** all of `.agents/` read; `main` = `origin/main`, clean at `6814c81`; artifacts ignored; gate green before any change. Cherry has uncommitted work of its own agent and was left alone; Raspberry clean.
+- **Review of `0cd883a..6814c81` done, fixes in the working tree, not committed.** Seen in a real browser at 390×844, 360×800, 768×1024 and 1440×900 with Berry and Peach, and a new account for Avatar Creation.
+
+**Wrong in the commit, fixed `[V]`:**
+- Profile popup: the avatar turned the wrong way round; the Circle bar opened the viewer's own Circle instead of the player's; Esc on a message box closed the popup too; a double tap sent two requests; the page behind kept the keyboard focus; opening a profile from the Diary, News or a Circle closed those screens (and left the Circle); a friends-only player's Diary opened for strangers. Name and avatar now hang on the middle of the screen as in the layout file.
+- Room editor: the RESET picture left the editor and threw the changes away. It now resets; BACK (CANCEL pill on wide screens) leaves and asks first when something changed.
+- Chat: the message field was 14 px, which makes iPhones zoom in on every tap. FRIENDS showed the last open thread instead of the list. The phone's back button also stood on desktops; on tablets the profile picture covered it.
+- Garden on tablets and desktops: the EVENTS balloon lay over NEWS and QUEST.
+- Footprints List: a second white card around the original's frame; rebuilt at 320 × 480 pt with the visitors' pictures.
+- Settings switches a third of their size; "Take profile picture" cut off; SAVE and BUY stretched instead of nine-sliced; chat header icons too small; brown tab bars in Gifts and Atelier; spin board narrower than the screen; dark text on dark in Avatar Creation; My Room's menu sheet still open after a shop closed.
+- Avatar Code never showed: the profile reply has none. It comes from `GET /v4/recommend/code`.
+- Removed: the old profile modal of `socialView.ts` with its styles (about 250 lines).
+
+**Not reviewed or still open:** Boss Raid, the live wheel spins, Remodel and Gacha purchases were not played through; the birthday theme was only seen with a patched reply; no real iPhone, Android or iPad; landscape phones keep the dock. Profile popup against the original: no pets beside the avatar, no STYLE MAGAZINE tab, no "invite to Circle" bar. Most `ScreenHost` routes have the original's colours and pictures but not its cell layouts (Atelier, Bag, Edit Garden and Gacha differ most).
 
 ---
 

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyPushNotification,
   mergeMessages,
-  profileBgAsset,
   resolveProfilePhotoUrl,
   type DirectMessage,
 } from './socialApi';
@@ -52,9 +51,7 @@ describe('socialApi helpers', () => {
     ).toBe('heart');
   });
 
-  it('resolves profile background and safe relative photo URLs', () => {
-    expect(profileBgAsset('4')).toBe('/ui_assets/UIImage_hd/profile_bg_04.png');
-    expect(profileBgAsset('99')).toBe('/ui_assets/UIImage_hd/profile_bg_01.png');
+  it('resolves safe relative photo URLs', () => {
     expect(resolveProfilePhotoUrl('/lineplay/pr/10.jpg')).toBe('/lineplay/pr/10.jpg');
     expect(resolveProfilePhotoUrl(undefined, 'https://cherry.example.org/lineplay/pr/10.jpg')).toBe(
       '/lineplay/pr/10.jpg',

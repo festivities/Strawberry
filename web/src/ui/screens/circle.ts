@@ -87,7 +87,7 @@ const circleList: Screen = {
         list.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
           b.addEventListener('click', () => {
             const id = rows[Number(b.dataset.i)].circleId;
-            host.open({ title: 'Circle', look: 'lp-theme-circle', draw: (el, h) => drawCircle(el, h, id) });
+            host.open(circleInfo(id));
           }),
         );
       } catch (err) {
@@ -117,6 +117,13 @@ const circleList: Screen = {
     body.querySelector('.sb-panel-footer button')?.addEventListener('click', () => host.open(createScreen));
   },
 };
+
+/** One Circle's page, opened from the list or from a member's profile. */
+export const circleInfo = (id: string): Screen => ({
+  title: 'Circle',
+  look: 'lp-theme-circle',
+  draw: (body, host) => drawCircle(body, host, id),
+});
 
 /** Circle profile: emblem, members, and what this player may do. */
 async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Promise<void> {

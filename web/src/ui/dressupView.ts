@@ -754,7 +754,7 @@ export class DressupController {
     this.container.innerHTML = `
       <div class="sb-studio-layout">
         <div class="sb-stage-hud">
-          ${backButton('sb-studio-back', 'Back', 'lp-phone-only')}
+          <div></div>
           <div class="sb-stage-controls">
             <button id="sb-ctrl-flip" class="lp-top" type="button" aria-label="Rotate">${icon('myroom_ic_random')}</button>
             <button id="sb-ctrl-anim" class="lp-top" type="button" data-active="${this.animation === 'walk'}">Action</button>

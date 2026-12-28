@@ -38,12 +38,26 @@ const PLANET_ICONS = [
   'profile_popup_ico_element_red_s',
 ] as const;
 
-const ROTATIONS: ReadonlyArray<{ facingRight: boolean; back: boolean }> = [
+/** `[S]` `AvActor::RotateAction` 0x29d9740: a tap adds 1 to the direction (0 right-front, 1 right-back, 2 left-back, 3 left-front). */
+export const ROTATIONS: ReadonlyArray<{ facingRight: boolean; back: boolean }> = [
   { facingRight: true, back: false },
-  { facingRight: false, back: false },
-  { facingRight: false, back: true },
   { facingRight: true, back: true },
+  { facingRight: false, back: true },
+  { facingRight: false, back: false },
 ];
+
+/** `[S]` `NaProfilePopup::CButtonHandler` 0x22b3e90 (cases 70 and 85): a stranger is stopped at a friends-only player's Garden (string 4037) and Diary (4048). */
+export function profileRefusal(
+  tab: ProfileBottomTabId,
+  p: Pick<AvatarProfile, 'name' | 'friendStatus' | 'friendOnlyVisit' | 'friendApplyYn'>,
+  own: boolean,
+): string {
+  if (own) return '';
+  if (tab === 'add' && p.friendApplyYn === false) return 'This user is currently not accepting\nFriend Requests.';
+  if (!p.friendOnlyVisit || p.friendStatus === REL_FRIENDS) return '';
+  if (tab === 'visit') return `${p.name} only allows friends\nto visit his/her room.`;
+  return tab === 'diary' ? 'This diary cannot be displayed.' : '';
+}
 
 export type ProfileBottomTabId = 'mygarden' | 'friends' | 'diary' | 'setting' | 'visit' | 'chat' | 'accept' | 'add' | 'gift';
 
@@ -132,8 +146,9 @@ export interface ProfilePopupDeps {
   onEditProfile: () => void;
   onWorn: (aid: string, name: string) => void;
   onWishes: (aid: string, name: string) => void;
-  onCircle: () => void;
-  onSocialChanged: () => void;
+  onCircle: (circleId: string) => void;
+  /** `goneAid`: no friend any more, by Remove or Block. */
+  onSocialChanged: (goneAid?: string) => void;
   onBalanceChanged: () => void;
 }
 
@@ -153,7 +168,7 @@ export class ProfilePopup {
   private bookmarked = false;
   private pinned = false;
   private rotIdx = 0;
-  private notice: string | null = null;
+  private opener: Element | null = null;
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
   private rafId = 0;
   private heartStart = 0;
@@ -172,21 +187,26 @@ export class ProfilePopup {
   async open(aid: string): Promise<void> {
     if (!aid) return;
     const mySeq = ++this.seq;
+    if (!this.isOpen) {
+      this.opener = document.activeElement;
+      this.setBehindInert(true);
+    }
     this.targetAid = aid;
     this.loading = true;
     this.busy = false;
     this.profile = null;
     this.appearance = null;
     this.rotIdx = 0;
-    this.notice = null;
     this.heartStart = performance.now();
     this.avatars.setCdnHost(this.deps.cdnHost());
     this.host.hidden = false;
     this.render();
+    this.host.querySelector<HTMLElement>('.lp-prof-card')?.focus({ preventScroll: true });
     await this.load(aid, mySeq);
   }
 
   close(): void {
+    if (!this.isOpen) return;
     this.seq++;
     this.stopLoop();
     this.targetAid = '';
@@ -194,17 +214,26 @@ export class ProfilePopup {
     this.appearance = null;
     this.loading = false;
     this.busy = false;
-    this.notice = null;
-    if (this.noticeTimer) {
-      clearTimeout(this.noticeTimer);
-      this.noticeTimer = null;
-    }
     this.host.hidden = true;
     this.host.innerHTML = '';
+    this.setBehindInert(false);
+    if (this.opener instanceof HTMLElement) this.opener.focus({ preventScroll: true });
+    this.opener = null;
+  }
+
+  /** No keyboard focus behind the popup; a MENU screen below keeps its own hold on the scene. */
+  private setBehindInert(on: boolean): void {
+    for (const el of (this.host.parentElement?.children ?? []) as Iterable<HTMLElement>) {
+      if (el !== this.host && el.id !== 'sb-toast-host') el.inert = on;
+    }
+    const screens = document.getElementById('sb-screens');
+    const scene = document.getElementById('sb-main');
+    if (scene && screens && !screens.hidden) scene.inert = true;
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && this.isOpen) this.close();
+    // Esc on a message box closes that box only.
+    if (e.key === 'Escape' && this.isOpen && !document.querySelector('dialog[open]')) this.close();
   };
 
   private async load(aid: string, mySeq: number): Promise<void> {
@@ -256,13 +285,32 @@ export class ProfilePopup {
   }
 
   private flash(msg: string): void {
-    this.notice = msg;
-    this.render();
+    const toast = this.host.querySelector<HTMLElement>('.lp-prof-toast');
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.hidden = false;
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
-    this.noticeTimer = setTimeout(() => {
-      this.notice = null;
-      if (this.isOpen) this.render();
-    }, 3000);
+    this.noticeTimer = setTimeout(() => (toast.hidden = true), 3000);
+  }
+
+  /** One action at a time. `work` answers false when the player changed their mind. */
+  private async act(aid: string, work: () => Promise<unknown>, done = '', gone = false): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const shown = () => this.isOpen && this.targetAid === aid; // not closed, nor on another player, meanwhile
+    let text = done;
+    try {
+      if ((await work()) === false) text = '';
+      else {
+        this.deps.onSocialChanged(gone ? aid : undefined);
+        if (shown()) await this.reload();
+      }
+    } catch (err) {
+      text = errorText(err);
+    }
+    if (!shown()) return;
+    this.busy = false;
+    if (text) this.flash(text);
   }
 
   private stopLoop(): void {
@@ -344,7 +392,7 @@ export class ProfilePopup {
     if (this.loading || !this.profile) {
       this.host.innerHTML = `
         <div class="lp-prof-backdrop" data-close>
-          <section class="lp-prof-card" role="dialog" aria-modal="true" aria-label="Avatar Profile">
+          <section class="lp-prof-card" role="dialog" tabindex="-1" aria-modal="true" aria-label="Avatar Profile">
             <header class="lp-prof-top">
               <span></span>
               <button class="lp-prof-close" type="button" data-close aria-label="Close">${art('/ui_assets/UIImage_hd/profile_popup_x_2.png')}</button>
@@ -378,7 +426,7 @@ export class ProfilePopup {
 
     this.host.innerHTML = `
       <div class="lp-prof-backdrop" data-close>
-        <section class="lp-prof-card${p.isBirthday ? ' is-birthday' : ''}" role="dialog" aria-modal="true" aria-label="Avatar Profile">
+        <section class="lp-prof-card${p.isBirthday ? ' is-birthday' : ''}" role="dialog" tabindex="-1" aria-modal="true" aria-label="Avatar Profile">
           ${p.isBirthday ? art('/ui_assets/UIImage_hd/profile_popup_birthday_deco01.png', 'lp-prof-bday-top') : ''}
 
           <header class="lp-prof-top">
@@ -402,7 +450,7 @@ export class ProfilePopup {
               }
               ${
                 canHeart
-                  ? `<button class="lp-prof-heart-btn" type="button" data-heart aria-label="Give Hearts" ${this.busy ? 'disabled' : ''}>
+                  ? `<button class="lp-prof-heart-btn" type="button" data-heart aria-label="Give Hearts">
                        <canvas class="lp-prof-heart-canvas"></canvas>
                        <span class="lp-prof-heart-fallback">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</span>
                      </button>`
@@ -433,10 +481,10 @@ export class ProfilePopup {
                   ? `<div class="lp-prof-pills">
                        ${
                          p.friendStatus === REL_FRIENDS
-                           ? `<button class="lp-prof-pill${this.bookmarked ? ' is-on' : ''}" type="button" data-bookmark ${this.busy ? 'disabled' : ''}>${art(`/ui_assets/UIImage_hd/${this.bookmarked ? 'profile_popup_btn_favorite_on' : 'profile_popup_btn_favorite_off'}.png`)}<span>Favorite</span></button>`
+                           ? `<button class="lp-prof-pill${this.bookmarked ? ' is-on' : ''}" type="button" data-bookmark>${art(`/ui_assets/UIImage_hd/${this.bookmarked ? 'profile_popup_btn_favorite_on' : 'profile_popup_btn_favorite_off'}.png`)}<span>Favorite</span></button>`
                            : ''
                        }
-                       <button class="lp-prof-pill${isBlocked ? ' is-on' : ''}" type="button" data-block ${this.busy ? 'disabled' : ''}>${art(`/ui_assets/UIImage_hd/${isBlocked ? 'profile_popup_btn_block_on' : 'profile_popup_btn_block_off'}.png`)}<span>${isBlocked ? 'Unblock' : 'Block'}</span></button>
+                       <button class="lp-prof-pill${isBlocked ? ' is-on' : ''}" type="button" data-block>${art(`/ui_assets/UIImage_hd/${isBlocked ? 'profile_popup_btn_block_on' : 'profile_popup_btn_block_off'}.png`)}<span>${isBlocked ? 'Unblock' : 'Block'}</span></button>
                        <button class="lp-prof-pill is-on" type="button" data-worn><span>Worn items</span></button>
                      </div>`
                   : ''
@@ -461,7 +509,7 @@ export class ProfilePopup {
             </div>
           </div>
 
-          ${this.notice ? `<div class="lp-prof-toast" role="status">${esc(this.notice)}</div>` : ''}
+          <div class="lp-prof-toast" role="status" hidden></div>
 
           <footer class="lp-prof-bottom">
             <div class="lp-prof-tabs" style="--cols:${tabs.length}">
@@ -506,146 +554,52 @@ export class ProfilePopup {
       }
     });
 
-    this.host.querySelector('[data-heart]')?.addEventListener('click', () => {
-      if (this.busy) return;
-      this.busy = true;
-      this.render();
-      void sendHeart(p.avatarId)
-        .then(async () => {
-          soundEngine.playSfx('heart');
-          this.deps.onBalanceChanged();
-          this.busy = false;
-          await this.reload();
-          this.flash(`You gave ${p.name} a Heart.`);
-        })
-        .catch((err) => {
-          this.busy = false;
-          this.flash(errorText(err));
-        });
-    });
-
-    this.host.querySelector('[data-bookmark]')?.addEventListener('click', () => {
-      if (this.busy) return;
-      this.busy = true;
-      void toggleFriendBookmark(p.avatarId, this.bookmarked)
-        .then(async () => {
-          this.deps.onSocialChanged();
-          this.busy = false;
-          await this.reload();
-        })
-        .catch((err) => {
-          this.busy = false;
-          this.flash(errorText(err));
-        });
-    });
-
-    this.host.querySelector('[data-block]')?.addEventListener('click', () => {
-      if (this.busy) return;
-      const run = p.friendStatus === REL_BLOCKED ? unblockAvatar(p.avatarId) : askBlock(p.avatarId, p.name);
-      void run
-        .then(async () => {
-          this.deps.onSocialChanged();
-          await this.reload();
-        })
-        .catch((err) => this.flash(errorText(err)));
-    });
-
-    this.host.querySelector('[data-worn]')?.addEventListener('click', () => {
+    const aid = p.avatarId;
+    const on = (what: string, run: () => void) => this.host.querySelector(`[data-${what}]`)?.addEventListener('click', run);
+    const leave = (then: () => void) => {
       this.close();
-      this.deps.onWorn(p.avatarId, p.name);
-    });
+      then();
+    };
 
-    this.host.querySelector('[data-pin]')?.addEventListener('click', () => {
-      void setPin(p.avatarId, !this.pinned)
-        .then(async () => {
-          this.deps.onSocialChanged();
-          await this.reload();
-        })
-        .catch((err) => this.flash(errorText(err)));
+    on('heart', () =>
+      void this.act(aid, async () => {
+        await sendHeart(aid);
+        soundEngine.playSfx('heart');
+        this.deps.onBalanceChanged();
+      }, `You gave ${p.name} a Heart.`),
+    );
+    on('bookmark', () => void this.act(aid, () => toggleFriendBookmark(aid, this.bookmarked)));
+    on('block', () => {
+      const blocked = p.friendStatus === REL_BLOCKED;
+      void this.act(aid, () => (blocked ? unblockAvatar(aid) : askBlock(aid, p.name)), '', !blocked);
     });
+    on('pin', () => void this.act(aid, () => setPin(aid, !this.pinned)));
+    on('remove', () =>
+      void this.act(aid, async () => (await ask(`Remove ${p.name} from Friends?`, 'Remove')) && removeFriends([aid]), '', true),
+    );
+    on('defer', () => void this.act(aid, () => deferFriend(aid), 'Friend request saved.'));
+    on('report', () => void this.act(aid, () => reportAvatar(aid, p.name, (c) => sendReport(aid, { kind: 'chat' }, c)), '', true));
+    on('worn', () => leave(() => this.deps.onWorn(aid, p.name)));
+    on('circle', () => leave(() => this.deps.onCircle(String(p.circleId))));
 
-    this.host.querySelector('[data-remove]')?.addEventListener('click', () => {
-      void ask(`Remove ${p.name} from Friends?`, 'Remove')
-        .then((ok) => (ok ? removeFriends([p.avatarId]) : null))
-        .then(async (done) => {
-          if (done === null) return;
-          this.deps.onSocialChanged();
-          await this.reload();
-        })
-        .catch((err) => this.flash(errorText(err)));
-    });
-
-    this.host.querySelector('[data-defer]')?.addEventListener('click', () => {
-      void deferFriend(p.avatarId)
-        .then(async () => {
-          this.deps.onSocialChanged();
-          await this.reload();
-          this.flash('Friend request saved.');
-        })
-        .catch((err) => this.flash(errorText(err)));
-    });
-
-    this.host.querySelector('[data-report]')?.addEventListener('click', () => {
-      void reportAvatar(p.avatarId, p.name, (c) => sendReport(p.avatarId, { kind: 'chat' }, c))
-        .then(async () => {
-          this.deps.onSocialChanged();
-          await this.reload();
-        })
-        .catch((err) => this.flash(errorText(err)));
-    });
-
-    this.host.querySelector('[data-circle]')?.addEventListener('click', () => {
-      this.close();
-      this.deps.onCircle();
-    });
-
-    this.host.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+    const tabs: Record<ProfileBottomTabId, () => void> = {
+      mygarden: () => leave(() => this.deps.onVisitGarden(aid, p.name)),
+      visit: () => leave(() => this.deps.onVisitGarden(aid, p.name)),
+      friends: () => leave(() => this.deps.onFriends()),
+      chat: () => leave(() => this.deps.onChat(aid)),
+      diary: () => leave(() => this.deps.onDiary(aid, p.name)),
+      setting: () => leave(() => this.deps.onEditProfile()),
+      gift: () => leave(() => this.deps.onWishes(aid, p.name)),
+      add: () => void this.act(aid, () => applyFriend(aid), 'Friend Request sent'),
+      accept: () => void this.act(aid, () => acceptFriend(aid), 'Approved the friend request.'),
+    };
+    this.host.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) =>
       btn.addEventListener('click', () => {
         const id = btn.dataset.tab as ProfileBottomTabId;
-        if (id === 'mygarden' || id === 'visit') {
-          if (!own && p.friendOnlyVisit && p.friendStatus !== REL_FRIENDS) {
-            void tell('Only friends can visit.');
-            return;
-          }
-          this.close();
-          this.deps.onVisitGarden(p.avatarId, p.name);
-        } else if (id === 'friends') {
-          this.close();
-          this.deps.onFriends();
-        } else if (id === 'chat') {
-          this.close();
-          this.deps.onChat(p.avatarId);
-        } else if (id === 'diary') {
-          this.close();
-          this.deps.onDiary(p.avatarId, p.name);
-        } else if (id === 'setting') {
-          this.close();
-          this.deps.onEditProfile();
-        } else if (id === 'gift') {
-          this.close();
-          this.deps.onWishes(p.avatarId, p.name);
-        } else if (id === 'add') {
-          if (!p.friendApplyYn) {
-            void tell('This user is not accepting Friend Requests.');
-            return;
-          }
-          void applyFriend(p.avatarId)
-            .then(async () => {
-              this.deps.onSocialChanged();
-              await this.reload();
-              this.flash('Friend Request sent');
-            })
-            .catch((err) => this.flash(errorText(err)));
-        } else if (id === 'accept') {
-          void acceptFriend(p.avatarId)
-            .then(async () => {
-              this.deps.onSocialChanged();
-              await this.reload();
-              this.flash('Approved the friend request.');
-            })
-            .catch((err) => this.flash(errorText(err)));
-        }
-      });
-    });
+        const refusal = profileRefusal(id, p, own);
+        if (refusal) void tell(refusal);
+        else tabs[id]();
+      }),
+    );
   }
 }

@@ -400,10 +400,7 @@ const answerScreen = (host: string, entry: string): Screen => ({
 /** `[data-aid]` buttons open that player's profile. */
 export function openProfiles(root: HTMLElement, host: ScreenHost): void {
   root.querySelectorAll<HTMLElement>('[data-aid]').forEach((b) =>
-    b.addEventListener('click', () => {
-      host.close();
-      host.game.profile(b.dataset.aid ?? '');
-    }),
+    b.addEventListener('click', () => host.game.profile(b.dataset.aid ?? '')),
   );
 }
 

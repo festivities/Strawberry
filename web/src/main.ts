@@ -23,7 +23,7 @@ import { DressupController } from './ui/dressupView';
 import { PHONE_QUERY, ask, errorText, esc, icon, isPhone } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { diaryScreen } from './ui/screens/diary';
-import { circleScreen } from './ui/screens/circle';
+import { circleInfo } from './ui/screens/circle';
 import { butlerScreen } from './ui/screens/garden';
 import { mailbox, mainMenu, news } from './ui/screens/menu';
 import { gachaShop, interiorShop, petBookScreen, petShop } from './ui/screens/shop';
@@ -248,24 +248,6 @@ function initShell(): void {
     onBadgesChanged: () => {
       void refreshBadges();
     },
-    onBalanceChanged: () => {
-      void refreshBalances();
-    },
-    onDiary: (aid, name) => screens?.open(diaryScreen(aid, name)),
-    onWishes: (aid, name) => screens?.open(wishScreen(aid, name)),
-    onWorn: (aid, name) => screens?.open(wornScreen(aid, name)),
-    onEditProfile: () =>
-      screens?.open(
-        editProfile((name) => {
-          if (state.account) state.account = { ...state.account, name };
-          renderTopHud();
-          void refreshPhoto();
-        }, () => void refreshPhoto()),
-      ),
-    onVisitGarden: (aid, name) => {
-      pendingGardenTarget = { aid, name };
-      go('garden');
-    },
   });
 
   garden = new GardenController({
@@ -372,10 +354,7 @@ function initShell(): void {
       social?.showTab(tab);
       go('dm');
     },
-    profile: (aid) => {
-      screens?.close();
-      void profilePopup?.open(aid);
-    },
+    profile: (aid) => void profilePopup?.open(aid),
     logout: () => void handleLogout(),
   });
 
@@ -393,14 +372,17 @@ function initShell(): void {
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     isInGardenOf: (aid) => state.activeTab === 'garden' && garden?.currentOwnerAid === aid,
     onVisitGarden: (aid, name) => {
+      screens?.close();
       pendingGardenTarget = { aid, name };
       go('garden');
     },
     onFriends: () => {
+      screens?.close();
       social?.showTab('friends');
       go('dm');
     },
     onChat: (aid) => {
+      screens?.close();
       social?.showTab('talks');
       go('dm');
       void social?.openChatWith(aid);
@@ -409,9 +391,10 @@ function initShell(): void {
     onEditProfile: openEditProfile,
     onWorn: (aid, name) => screens?.open(wornScreen(aid, name)),
     onWishes: (aid, name) => screens?.open(wishScreen(aid, name)),
-    onCircle: () => screens?.open(circleScreen),
-    onSocialChanged: () => {
+    onCircle: (id) => screens?.open(circleInfo(id)),
+    onSocialChanged: (goneAid) => {
       void refreshBadges();
+      if (goneAid) social?.dropThread(goneAid);
       if (state.activeTab === 'dm') void social?.refreshAll();
     },
     onBalanceChanged: () => void refreshBalances(),
@@ -574,6 +557,8 @@ function renderToast(): void {
     state.toast = null;
     renderToast();
     if (state.account?.hasAvatar) {
+      profilePopup?.close();
+      screens?.close();
       state.activeTab = 'dm';
       render();
       if (clicked && (clicked.roomId || clicked.senderAid)) {
@@ -603,6 +588,7 @@ function handleGlobalPush(push: PushNotification): void {
 
 async function answerInvite(aid: string, text: string, raid: boolean): Promise<void> {
   if (!(await ask(raid ? `${text}\nParticipate in Treasure Island Boss Raid?` : text, 'OK')) || !state.account) return;
+  profilePopup?.close();
   if (state.activeTab !== 'square') {
     screens?.close();
     state.activeTab = 'square';

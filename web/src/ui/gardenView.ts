@@ -17,7 +17,7 @@ import {
 } from '../net/gardenWs';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { api } from '../net/gameApi';
-import { fetchProfile, sendHeart, type BadgeInfos } from '../net/socialApi';
+import { fetchProfile, resolveProfilePhotoUrl, sendHeart, type BadgeInfos } from '../net/socialApi';
 import { art, backButton, errorText, esc, icon, keepFocus } from './dom';
 import { transition } from './transition';
 import { GardenRenderer, classifyGardenNpc, type GardenNpcKind, type GardenNpcLabel } from '../world/gardenRenderer';
@@ -109,6 +109,7 @@ export class GardenController {
   private arrived = false;
   private visit = 0;
   private footprintModalRows: FootprintRow[] | null = null;
+  private visitorPhotos = new Map<string, string>();
 
   constructor(deps: GardenControllerDeps) {
     this.deps = deps;
@@ -337,6 +338,20 @@ export class GardenController {
     this.client?.connectAndEnter(desiredOwner);
   }
 
+  /** The list names its visitors but has no pictures. */
+  private async loadVisitorPhotos(rows: FootprintRow[]): Promise<void> {
+    // ponytail: the first 20 only, one profile each; page them if longer lists matter
+    const aids = rows.slice(0, 20).map((r) => r.aid).filter((aid) => !this.visitorPhotos.has(aid));
+    await Promise.all(
+      [...new Set(aids)].map(async (aid) => {
+        const p = await fetchProfile(aid).catch(() => null);
+        const photo = p && resolveProfilePhotoUrl(p.obsProfileImagePath, p.profileImageUrl);
+        if (photo) this.visitorPhotos.set(aid, photo);
+      }),
+    );
+    if (aids.length && this.footprintModalRows) this.renderOverlay();
+  }
+
   private setNotice(kind: 'ok' | 'err', text: string): void {
     this.notice = { kind, text };
     this.renderOverlay();
@@ -382,6 +397,7 @@ export class GardenController {
       this.footprintPad = res.pad;
       if (this.ownerAid === this.selfAid) {
         this.footprintModalRows = res.list;
+        void this.loadVisitorPhotos(res.list);
         this.renderOverlay();
         return;
       }
@@ -605,7 +621,7 @@ export class GardenController {
           <div class="lp-visit-popup" role="dialog" aria-modal="true" aria-label="Footprints List">
             <button id="garden-fp-close" class="lp-visit-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/homenew_visiterpopup_btn_close.png')}</button>
             <div class="lp-visit-head">${art('/ui_assets/UIImage_hd/homenew_visiterpopup_title.png')}</div>
-            <div class="lp-visit-list">
+            <div class="lp-visit-list" data-keep="visitors">
               ${
                 this.footprintModalRows.length === 0
                   ? `<div class="lp-visit-empty">
@@ -617,7 +633,7 @@ export class GardenController {
                         (row) => `
                       <div class="lp-visit-cell">
                         <button class="lp-visit-ava" type="button" data-fp-profile="${esc(row.aid)}" aria-label="${esc(row.name)}">
-                          ${art('/ui_assets/UIImage_hd/homenew_profile_thum.png')}
+                          <span class="sb-ava-circle">${art(this.visitorPhotos.get(row.aid) ?? '/ui_assets/UIImage_hd/homenew_profile_thum.png')}</span>
                           ${row.isNew ? art('/ui_assets/UIImage_hd/homenew_visiterpopup_list_thum_newicon.png', 'lp-visit-new') : ''}
                         </button>
                         <button class="lp-visit-heart" type="button" aria-label="Give Hearts" data-fp-heart="${esc(row.aid)}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button>

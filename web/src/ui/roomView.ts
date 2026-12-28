@@ -34,7 +34,7 @@ import {
 import { REL_FRIENDS, fetchFriendsSync, sendHeart, type BuddyEntry } from '../net/socialApi';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import { resolveAssetUrl } from '../net/urls';
-import { art, backButton, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
+import { art, ask, backButton, emoteButtons, errorText, esc, icon, keepFocus } from './dom';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
@@ -292,6 +292,11 @@ export class RoomController {
     } catch (err) {
       this.setNotice('err', errorText(err));
     }
+  }
+
+  private async leaveEditor(): Promise<void> {
+    const changed = JSON.stringify(this.draftLayout) !== JSON.stringify(this.savedLayout);
+    if (!changed || (await ask('Changes have not been saved. Continue?'))) this.exitEditMode(true);
   }
 
   private exitEditMode(discard: boolean): void {
@@ -751,7 +756,7 @@ export class RoomController {
             : ''
         }
         <div class="sb-room-edit-footer lp-room-edit-bar">
-          <button id="room-btn-cancel-edit" class="lp-closet-icon-btn" type="button" aria-label="Cancel"><img src="/ui_assets/UIImage_hd/common_btn_reset.png" alt="" /></button>
+          <button id="room-btn-reset-edit" class="lp-closet-icon-btn" type="button" aria-label="Reset"><img src="/ui_assets/UIImage_hd/common_btn_reset.png" alt="" /></button>
           <button id="room-btn-save" class="lp-closet-save" type="button" ${this.saving ? 'disabled' : ''}>
             SAVE
           </button>
@@ -879,7 +884,7 @@ export class RoomController {
                 : ''
           }
           ${!owner && !this.editMode ? `<button id="room-btn-mine" class="lp-top" type="button">${icon('myroom_ic_myroom')}My Room</button>` : ''}
-          ${this.editMode ? '' : `<button id="room-btn-visit" class="lp-top" type="button">${icon('myroom_ic_random')}VISIT</button>`}
+          ${this.editMode ? '<button id="room-btn-exit-edit" class="lp-top" type="button">CANCEL</button>' : `<button id="room-btn-visit" class="lp-top" type="button">${icon('myroom_ic_random')}VISIT</button>`}
         </div>
       </div>
 
@@ -985,7 +990,7 @@ export class RoomController {
     `;
 
     host.querySelector('#room-btn-back')?.addEventListener('click', () => {
-      if (this.editMode) this.exitEditMode(true);
+      if (this.editMode) void this.leaveEditor();
       else if (isLive) this.leaveParty();
       else this.deps.onBack();
     });
@@ -1018,6 +1023,7 @@ export class RoomController {
       btn.addEventListener('click', () => {
         const act = btn.dataset.rmAct;
         this.phoneMenuOpen = false;
+        this.renderOverlay(); // the sheet must not wait behind the screen that opens
         if (act === 'closet') this.deps.onStudio('closet');
         else if (act === 'deco') void this.enterEditMode();
         else if (act === 'petbook') this.deps.onScreen('petbook');
@@ -1075,8 +1081,14 @@ export class RoomController {
     host.querySelector('#room-btn-store')?.addEventListener('click', () => {
       this.storeSelected();
     });
-    host.querySelector('#room-btn-cancel-edit')?.addEventListener('click', () => {
-      this.exitEditMode(true);
+    host.querySelector('#room-btn-exit-edit')?.addEventListener('click', () => void this.leaveEditor());
+    host.querySelector('#room-btn-reset-edit')?.addEventListener('click', () => {
+      if (!this.savedLayout) return;
+      this.draftLayout = cloneLayout(this.savedLayout);
+      this.selectedSeq = null;
+      this.renderer?.setEditMode(true, null);
+      this.renderer?.setLayout(this.draftLayout);
+      this.renderOverlay();
     });
     host.querySelector('#room-btn-toggle-drawer')?.addEventListener('click', () => {
       this.editDrawerOpen = !this.editDrawerOpen;

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gardenButtons } from '../net/gameApi';
 import { REL_BLOCKED, REL_FRIENDS, REL_RECEIVED, REL_SENT } from '../net/socialApi';
 import { PHONE_QUERY, backButton } from './dom';
-import { formatBirthdayGmt9, formatProfileCount, planetIconName, profileBottomTabs } from './profilePopup';
+import { ROTATIONS, formatBirthdayGmt9, formatProfileCount, planetIconName, profileBottomTabs, profileRefusal } from './profilePopup';
 
 describe('1:1 phone layout helpers', () => {
   afterEach(() => {
@@ -75,5 +75,24 @@ describe('1:1 phone layout helpers', () => {
 
     const blocked = profileBottomTabs({ friendStatus: REL_BLOCKED, isBirthday: false }, { own: false, inTargetGarden: false });
     expect(blocked.map((t) => t.label)).toEqual(['VISIT', 'DIARY']);
+  });
+
+  it('turns the avatar as AvActor::RotateAction does: right-front, right-back, left-back, left-front', () => {
+    expect(ROTATIONS.map((r) => `${r.facingRight ? 'right' : 'left'}-${r.back ? 'back' : 'front'}`)).toEqual([
+      'right-front',
+      'right-back',
+      'left-back',
+      'left-front',
+    ]);
+  });
+
+  it('stops strangers at a friends-only profile, and requests where they are off', () => {
+    const p = { name: 'Peach', friendStatus: -1, friendOnlyVisit: true, friendApplyYn: false };
+    expect(profileRefusal('visit', p, false)).toContain('Peach only allows friends');
+    expect(profileRefusal('diary', p, false)).toBe('This diary cannot be displayed.');
+    expect(profileRefusal('add', p, false)).toContain('not accepting');
+    expect(profileRefusal('gift', p, false)).toBe('');
+    expect(profileRefusal('visit', { ...p, friendStatus: REL_FRIENDS }, false)).toBe('');
+    expect(profileRefusal('diary', p, true)).toBe('');
   });
 });

@@ -178,7 +178,7 @@ export class GardenRenderer extends IsoView {
         ? safeTop + (138.5 + idx * 58) * pt
         : phone
           ? safeTop + (99 + idx * 62) * pt
-          : Math.max(130, safeTop + 99 * pt) + idx * 62 * pt;
+          : safeTop + 130 + (48 + idx * 62) * pt; // under NEWS and QUEST, which stand below the pills there
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(pt / 2, pt / 2);

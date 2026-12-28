@@ -17,16 +17,10 @@ import {
   dmSyncRoom,
   fetchChatRoomList,
   fetchFriendsSync,
-  fetchProfile,
   formatChatTime,
   mergeMessages,
-  profileBgAsset,
-  removeFriends,
   resolveProfilePhotoUrl,
   searchFriends,
-  sendHeart,
-  toggleFriendBookmark,
-  type AvatarProfile,
   type BuddyEntry,
   type ChatRoomSummary,
   type ChatUserInfo,
@@ -34,24 +28,18 @@ import {
   type FriendSearchItem,
 } from '../net/socialApi';
 
-import { officialAccounts, pinList, setPin, type Official, type Pin } from '../net/gameApi';
+import { officialAccounts, pinList, type Official, type Pin } from '../net/gameApi';
 import { sendReport, unblockAvatar } from '../net/safety';
 import { errorText, esc, icon, keepFocus } from './dom';
-import { askBlock, reportAvatar } from './report';
+import { reportAvatar } from './report';
 
 type SocialSubTab = 'talks' | 'friends' | 'find';
 
 export interface SocialControllerDeps {
   sessionWs: SessionSocket;
-  onBack?: () => void;
-  onOpenProfile?: (aid: string) => void;
+  onBack: () => void;
+  onOpenProfile: (aid: string) => void;
   onBadgesChanged: () => void;
-  onBalanceChanged: () => void;
-  onVisitGarden?: (aid: string, name: string) => void;
-  onDiary?: (aid: string, name: string) => void;
-  onWishes?: (aid: string, name: string) => void;
-  onWorn?: (aid: string, name: string) => void;
-  onEditProfile?: () => void;
 }
 
 interface ActiveThread {
@@ -100,10 +88,6 @@ export class SocialController {
   private draft = '';
   private sending = false;
 
-  private profileModal: AvatarProfile | null = null;
-  private profileLoading = false;
-  private profileBusy = false;
-
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
   constructor(deps: SocialControllerDeps) {
@@ -129,7 +113,6 @@ export class SocialController {
         this.buddies = [];
         this.bookmarks.clear();
         this.thread = null;
-        this.profileModal = null;
       }
       this.render();
       void this.refreshAll();
@@ -150,7 +133,6 @@ export class SocialController {
     this.buddies = [];
     this.bookmarks.clear();
     this.thread = null;
-    this.profileModal = null;
     this.draft = '';
     this.notice = null;
     if (this.unsubPush) {
@@ -283,7 +265,6 @@ export class SocialController {
       return;
     }
     this.notice = null;
-    this.profileModal = null;
     try {
       const existing = this.rooms.find((r) =>
         r.memberList.some((m) => String(m.userId) === friendAid),
@@ -303,6 +284,7 @@ export class SocialController {
       return;
     }
     const info = this.peerInfo(peerAid);
+    this.threadMenuOpen = false;
     this.thread = {
       roomId,
       peerAid,
@@ -429,54 +411,26 @@ export class SocialController {
     await this.openChatWithFriend(friendAid);
   }
 
+  /** Shows a list; a thread left open would hide it on phones. */
   showTab(tab: 'talks' | 'friends'): void {
     this.subTab = tab;
+    this.closeThread();
   }
 
-  async openProfile(aid: string): Promise<void> {
-    if (this.deps.onOpenProfile) {
-      this.deps.onOpenProfile(aid);
-      return;
-    }
-    this.profileLoading = true;
-    this.profileModal = null;
-    this.notice = null;
-    this.render();
-    try {
-      this.profileModal = await fetchProfile(aid);
-    } catch (err) {
-      this.setNotice('err', errorText(err));
-    } finally {
-      this.profileLoading = false;
-      this.render();
-    }
+  /** Removed or blocked: the thread with them closes. */
+  dropThread(aid: string): void {
+    if (this.thread?.peerAid === aid) this.closeThread();
   }
 
-  private async handleSendHeart(aid: string): Promise<void> {
-    if (this.profileBusy) return;
-    this.profileBusy = true;
-    this.render();
-    try {
-      await sendHeart(aid);
-      soundEngine.playSfx('heart');
-      this.profileModal = await fetchProfile(aid);
-      this.deps.onBalanceChanged();
-      this.setNotice('ok', `You gave ${this.profileModal.name} a Heart.`);
-    } catch (err) {
-      this.setNotice('err', errorText(err));
-    } finally {
-      this.profileBusy = false;
-      this.render();
-    }
+  private closeThread(): void {
+    this.thread = null;
+    this.threadMenuOpen = false;
   }
 
   private async handleApplyFriend(aid: string): Promise<void> {
     try {
       await applyFriend(aid);
       this.setNotice('ok', 'Friend Request sent');
-      if (this.profileModal?.avatarId === aid) {
-        this.profileModal = await fetchProfile(aid).catch(() => this.profileModal);
-      }
       await this.refreshAll();
       if (this.searchPerformed && this.searchQuery.trim()) {
         await this.handleSearch();
@@ -490,9 +444,6 @@ export class SocialController {
     try {
       await acceptFriend(aid);
       this.setNotice('ok', 'Approved the friend request.');
-      if (this.profileModal?.avatarId === aid) {
-        this.profileModal = await fetchProfile(aid).catch(() => this.profileModal);
-      }
       await this.refreshAll();
     } catch (err) {
       this.setNotice('err', errorText(err));
@@ -503,30 +454,6 @@ export class SocialController {
     try {
       await deferFriend(aid);
       this.setNotice('ok', 'Friend request saved.');
-      await this.refreshAll();
-    } catch (err) {
-      this.setNotice('err', errorText(err));
-    }
-  }
-
-  private async handleRemoveFriend(aid: string): Promise<void> {
-    try {
-      await removeFriends([aid]);
-      if (this.thread?.peerAid === aid) {
-        this.thread = null;
-      }
-      this.profileModal = null;
-      this.notice = null;
-      await this.refreshAll();
-    } catch (err) {
-      this.setNotice('err', errorText(err));
-    }
-  }
-
-  private async handleToggleBookmark(aid: string): Promise<void> {
-    const isMarked = this.bookmarks.has(aid);
-    try {
-      await toggleFriendBookmark(aid, isMarked);
       await this.refreshAll();
     } catch (err) {
       this.setNotice('err', errorText(err));
@@ -897,84 +824,6 @@ export class SocialController {
     `;
   }
 
-  private renderProfileModal(): string {
-    if (!this.profileLoading && !this.profileModal) return '';
-    if (this.profileLoading) {
-      return `
-        <div class="sb-modal-backdrop" id="profile-modal-backdrop">
-          <div class="sb-profile-modal">
-            <div class="sb-profile-body">Loading</div>
-          </div>
-        </div>
-      `;
-    }
-    const p = this.profileModal!;
-    const photo = resolveProfilePhotoUrl(p.obsProfileImagePath, p.profileImageUrl);
-    const isStarred = this.bookmarks.has(p.avatarId);
-    const canHeart = p.avatarId !== this.selfAid && p.haveHeart && p.heartReceivable;
-
-    const relActions =
-      p.friendStatus === REL_FRIENDS
-        ? `
-          <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-chat="${esc(p.avatarId)}">CHAT</button>
-          <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-visit-garden="${esc(p.avatarId)}" data-visit-name="${esc(p.name)}">Visit Gardens</button>
-          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-bookmark="${esc(p.avatarId)}">
-            ${isStarred ? 'Remove Favorite' : 'Favorite'}
-          </button>
-          <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-remove-friend="${esc(p.avatarId)}">Remove</button>
-        `
-        : p.friendStatus === REL_BLOCKED
-          ? `<button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-unblock="${esc(p.avatarId)}">Unblock</button>`
-        : p.friendStatus === REL_RECEIVED
-          ? `
-            <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-accept="${esc(p.avatarId)}">ACCEPT</button>
-            <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-defer="${esc(p.avatarId)}">Decline</button>
-          `
-          : p.friendStatus === REL_SENT
-            ? `<span class="sb-status-chip">Friend Request sent</span>`
-            : `<button class="lp-btn lp-btn-coral lp-btn-sm" type="button" data-apply="${esc(p.avatarId)}">ADD FRIENDS</button>`;
-
-    return `
-      <div class="sb-modal-backdrop" id="profile-modal-backdrop">
-        <div class="sb-profile-modal" role="dialog" aria-label="Avatar Profile">
-          <div class="sb-profile-banner" style="background-image:url('${profileBgAsset(p.bg)}')">
-            <button id="profile-modal-close" class="sb-modal-x" type="button" aria-label="Close">${icon('common_top_close_x_01')}</button>
-            <div class="sb-profile-ava-wrap">
-              ${this.renderAvatarCircle(p.name, photo, Boolean(p.online))}
-            </div>
-          </div>
-          <div class="sb-profile-body">
-            <h3>${esc(p.name)}</h3>
-            <div class="sb-profile-sub">
-              ${p.avatarCode ? `<span>Avatar Code ${esc(p.avatarCode)}</span>` : ''}
-            </div>
-            ${p.intro ? `<p class="sb-profile-intro">${esc(p.intro)}</p>` : ''}
-            <div class="sb-profile-stats">
-              <div><strong>${p.friendsCount}</strong><span>Friends</span></div>
-              <div><strong>${p.heartCount}</strong><span>Hearts</span></div>
-              <div><strong>${p.diaryCount}</strong><span>Diary</span></div>
-            </div>
-            <div class="sb-profile-actions">
-              <button
-                class="lp-btn lp-btn-coral lp-btn-sm"
-                type="button"
-                data-send-heart="${esc(p.avatarId)}"
-                ${!canHeart || this.profileBusy ? 'disabled' : ''}
-              >
-                Give Hearts
-              </button>
-              <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-diary="${esc(p.avatarId)}">Diary</button>
-              ${p.avatarId === this.selfAid ? '<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-edit-profile>Edit Profile</button>' : relActions}
-              <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-wishes>Wish List</button>
-              <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-worn>Worn items</button>
-            </div>
-            ${p.avatarId === this.selfAid ? '' : `<div class="lp-safety"><button class="lp-link" type="button" data-pin>${this.pins.has(p.avatarId) ? 'Unpin' : 'Pin'}</button><button class="lp-link" type="button" data-report>Report</button>${p.friendStatus === REL_BLOCKED ? '' : '<button class="lp-link" type="button" data-block>Block</button>'}</div>`}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
   private render(): void {
     if (this.container) keepFocus(this.container, () => this.draw(this.container!));
   }
@@ -985,7 +834,6 @@ export class SocialController {
       <div class="sb-social-shell" data-thread-open="${threadOpen}">
         ${this.renderLeftPane()}
         ${this.renderThreadPane()}
-        ${this.renderProfileModal()}
       </div>
     `;
     this.bindEvents();
@@ -995,45 +843,23 @@ export class SocialController {
     const root = this.container;
     if (!root) return;
 
-    root.querySelector('[data-diary]')?.addEventListener('click', () => {
-      const p = this.profileModal;
-      if (p) this.deps.onDiary?.(p.avatarId, p.name);
-    });
-    root.querySelector('[data-edit-profile]')?.addEventListener('click', () => this.deps.onEditProfile?.());
-    root.querySelector('[data-wishes]')?.addEventListener('click', () => {
-      const p = this.profileModal;
-      if (p) this.deps.onWishes?.(p.avatarId, p.name);
-    });
-    root.querySelector('[data-worn]')?.addEventListener('click', () => {
-      const p = this.profileModal;
-      if (p) this.deps.onWorn?.(p.avatarId, p.name);
-    });
-    const about = (run: (p: AvatarProfile) => Promise<unknown>) => () => {
-      const p = this.profileModal;
-      if (!p) return;
-      void run(p)
-        .then(() => Promise.all([this.openProfile(p.avatarId), this.refreshAll()]))
-        .catch((err) => this.setNotice('err', errorText(err)));
-    };
-    root.querySelector('[data-report]')?.addEventListener('click', about((p) => reportAvatar(p.avatarId, p.name, (c) => sendReport(p.avatarId, { kind: 'chat' }, c))));
-    root.querySelector('[data-block]')?.addEventListener('click', about((p) => askBlock(p.avatarId, p.name)));
-    root.querySelector('[data-unblock]')?.addEventListener('click', about((p) => unblockAvatar(p.avatarId)));
     root.querySelectorAll<HTMLElement>('[data-unblock-row]').forEach((b) =>
       b.addEventListener('click', () => void unblockAvatar(b.dataset.unblockRow!).then(() => this.refreshAll(), (err) => this.setNotice('err', errorText(err)))),
     );
-    root.querySelector('[data-pin]')?.addEventListener('click', about((p) => setPin(p.avatarId, !this.pins.has(p.avatarId))));
     root.querySelector('#dm-btn-report')?.addEventListener('click', () => {
       const t = this.thread;
       if (!t) return;
+      this.threadMenuOpen = false;
+      this.render();
       const line = [...t.messages].reverse().find((m) => String(m.senderId) === t.peerAid)?.msgSn;
       void reportAvatar(t.peerAid, t.peerName, (c) => sendReport(t.peerAid, { kind: 'chat', line }, c)).then((blocked) => {
         if (!blocked) return;
-        this.thread = null;
+        this.dropThread(t.peerAid);
         void this.refreshAll();
       });
     });
     root.querySelector('#social-btn-back')?.addEventListener('click', () => {
-      this.deps.onBack?.();
+      this.deps.onBack();
     });
     root.querySelector('#social-btn-friendslist')?.addEventListener('click', () => {
       this.subTab = 'friends';
@@ -1044,6 +870,11 @@ export class SocialController {
     });
     root.querySelector('#dm-btn-setting')?.addEventListener('click', () => {
       this.threadMenuOpen = !this.threadMenuOpen;
+      this.render();
+    });
+    root.querySelector('.sb-chat-pane')?.addEventListener('click', (e) => {
+      if (!this.threadMenuOpen || (e.target as Element).closest('.sb-chat-head-actions')) return;
+      this.threadMenuOpen = false;
       this.render();
     });
 
@@ -1077,7 +908,10 @@ export class SocialController {
     root.querySelectorAll<HTMLButtonElement>('[data-profile]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const aid = btn.dataset.profile;
-        if (aid) void this.openProfile(aid);
+        if (!aid) return;
+        this.threadMenuOpen = false;
+        this.render();
+        this.deps.onOpenProfile(aid);
       });
     });
 
@@ -1102,38 +936,6 @@ export class SocialController {
       });
     });
 
-    root.querySelectorAll<HTMLButtonElement>('[data-remove-friend]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const aid = btn.dataset.removeFriend;
-        if (aid) void this.handleRemoveFriend(aid);
-      });
-    });
-
-    root.querySelectorAll<HTMLButtonElement>('[data-bookmark]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const aid = btn.dataset.bookmark;
-        if (aid) void this.handleToggleBookmark(aid);
-      });
-    });
-
-    root.querySelectorAll<HTMLButtonElement>('[data-send-heart]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const aid = btn.dataset.sendHeart;
-        if (aid) void this.handleSendHeart(aid);
-      });
-    });
-
-    root.querySelectorAll<HTMLButtonElement>('[data-visit-garden]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const aid = btn.dataset.visitGarden;
-        const name = btn.dataset.visitName || '';
-        if (aid) {
-          this.profileModal = null;
-          this.deps.onVisitGarden?.(aid, name);
-        }
-      });
-    });
-
     const searchForm = root.querySelector<HTMLFormElement>('#social-search-form');
     const searchInput = root.querySelector<HTMLInputElement>('#social-search-input');
     const searchTypeSel = root.querySelector<HTMLSelectElement>('#social-search-type');
@@ -1149,8 +951,7 @@ export class SocialController {
     });
 
     root.querySelector('#dm-btn-back')?.addEventListener('click', () => {
-      this.thread = null;
-      this.threadMenuOpen = false;
+      this.closeThread();
       this.render();
     });
 
@@ -1168,17 +969,5 @@ export class SocialController {
       void this.handleSend();
     });
 
-    root.querySelector('#profile-modal-close')?.addEventListener('click', () => {
-      this.profileModal = null;
-      this.profileLoading = false;
-      this.render();
-    });
-    root.querySelector('#profile-modal-backdrop')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget) {
-        this.profileModal = null;
-        this.profileLoading = false;
-        this.render();
-      }
-    });
   }
 }

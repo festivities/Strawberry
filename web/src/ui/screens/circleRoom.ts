@@ -204,7 +204,7 @@ function menuScreen(link: AgentLink, circleId: string, role: number, profile: Sc
   const ui = (name: string) => `UIImage_hd/circle_deco_ico_${name}`;
   return {
     title: 'Circle',
-    look: 'lp-circle-menu',
+    look: 'lp-circle-menu lp-theme-circle',
     draw(body, host) {
       body.append(
         iconGrid(host, [

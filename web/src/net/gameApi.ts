@@ -459,6 +459,9 @@ export interface Badge {
   nowSetYn: boolean;
 }
 
+/** The code by which others find this player. */
+export const avatarCode = async (): Promise<string> => (await api<{ recommendCode?: string }>('/v4/recommend/code')).recommendCode ?? '';
+
 export const badgeList = async (): Promise<Badge[]> => (await api<{ items: Badge[] }>('/v4/mileage/inven/items')).items;
 /** `badge` is the badge's `inventorySeq`, or `-1` for none. */
 export const saveProfile = (aid: string, name: string, intro: string, badge: string) =>

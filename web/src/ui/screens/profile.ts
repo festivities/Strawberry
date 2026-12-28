@@ -1,5 +1,6 @@
 import {
   PICTURE_BACKGROUNDS,
+  avatarCode,
   badgeList,
   buyRows,
   loadAbout,
@@ -75,7 +76,7 @@ export const editProfile = (saved: (name: string) => void, pictureTaken: () => v
   look: 'lp-theme-settings',
   async draw(body, host) {
     const aid = host.game.aid();
-    const [p, about, badges] = await Promise.all([fetchProfile(aid), loadAbout(aid), badgeList()]);
+    const [p, code, about, badges] = await Promise.all([fetchProfile(aid), avatarCode().catch(() => ''), loadAbout(aid), badgeList()]);
     const field = ([key, label]: (typeof FIELDS)[number]) => {
       const value = about[key];
       const list = CHOICES[key];
@@ -87,9 +88,9 @@ export const editProfile = (saved: (name: string) => void, pictureTaken: () => v
     };
     body.innerHTML = `
       <form class="lp-form">
-        ${p.avatarCode ? `<p class="lp-bar">Avatar Code <strong>${esc(p.avatarCode)}</strong></p>` : ''}
+        ${code ? `<p class="lp-bar">Avatar Code <strong>${esc(code)}</strong></p>` : ''}
+        <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-picture>Take profile picture</button>
         <div class="sb-btn-row">
-          <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-picture>Take profile picture</button>
           <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-worn>Worn items</button>
           <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-wishes>Wish List</button>
         </div>

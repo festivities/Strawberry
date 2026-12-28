@@ -524,9 +524,3 @@ export function resolveProfilePhotoUrl(
   }
   return null;
 }
-
-export function profileBgAsset(bg?: string): string {
-  const num = Number.parseInt(String(bg ?? '1'), 10);
-  const clamped = Number.isFinite(num) && num >= 1 && num <= 9 ? num : 1;
-  return `/ui_assets/UIImage_hd/profile_bg_0${clamped}.png`;
-}
