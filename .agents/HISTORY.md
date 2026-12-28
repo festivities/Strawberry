@@ -275,6 +275,65 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 
 ---
 
+## Archived Handoff Pair — 2026-12-29 (tickets, Room Deco, Face Shop, What's NEW)
+
+### HANDOFF INITIATED — 2026-12-29 (live and quiet: wait for the owner)
+
+**Resume here.**
+1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
+2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are read-only; Cherry's worktree may hold uncommitted work of its own agent.
+3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
+
+**Where things stand.**
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `0a9f1c5` (since 2026-12-29 05:15). Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- The gate is green: Go race tests, 129 Vitest tests.
+- Nothing runs in the lab, and no IDA copy is left.
+
+**Waiting for an answer from outside:**
+- The player who reported wings, a cut-off crescent moon and decorations floating outside the Garden: fixed in `0a1f6ec`, `57bfba6`; not confirmed yet. The decorations are their weather item, drawn whole as in the original, over the ribbon wallpaper of their Mood item, which Strawberry had not drawn before.
+- A browser player and an app player in one Square, Garden or Room Party: never watched by us. Both speak the same protocol to the same Cherry; a high five between the two would settle it.
+
+**Not tested:**
+- The high five's QUEST COMPLETE at 20, the owner's or butler's company at the pond and the tree, and the owner's reaction to petting and Footprints (their logic is covered by `npcBrain.test.ts`; mining, idling, furniture and greetings were watched).
+- Android, iPad, Mac, Firefox and Edge on real devices; landscape phones, which get the wide layout.
+- Search in the Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
+
+**Seen on the way, not asked for. Offer, do not just do:**
+- `npm audit` names three packages of the test runner (`vitest`, `tinypool`); nothing of them reaches players. A newer Vitest fixes it.
+- `web/public/manifest.webmanifest` says "Strawberry" whatever `brand.name` is, and has no icon ("Add to Home Screen" on Android).
+- GitHub: no CI workflow runs the gate, private vulnerability reporting is off, and the README has no logo (Cherry's and Raspberry's have one).
+- While Cherry is away, the answer of `/api/bootstrap` (`detail`) tells the browser the address Strawberry tried. A fixed text would do.
+- `go.mod` calls the WebSocket module "indirect" though it is used directly (`go mod tidy`).
+- The parade and firework music of Squares is not played.
+
+**Deploying (only when the owner asks).**
+1. Commit and push first (ask; approval counts for one round).
+2. Run the update script on the server with the commit's number, detached, with its output in a log file. The server fetches the public `main`, builds that commit as a user without rights and at low priority, and swaps it in. Settings, art and the preview picture stay on the server; the version before stays, too, and comes back by itself when the new one does not answer. No package, nothing for the owner to copy.
+3. Check from outside: page, script, `/api/health`, the preview picture.
+4. Only Strawberry restarts, for about a second. Never change or restart Cherry.
+
+**Lab.** In `%TEMP%\opencode\strawberry\`, each in its own background shell: `pwsh -NoProfile -File lab.ps1` (Cherry), then `bridge.ps1` (page at `127.0.0.1:18088`). `npm --prefix web run build` updates the page at once; for Go changes stop the bridge and rebuild `strawberry.exe` there. `bridge-wifi.ps1 -Address <Wi-Fi address>` is for the owner's phone, only when they ask.
+- Players: `strawberry` = Berry 10, `peach` = Peach 11, `mint` = Mint 12. One login per account.
+- `tools\README.txt` there: two scripted browsers side by side, scenes without a server, screenshots. A high five counts once a day for each pair (06:00 JST).
+- `node layout.mjs bucket/static/ui/<File>.plist` prints a layout as names, anchors, positions and pictures.
+- Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
+
+### HANDOFF ACCEPTED — 2026-12-29
+
+Verified: `main` = `cabc043`, clean; artifacts ignored; Cherry and Raspberry untouched. The owner allowed read-only queries to Cherry's live logs and database for this session.
+
+**Built from two players' reports and the owner's, `[V]` in the lab (phone 390 x 844 with touch, desktop with a mouse); live since 2026-12-29:**
+- **Face Shop tickets** (`ui/faceTickets.ts`). The web client never showed or sold them, so BUY ended in "An error has occurred" for everybody without one: 1,189 refused and 67 accepted purchases on the live site in nine hours, 92 of 98 players without a ticket.
+- **Room Deco 1:1** (`world/roomEdit.ts`, `RoomRenderer`, `ui/roomView.ts`): a finger on a thing moves the thing, not the room; ring of buttons, coloured cells, things on tables (`superpose`), the original's drawer, slots and SHOP button. Before, a table moved on the web lost what stood on it; no live room was harmed (checked 2026-12-29).
+- **Floors** came from the wrong folder (`arts_item_interior_` for `arts_item_tile_`), so no room on the web ever showed its own.
+- **What's NEW** (`ui/screens/news.ts`): the feed first, the bell for the notifications, every row leads somewhere, a Heart can go back, stickers on entries, red dots are put out.
+
+**The owner wants the original's behaviour (2026-12-29): ask BEFORE deviating, never decide it alone.** Room Deco (select first, then drag; every way out through the slots), the bell list, the Face Shop with its three steps (`ui/faceShop.ts`) and the ticket shop follow it. Left out with the owner's word: Select (the Select Shop) and Story World in Room Deco's SHOP, for Cherry has no data for them. The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
+
+**Not tested:** a real phone; sounds by ear; an app player looking at a room with things stacked on the web; the friend request button in the bell list; hot posts and shared entries in the feed.
+
+---
+
 ## PLAN.md as of 2026-12-29 (state, gaps and phases 0 to 5)
 
 Moved here when PLAN.md was shortened. Verbatim, one heading level lower. Where it differs from today's files, those are right: it still names a WebGL2 renderer and a Service Worker, which were never kept.

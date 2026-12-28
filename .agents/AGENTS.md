@@ -134,7 +134,7 @@ Use the MCP tools available in the environment instead of ad-hoc CLI guesswork:
 - **Python isolation:** If helper scripts are needed, use a project-local `.venv` (git-ignored), never global host Python; IDAPython runs inside `ida-mcp`.
 - **Tool installation:** Ask before installing new global tools.
 - **Local lab (2026-12-28, all under `%TEMP%\opencode\strawberry\`, never in Git):** `bucket\` is a local asset bucket copied from the read-only archives. `cherry-lab\data\cloudflare.json` = `{"local_dir":"<bucket>"}` and `config\streaming.json` = `{"enabled":true}` make the lab Cherry serve the original catalog, so shops, gacha and thumbnails have content. `mapart.mjs` copies the art of every object on the maps (without it the pond and fences are missing). If start-up stops on "has no art", `fill.mjs` / `packs.mjs` / `addart.py` add the missing originals; delete `cache\static\.items.json` after adding items. Bridge: `-upstream-https https://127.0.0.1:28443 -upstream-insecure-tls -ui-assets-dir bucket\static\ui -sound-dir bucket\static\sound -avatar-data-dir avatar-data`. Two players in one browser: open one at `127.0.0.1` and one at `localhost` (separate cookies). Money: `POST 127.0.0.1:28099/admin/grant`. A hidden browser window pauses `requestAnimationFrame`; check `document.visibilityState` before calling a blank canvas a bug.
-- **Lab scripts:** `lab.ps1` (Cherry), `bridge.ps1`, `bridge-wifi.ps1 -Address <ip>`, `layout.mjs` (prints a `.plist`), `frames.js` (frames for a background test tab), `tools\` (scripted browsers, scenes without a server; its `README.txt`), `release\pack.sh` (update package); see the handoff block in PLAN.
+- **Lab scripts:** `lab.ps1` (Cherry), `bridge.ps1`, `bridge-wifi.ps1 -Address <ip>`, `layout.mjs` (prints a `.plist`), `frames.js` (frames for a background test tab), `tools\` (scripted browsers, scenes without a server; its `README.txt`), `release\server\` (copies of the update scripts on the server); see the handoff block in PLAN.
 - **Private scratch:** All temporary extractions, IDA copies, lab Cherry instances, screenshots, and logs live under `%TEMP%\opencode\strawberry\` (never inside any repository).
 
 ---
@@ -159,7 +159,7 @@ Mark every behavioral/protocol/rendering claim in docs and specs:
   4. Implement clean-room Go bridge + TypeScript frontend code with unit tests (including golden binary-parser/codec tests where possible without committing LINE assets).
   5. Verify visually and functionally in `charlotte` across desktop + mobile/tablet viewports against an isolated local Cherry instance, checking console/network logs for zero errors.
   6. Update `.agents/{AGENTS,PLAN,REFERENCE,CONTRACT}.md` as the final step.
-- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2026-12-28):**
+- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2026-12-29):**
   - `scripts/check-repo.ps1` passes (zero forbidden binary/asset/secret files staged or tracked, `.opencode/line-play-artifacts` confirmed ignored)
   - `gofmt -l cmd internal` empty, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...`
   - Web typecheck (`tsc --noEmit`), Vitest unit tests (`vitest run`), production Vite bundle build
