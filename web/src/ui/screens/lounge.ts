@@ -1,3 +1,5 @@
+import { sendReport } from '../../net/safety';
+import { reportAvatar } from '../report';
 import { soundEngine } from '../../audio/soundEngine';
 import { resolveAssetUrl } from '../../net/urls';
 import type { PushNotification } from '../../net/sessionWs';
@@ -95,10 +97,16 @@ function roomScreen(room: Room): Screen {
             const mine = m.senderId === me;
             return `<div class="sb-msg-row" data-mine="${mine}">${mine ? '' : face(m.profileUrl, host)}<div>
               ${mine ? '' : `<button class="lp-link" type="button" data-aid="${esc(m.senderId)}">${esc(m.nickname)}</button>`}
-              <div class="sb-msg-col"><div class="sb-msg-bubble">${m.msgType === 0 ? esc(m.msg) : 'Sticker'}</div><span class="sb-msg-meta">${esc(when(String(m.msgTimeSec * 1000)))}</span></div></div></div>`;
+              <div class="sb-msg-col"><div class="sb-msg-bubble">${m.msgType === 0 ? esc(m.msg) : 'Sticker'}</div><span class="sb-msg-meta">${esc(when(String(m.msgTimeSec * 1000)))}</span>${mine ? '' : `<button class="lp-link" type="button" data-report="${m.msgSn}">Report</button>`}</div></div></div>`;
           })
           .join('');
         openProfiles(box, host);
+        box.querySelectorAll<HTMLElement>('[data-report]').forEach((b) =>
+          b.addEventListener('click', () => {
+            const m = log.get(Number(b.dataset.report))!;
+            void reportAvatar(m.senderId, m.nickname, (c) => sendReport(m.senderId, { kind: 'tchat', ref: String(id), line: m.msgSn }, c));
+          }),
+        );
         if (atEnd || last === 0) box.scrollTop = box.scrollHeight;
       };
       show();

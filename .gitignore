@@ -9,6 +9,11 @@
 /out/
 /dist/
 /local/
+
+# Operator art folders, if they are kept inside the repository
+/ui-assets/
+/ui_assets/
+cherry_closet/
 .opencode/
 
 # LINE PLAY binaries, assets, and reverse-engineering databases

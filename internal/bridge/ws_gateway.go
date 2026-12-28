@@ -185,6 +185,8 @@ func (s *Server) handleWSGateway(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	go watchBrowser(ctx, ws, browserPingEvery, browserPingWait, cancel)
+
 	errCh := make(chan error, 2)
 
 	// TCP → WS binary frame relay.

@@ -357,6 +357,8 @@ export class SquareClient {
   private loggedIn = false;
   private closedByUser = false;
   private pendingEnter: (() => void) | null = null;
+  /** The entry waiting for the login is a return to a Square this page was in. */
+  private returning = false;
   private waiting: Array<{ msgid: number; done: (b: Uint8Array) => void; fail: (e: Error) => void }> = [];
 
   constructor(cb: SquareClientCallbacks) {
@@ -397,11 +399,9 @@ export class SquareClient {
       this.handleFrame(new Uint8Array(ev.data));
     };
 
-    ws.onerror = () => {
-      this.cb.onStatus('error', 'Square gateway connection error');
-    };
-
     ws.onclose = () => {
+      if (this.ws !== ws) return; // replaced meanwhile
+      this.ws = null;
       this.loggedIn = false;
       this.dropWaiting();
       if (!this.closedByUser) {
@@ -426,7 +426,6 @@ export class SquareClient {
       }
       this.ws = null;
     }
-    this.cb.onStatus('disconnected');
   }
 
   isReady(): boolean {
@@ -437,8 +436,9 @@ export class SquareClient {
     this.sendData(1, new Uint8Array(0));
   }
 
-  enterSquare(themeId: number, squareCode?: number): void {
+  enterSquare(themeId: number, squareCode?: number, returning = false): void {
     if (!this.loggedIn) {
+      this.returning = returning;
       this.pendingEnter = () => this.enterSquare(themeId, squareCode);
       if (!this.ws || this.ws.readyState > WebSocket.OPEN) {
         this.connect();
@@ -566,7 +566,10 @@ export class SquareClient {
           this.requestThemeList();
           const enter = this.pendingEnter;
           this.pendingEnter = null;
-          enter?.();
+          // After a lost connection the server keeps the place for a while (cr_room_enter_resume_req).
+          if (this.returning && res === SQUARE_LOGIN_RESUME) this.sendData(3, new Uint8Array(0));
+          else enter?.();
+          this.returning = false;
         } else {
           this.cb.onStatus('error', `Square login failed (${res})`);
         }

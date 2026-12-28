@@ -2,6 +2,7 @@ import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
 import { fetchAvatarInfo } from '../net/avatarApi';
+import { gardenButtons } from '../net/gameApi';
 import {
   BUTLER_AID,
   FOOTPRINT_ALREADY_LEFT,
@@ -20,6 +21,9 @@ import { art, errorText, esc, icon, keepFocus } from './dom';
 import { GardenRenderer, classifyGardenNpc, type GardenNpcLabel } from '../world/gardenRenderer';
 
 export interface GardenControllerDeps {
+  /** The connection fell; the shell enters again. */
+  onLost: () => void;
+  onLink: (linkType: string, detail: string) => void;
   cdnHost: () => string;
   onBalanceChanged: () => void;
   onNavigateTab: (tab: 'room' | 'square' | 'dm') => void;
@@ -119,6 +123,7 @@ export class GardenController {
           if (actor.aid === BUTLER_AID) this.deps.onButler();
           else this.deps.onProfile(actor.aid);
         },
+        onButton: (b) => this.deps.onLink(b.linkType, b.detail),
       });
       this.renderer.setCdnHost(this.deps.cdnHost());
     }
@@ -127,9 +132,8 @@ export class GardenController {
       this.client = new GardenGatewayClient({
         onStatus: (st, detail) => {
           this.wsStatus = st;
-          if (st === 'error' && detail) {
-            this.setNotice('err', detail);
-          }
+          if (st === 'error' && detail) this.setNotice('err', detail);
+          if (st === 'disconnected') this.deps.onLost();
           this.renderOverlay();
         },
         onEnter: (info) => {
@@ -203,6 +207,7 @@ export class GardenController {
     }
 
     this.renderOverlay();
+    void gardenButtons().then((b) => this.renderer?.setButtons(b), () => undefined);
     void this.loadSelfAvatarAndConnect(desiredOwner);
   }
 

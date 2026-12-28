@@ -73,7 +73,6 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 - Lucky Spin and Jackpot Spin (`ui/screens/spin.ts`), free daily play, Gem and Cash wheels, odds in the Item List.
 - Lounge Chat (`ui/screens/lounge.ts`), Circle room with points, missions, skins, upgrade, roles and invites (`net/circleRoom.ts`, `ui/screens/circleRoom.ts`), Treasure World with all ten square types, quests, missions, ranking and rewards (`net/treasure.ts`, `ui/screens/treasure.ts`). Circle and Treasure World share `net/gateway.ts` (`AgentLink`).
 - Butler skins and Voice Collection (`ui/screens/garden.ts`, `net/zip.ts`).
-- MENU rows Lucky Spin, Jackpot Spin, Lounge Chat and Treasure World use the server's `/cherry/menu/` pictures: no archive has originals. They are not on the user's MENU screenshot.
 - Fixed on the way: map packs of versions 2014-02-07, 2016-11-25 and 2017-07-28 were refused, so older Squares and all Circle rooms had no map; a Garden request sent while the Garden reloaded was dropped by the server and timed out.
 - Not reached in the lab: a finished Circle point step or mission claim, the season-end screen of Treasure World, the broken-link resume of a Circle room, a full exchange square's Gem reset.
 
@@ -88,10 +87,28 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 **Fourth batch, 2026-12-28, done `[V]` in the lab with two players:** Boss Raid on Treasure Island (`net/boss.ts`, `ui/bossRaid.ts`): BOSS! sign, waiting room with ready, stickers, removing a member and inviting friends (accepted from any page), the battle, its result pages, the Boss Fish book page. Space or Enter presses at the float.
 - The daily tries, the boss and the rewards are Cherry's. Entering the waiting room already costs a try.
 - Not built: the combo counter (Cherry sends `ComboApproxMs` 0, with which the original never counts past 1), the souvenir photo, changing the pole in the waiting room. The refill of tries for Gems is written but untested: Cherry's `reset_gems` is 0.
-- Boss Coins have no use yet: the exchange (cr52, cr53, Cherry `square_exchange.go`) is next.
 - Square invitations (`FIR`) can be accepted; sending one from a Square is not built.
 
-**User decisions 2026-12-28:** goal is feature parity with the official clients. Leave out of MENU: VIP, Charge, Notices, LINE Official Account, Fashionistas Unite!, Cherry's Special Lesson, Cherry's Tips. Leave out of SHOP: Story, Select.
+**Fifth batch, 2026-12-28, done `[V]` in the lab:**
+- MENU, SHOP and Event come from Cherry; so do the Garden event buttons (`home/integrated/info`), the login popups (`popup/isExists`, `popup/list`), the creation categories and the content versions in download addresses (`net/versions.ts`).
+- First-launch tutorial, Cherry's closet (`ui/intro.ts`), for an account without an avatar; once per browser tab until the avatar exists.
+- Animated items (`.aniproj` of furniture, Garden parts and map props) in Garden, Square and rooms.
+- A scene whose connection falls (locked phone) enters again by itself (`recoverScene` in `main.ts`); a Square takes the server's reserved place back (cr3).
+- Leaving the Square page leaves the Square, so others no longer see the avatar; opening the page again goes back to it.
+- `user-verified` on an iPhone over Wi-Fi (Safari): sound, screen edges, typing above the keyboard, touch, coming back after a lock (the Garden error found there is fixed; the fix itself is not yet checked on the phone).
+
+**Sixth batch, 2026-12-28, done `[V]` in the lab:**
+- Safety: report a player from a profile, chat, Lounge, Square, Room Party, Diary entry, comment, guestbook entry or reply (`net/safety.ts`, `ui/report.ts`); block, unblock and the Blocked list.
+- Diary: share an entry, delete comments, answer and delete guestbook messages. Friends: My Pins, official accounts (when Cherry lists some).
+- Profile: name, Status Message, badge and Diary profile (`ui/screens/profile.ts`); Worn items with purchase; Wish List (only items on sale can be added).
+- Recycle (Closet > Recycle, `ui/screens/sell.ts`), Minipet Book (Shop > Pets), Delete Avatar (Settings), Boss Coin exchange on Treasure Island. Avatar Birthday gift: built, not tested (no lab avatar is a year old).
+- The bridge pings browsers every 15 s (`ws_watch.go`): a phone that vanished leaves its room within half a minute. A Room Party is joined again after a lost connection.
+
+**Open decision:** profile and room pictures are not uploaded from Strawberry yet; how to do it is with the owner. Until then a player without a photo is shown by Cherry's own drawing (`wholeProfile`).
+
+**What Cherry offers and this client does not use yet:** Riding Pet race and Ride Points (LINE City), LINE Stadium soccer, sending Square invitations, butler memories and special orders, Avatar Pic frames, Style Magazine, who sent hearts, chat stickers and photos. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
+
+**User decisions 2026-12-28:** goal is feature parity with the official clients. **MENU, SHOP and Event show exactly what Cherry serves** (`GET /v4/home/list/ext/…`, `/v4/home/sublist/shop/…`, `/v4/noti/event/…`): cells, order, names and pictures. Never add, drop or rename a cell in Strawberry; change Cherry's list instead. Only the Profile cell is the client's own, as in the original. A link without a screen here answers "Coming soon."
 
 **Parity gaps, next in order:**
 1. Event (MENU) is built and reads `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; Cherry still answers an empty list and the user will populate it. Row keys used: `title`, `description`, `image`, `eventPeriodTxt`, `linkType` (`goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`; unknown names show but do not open).
@@ -99,7 +116,7 @@ Repo was clean at `b9b6b65` (= `origin/main`), Cherry and Raspberry untouched. C
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
 4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
 5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
-6. The Boss Coin exchange; Square race, soccer; selling items back; profile picture and profile editing.
+6. Square race, soccer; selling items back; profile picture and profile editing.
 7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 
 ---

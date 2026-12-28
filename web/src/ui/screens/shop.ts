@@ -7,6 +7,7 @@ import {
   gachaList,
   giftItems,
   interiorItems,
+  petBook,
   petItems,
   playGacha,
   priceOf,
@@ -123,7 +124,7 @@ const buyInterior = async (r: ShopRow, host: ScreenHost): Promise<void> => {
 
 export const interiorShop = tileShop('Interior', ROOM_TABS, interiorItems, buyInterior);
 
-export const petShop = tileShop(
+const petTiles = tileShop(
   'Pets',
   [
     ['UDOGINT', 'Dog'],
@@ -139,6 +140,44 @@ export const petShop = tileShop(
     await purchase(host, [r], () => buyRows('interior', [r]), 'Purchase complete!\nTry placing a pet item in your room and call over your new furry friend.');
   },
 );
+
+export const petShop: Screen = {
+  title: petTiles.title,
+  draw(body, host) {
+    void petTiles.draw(body, host);
+    body.insertAdjacentHTML('afterbegin', '<button class="lp-bar" type="button" data-book><span>Minipet Book</span></button>');
+    body.querySelector('[data-book]')!.addEventListener('click', () => host.open(petBookScreen));
+  },
+};
+
+/** The pet book: every species, and which of them live here. */
+export const petBookScreen: Screen = {
+  title: 'Minipet Book',
+  draw(body, host) {
+    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>';
+    const [bar, grid] = [...body.children] as HTMLElement[];
+    let current = '';
+    const show = async (kind: string) => {
+      current = kind;
+      grid.innerHTML = '<div class="sb-empty">Loading</div>';
+      try {
+        const rows = await petBook(kind);
+        if (current !== kind) return;
+        grid.innerHTML = rows.length
+          ? rows
+              .map((p) => {
+                const mine = p.petId !== '0' || p.interiorOwnYn;
+                return `<figure class="lp-shop-tile" data-locked="${!mine}"><span class="lp-shop-art">${itemArt(p.skinCode, host.game.cdnHost())}</span><b>${esc(p.petName || p.raceNm)}</b><span class="lp-price">${p.petId !== '0' ? `Lv. ${p.level}` : mine ? 'Owned' : '-'}</span></figure>`;
+              })
+              .join('')
+          : '<div class="sb-empty">Empty</div>';
+      } catch (err) {
+        if (current === kind) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+      }
+    };
+    tabs(bar, [['MYPET', 'My Pets'], ['UDOG', 'Dog'], ['UCAT', 'Cat'], ['URIDE', 'Ride']], (id) => void show(id));
+  },
+};
 
 export const setShop = tileShop('Sets', [['', 'All']], roomSets, async (r, host) => {
   await purchase(host, [r], () => buySet(r));
@@ -297,48 +336,20 @@ function gachaResult(rewards: GachaReward[]): Screen {
   };
 }
 
-interface GridEntry {
+export interface GridEntry {
   label: string;
-  /** Original icon file below `/ui_assets/`. */
+  /** Address of the picture, or an original icon file below `/ui_assets/`. */
   icon: string;
   run: (host: ScreenHost) => void;
 }
-
-const closeAnd = (run: (host: ScreenHost) => void) => (host: ScreenHost) => {
-  host.close();
-  run(host);
-};
-
-/** The rows of the original SHOP screen that the server sells something in. Story and Select have no content there. */
-const SHOPS: readonly GridEntry[] = [
-  { label: 'Gacha', icon: 'mdsp_icn_img/460_dp', run: (h) => h.open(gachaShop) },
-  { label: 'Color Shop', icon: 'hmmn_icn_img/986_dp', run: closeAnd((h) => h.game.studio('dye')) },
-  { label: 'Colorant\nBase Items', icon: 'hmmn_icn_img/990_dp', run: (h) => h.open(baseItemShop) },
-  { label: 'Gifts', icon: 'mdsp_icn_img/464_dp', run: (h) => h.open(giftShop) },
-  { label: 'Pets', icon: 'mdsp_icn_img/467_dp', run: (h) => h.open(petShop) },
-  { label: 'Fashion', icon: 'mdsp_icn_img/462_dp', run: closeAnd((h) => h.game.studio('fashion')) },
-  { label: 'Face', icon: 'mdsp_icn_img/463_dp', run: closeAnd((h) => h.game.studio('faceshop')) },
-  { label: 'Interior', icon: 'mdsp_icn_img/465_dp', run: (h) => h.open(interiorShop) },
-  { label: 'Sets', icon: 'mdsp_icn_img/466_dp', run: (h) => h.open(setShop) },
-  { label: 'Remodel', icon: 'mdsp_icn_img/568_dp', run: (h) => h.open(remodelShop) },
-];
 
 /** Icon buttons with captions, as on the MENU and SHOP boards. */
 export function iconGrid(host: ScreenHost, entries: readonly GridEntry[]): HTMLElement {
   const nav = document.createElement('nav');
   nav.className = 'lp-icon-grid';
   nav.innerHTML = entries
-    .map((e) => `<button type="button">${art(e.icon.startsWith('/') ? e.icon : `/ui_assets/${e.icon}.png`)}<span>${esc(e.label)}</span></button>`)
+    .map((e) => `<button type="button">${!e.icon ? '' : art(/^(\/|https?:)/.test(e.icon) ? e.icon : `/ui_assets/${e.icon}.png`)}<span>${esc(e.label)}</span></button>`)
     .join('');
   [...nav.children].forEach((b, i) => b.addEventListener('click', () => entries[i].run(host)));
   return nav;
 }
-
-export const shopMenu: Screen = {
-  title: 'SHOP',
-  draw(body, host) {
-    const grid = iconGrid(host, SHOPS);
-    grid.classList.add('lp-shop-menu');
-    body.append(grid);
-  },
-};

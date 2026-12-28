@@ -59,6 +59,7 @@ const FASHION_TABS = [
 
 export interface DressupCallbacks {
   onPurchase: () => void;
+  onRecycle: () => void;
   cdnHost: () => string;
   onAppearanceChange: (appearance: AvatarAppearance) => void;
   onBalanceChange: (gems: number) => void;
@@ -660,11 +661,11 @@ export class DressupController {
     if (!this.container) return;
     const cat = this.creationCatalog?.[this.createSex];
     const sets: CreationSetItem[] = cat?.SET?.items ?? [];
-    const prefix = this.createSex;
-    const catTabs =
-      this.createSex === 'A'
-        ? ['SET', 'AEYE', 'AFACE', 'AMOUTH', 'AEAR', 'ANOSE', 'ATAIL', 'DRESS']
-        : ['SET', `${prefix}EYE`, `${prefix}BROW`, `${prefix}NOSE`, `${prefix}MOUTH`, `${prefix}FHAIR`, `${prefix}ETC`, 'DRESS'];
+    // The original's order; a category only the server's catalogue knows comes last.
+    const order = ['SET', 'EYE', 'BROW', 'FACE', 'NOSE', 'MOUTH', 'EAR', 'TAIL', 'FHAIR', 'ETC', 'DRESS'];
+    const part = (key: string) => (key === 'SET' || key === 'DRESS' ? key : key.slice(1));
+    const place = (key: string) => (order.indexOf(part(key)) + order.length + 1) % (order.length + 1);
+    const catTabs = Object.keys(cat ?? {}).sort((a, b) => place(a) - place(b));
 
     let gridHtml = '';
     if (this.createTab === 'SET') {
@@ -720,7 +721,7 @@ export class DressupController {
               ${catTabs
                 .map(
                   (t) =>
-                    `<button class="sb-cat-btn" data-create-tab="${esc(t)}" data-active="${this.createTab === t}">${PART_LABELS[t.replace(/^[MFA]/, '')] ?? PART_LABELS[t]}</button>`,
+                    `<button class="sb-cat-btn" data-create-tab="${esc(t)}" data-active="${this.createTab === t}">${esc(PART_LABELS[part(t)] ?? part(t))}</button>`,
                 )
                 .join('')}
             </div>
@@ -843,6 +844,7 @@ export class DressupController {
           })
           .join('')}
       </div>
+      <button id="closet-btn-recycle" class="lp-link" type="button">Recycle</button>
       <div class="sb-item-grid">
         ${
           filtered.length > 0
@@ -861,8 +863,15 @@ export class DressupController {
     `;
   }
 
+  /** After a sale: what is left in the closet. */
+  async refreshCloset(): Promise<void> {
+    await this.loadClosetAndAvatar();
+    this.render();
+  }
+
   private bindClosetEvents(): void {
     if (!this.container) return;
+    this.container.querySelector('#closet-btn-recycle')?.addEventListener('click', () => this.cb.onRecycle());
     this.container.querySelectorAll<HTMLButtonElement>('[data-closet-filter]').forEach((b) => {
       b.addEventListener('click', () => {
         this.closetFilter = b.dataset.closetFilter ?? 'ALL';

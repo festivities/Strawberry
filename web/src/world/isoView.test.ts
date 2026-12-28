@@ -103,3 +103,14 @@ describe('speech bubble text', () => {
     expect(wrapText('', 5, m)).toEqual(['']);
   });
 });
+
+describe('item animations', () => {
+  it('reads where the looping symbols of an item stand', () => {
+    const head = Array.from({ length: 41 }, (_, i) => ({ 1: '1', 4: '2', 5: '1', 18: '65' })[i] ?? '0');
+    const info = parseInteriorInfo([...head, '2', 'a.png', 'b.png', '2', '0', '1', '43.0', '101.0', '8', '0', '0', '3', '0', '57.5', '101.0', '13', '0', '0', '0', '0', ''].join(';'))!;
+    expect(info.anis).toEqual([
+      { dir: 0, depth: 1, x: 43, y: 101, symbol: 'IA_8' },
+      { dir: 3, depth: 0, x: 57.5, y: 101, symbol: 'IA_13' },
+    ]);
+  });
+});

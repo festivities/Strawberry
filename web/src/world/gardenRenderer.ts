@@ -8,6 +8,8 @@ import {
   type FootprintPadState,
   type GardenNpc,
 } from '../net/gardenWs';
+import { EffectSet } from '../avatar/effects';
+import { animationUrl } from '../net/versions';
 import { IsoView, WORLD_FONT, type IsoActor, type PlacedObject } from './isoView';
 import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx } from './iso';
 
@@ -41,7 +43,7 @@ export function classifyGardenNpc(npc: GardenNpc, isOwner: boolean, fp: Footprin
       };
   }
   if (npc.npcIndex === NPC_FISH_SPOT || npc.serial === 103 || npc.serial >= 120) {
-    return { kind: 'fish', title: 'Fishing', icon: '/arts_animation_en_00001/world_icon/fish_icon_fish.png', actionType: 40 };
+    return { kind: 'fish', title: 'Fishing', icon: animationUrl('world_icon/fish_icon_fish.png'), actionType: 40 };
   }
   if (npc.serial === 101 || npc.hostCode.startsWith('GUET') || npc.hostCode.startsWith('GUES')) {
     return { kind: 'essence', title: 'Drops', icon: '/garden01/items/item110000.png', actionType: 41 };
@@ -52,7 +54,16 @@ export function classifyGardenNpc(npc: GardenNpc, isOwner: boolean, fp: Footprin
   return { kind: 'decor', title: '' };
 }
 
+/** A button the operator put into the Garden; `icon` names a symbol, `<file>/<symbol>` or one of `icon_effect`. */
+export interface GardenButton {
+  icon: string;
+  label: string;
+  linkType: string;
+  detail: string;
+}
+
 export interface GardenRendererCallbacks {
+  onButton: (button: GardenButton) => void;
   onNpcTap: (npc: GardenNpc, label: GardenNpcLabel) => void;
   onActorTap: (actor: IsoActor) => void;
 }
@@ -78,6 +89,8 @@ export class GardenRenderer extends IsoView {
   private isOwner = true;
   private footprintPad: FootprintPadState = { viewIcon: false, newCount: 0, resetUnix: 0 };
   private npcs: NpcObject[] = [];
+  private buttons: GardenButton[] = [];
+  private readonly buttonArt = new Map<string, EffectSet>();
   private npcBoxes = new Map<GardenNpc, { x: number; y: number; w: number; h: number }>();
 
   constructor(canvas: HTMLCanvasElement, cb: GardenRendererCallbacks) {
@@ -94,6 +107,28 @@ export class GardenRenderer extends IsoView {
       return { npc, code: npc.hostCode, tx: Math.round(t.tx), ty: Math.round(t.ty), dir: npc.dir };
     });
     if (mapStem) void this.loadMap('garden', mapStem);
+  }
+
+  setButtons(buttons: GardenButton[]): void {
+    this.buttons = buttons;
+  }
+
+  /** The right-hand event column of the own Garden (`NaGardenEventManager::ShowEventAniButton` 0x1f862ec). */
+  private drawButtons(ctx: CanvasRenderingContext2D, now: number): void {
+    if (!this.isOwner) return;
+    this.buttons.forEach((b, i) => {
+      const [file, symbol] = b.icon.includes('/') ? b.icon.split('/') : ['icon_effect', b.icon];
+      let art = this.buttonArt.get(file);
+      if (!art) this.buttonArt.set(file, (art = new EffectSet(this.cache, () => this.cdnHost, `${file}.aniproj`, `${file}/`)));
+      const x = this.width - 44;
+      const y = 190 + i * 84;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(0.5, 0.5);
+      art.draw(ctx, symbol, now);
+      ctx.restore();
+      this.addHitBox(x - 38, y - 38, 76, 76, () => this.cb.onButton(b));
+    });
   }
 
   setFootprintPad(fp: FootprintPadState): void {
@@ -156,6 +191,7 @@ export class GardenRenderer extends IsoView {
 
   /** Icon buttons over the spots a player can use, in the original's white rounded style. */
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    this.drawButtons(ctx, now);
     const near = this.actors.get(this.localAid);
     for (const { npc } of this.npcs) {
       const label = classifyGardenNpc(npc, this.isOwner, this.footprintPad);

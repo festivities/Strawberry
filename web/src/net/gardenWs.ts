@@ -333,11 +333,6 @@ export class GardenGatewayClient {
       }
     });
 
-    ws.addEventListener('error', () => {
-      if (this.ws === ws) {
-        this.cb.onStatus('error', 'Garden gateway error');
-      }
-    });
   }
 
   disconnect(): void {

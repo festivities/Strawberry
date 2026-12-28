@@ -1,18 +1,26 @@
 import {
   bestPosts,
+  canShare,
   commentDiary,
   diaryComments,
   diaryPosts,
+  eraseComment,
   eraseDiary,
+  eraseGuestbook,
+  eraseReply,
   guestbook,
   likeDiary,
+  replyGuestbook,
+  shareDiary,
   uploadDiaryPhoto,
   writeDiary,
   writeGuestbook,
   type DiaryPost,
 } from '../../net/gameApi';
 import { formatChatTime, resolveProfilePhotoUrl } from '../../net/socialApi';
+import { sendReport, type Subject } from '../../net/safety';
 import { art, ask, errorText, esc, icon, tell } from '../dom';
+import { reportAvatar } from '../report';
 import { tabs, type Screen, type ScreenHost } from './host';
 
 export const when = (ms: string): string => formatChatTime(Math.floor(Number(ms) / 1000));
@@ -28,16 +36,27 @@ const attempt = async (run: () => Promise<unknown>): Promise<boolean> => {
   }
 };
 
+/** The entry a post shares, or the note that it is gone. */
+function shared(p: DiaryPost): string {
+  const s = p.diaryScrap;
+  if (!s) return '';
+  if (s.status !== 0) return '<blockquote class="lp-scrap">This diary has been deleted.</blockquote>';
+  return `<blockquote class="lp-scrap">${s.imageLocationType !== 'none' && s.imageUrl ? art(photo(s.imageUrl), 'lp-post-photo') : ''}<button class="lp-link" type="button" data-act="original">${esc(s.avatarName)}</button><p>${esc(s.content)}</p></blockquote>`;
+}
+
+const report = (aid: string, name: string, subject: Subject): Promise<boolean> => reportAvatar(aid, name, (c) => sendReport(aid, subject, c));
+
 function postCard(p: DiaryPost, me: string): string {
   return `
     <article class="lp-post" data-no="${esc(p.diaryNo)}">
       <header><strong>${esc(p.nickname)}</strong><time>${esc(when(p.regDate))}${p.openState === 'public' ? '' : ' · Private'}</time>
-        ${p.avatarId === me ? `<button class="lp-link" type="button" data-act="erase">Delete</button>` : ''}
+        ${p.avatarId === me ? `<button class="lp-link" type="button" data-act="erase">Delete</button>` : '<button class="lp-link" type="button" data-act="report">Report</button>'}
       </header>
-      ${p.blind ? '<p class="sb-hint">Hidden Diary entry</p>' : `${p.images.map((i) => art(photo(i.imageUrl), 'lp-post-photo')).join('')}<p>${esc(p.content)}</p>`}
+      ${p.blind ? '<p class="sb-hint">Hidden Diary entry</p>' : `${p.images.map((i) => art(photo(i.imageUrl), 'lp-post-photo')).join('')}<p>${esc(p.content)}</p>${shared(p)}`}
       <footer>
         <button type="button" data-act="like" aria-pressed="${p.myLikeType > 0}">${icon('diary2_profile_heart')}<span>${p.likeCount}</span></button>
         <button type="button" data-act="comments">${icon('home_380_icon_chat')}<span>${p.commentCount}</span></button>
+        ${p.avatarId !== me && p.openState === 'public' && !p.blind ? `<button type="button" data-act="share">Share${p.scrapCount ? ` ${p.scrapCount}` : ''}</button>` : ''}
       </footer>
     </article>`;
 }
@@ -94,6 +113,11 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string): Promis
       post.myLikeType = on ? 1 : 0;
       post.likeCount += on ? 1 : -1;
       draw();
+    } else if (btn.dataset.act === 'report') void report(post.avatarId, post.nickname, { kind: 'diary', ref: post.diaryNo });
+    else if (btn.dataset.act === 'original') host.open(diaryScreen(post.diaryScrap!.avatarId, post.diaryScrap!.avatarName));
+    else if (btn.dataset.act === 'share') {
+      if (!(await canShare(post).catch(() => false))) await tell('An error has occurred. Please try again.');
+      else host.open(shareScreen(post));
     } else if (btn.dataset.act === 'erase') {
       if (!(await ask('If you delete your diary, all photos \nand comments will be deleted. \nAre you sure you want to delete it?'))) return;
       if (!(await attempt(() => eraseDiary(post)))) return;
@@ -102,6 +126,23 @@ async function entries(page: HTMLElement, host: ScreenHost, aid: string): Promis
     }
   };
 }
+
+const shareScreen = (post: DiaryPost): Screen => ({
+  title: 'Share',
+  draw(body, host) {
+    body.innerHTML = `
+      <form class="lp-form">
+        <textarea class="sb-input" name="text" rows="4" maxlength="2000" aria-label="Diary Entry" placeholder="Record your thoughts in your Diary♪"></textarea>
+        <blockquote class="lp-scrap">${post.images.map((i) => art(photo(i.imageUrl), 'lp-post-photo')).join('')}<strong>${esc(post.nickname)}</strong><p>${esc(post.content)}</p></blockquote>
+        <button class="lp-btn lp-btn-coral" type="submit">Share</button>
+      </form>`;
+    body.querySelector('form')!.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = String(new FormData(e.target as HTMLFormElement).get('text') ?? '').trim();
+      if (await attempt(() => shareDiary(post, host.game.aid(), text))) host.back();
+    });
+  },
+});
 
 const writeScreen: Screen = {
   title: 'Diary Entry',
@@ -138,17 +179,29 @@ function commentScreen(post: DiaryPost): Screen {
   return {
     title: 'Comment',
     async draw(body, host) {
+      const me = host.game.aid();
       const { items } = await diaryComments(post);
       body.innerHTML = `
         <div class="lp-list lp-grow">${
           items.length
             ? items
-                .map((c) => `<div class="lp-row lp-row-text"><button class="lp-link" type="button" data-aid="${esc(c.avatarId)}">${esc(c.nickname)}</button><p>${esc(c.content)}</p><time>${esc(when(c.regDate))}</time></div>`)
+                .map((c) => `<div class="lp-row lp-row-text"><button class="lp-link" type="button" data-aid="${esc(c.avatarId)}">${esc(c.nickname)}</button><p>${esc(c.content)}</p><time>${esc(when(c.regDate))}</time>${c.avatarId === me || post.avatarId === me ? `<button class="lp-link" type="button" data-erase="${esc(c.commentNo)}">Delete</button>` : ''}${c.avatarId === me ? '' : `<button class="lp-link" type="button" data-report="${esc(c.commentNo)}">Report</button>`}</div>`)
                 .join('')
             : '<div class="sb-empty">There aren’t any comments yet!</div>'
         }</div>
         <form class="sb-chat-composer"><input class="sb-input" name="text" maxlength="300" placeholder="Write a comment…" aria-label="Write a comment…" /><button class="lp-btn lp-btn-green" type="submit">Send</button></form>`;
       openProfiles(body, host);
+      body.querySelectorAll<HTMLElement>('[data-erase]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if ((await ask('Delete Comment')) && (await attempt(() => eraseComment(post, b.dataset.erase!)))) host.show();
+        }),
+      );
+      body.querySelectorAll<HTMLElement>('[data-report]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const c = items.find((x) => x.commentNo === b.dataset.report)!;
+          void report(c.avatarId, c.nickname, { kind: 'diary/comment', ref: c.commentNo, post: post.diaryNo });
+        }),
+      );
       body.querySelector('form')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const text = String(new FormData(e.target as HTMLFormElement).get('text') ?? '').trim();
@@ -162,6 +215,7 @@ async function guests(page: HTMLElement, host: ScreenHost, aid: string): Promise
   page.onclick = null;
   page.innerHTML = '<div class="sb-empty">Loading</div>';
   await attempt(async () => {
+    const me = host.game.aid();
     const { items } = await guestbook(aid);
     page.innerHTML = `
       <form class="lp-form"><input class="sb-input" name="text" maxlength="300" placeholder="Write a message in the guestbook." aria-label="Write in Guestbook" />
@@ -172,12 +226,34 @@ async function guests(page: HTMLElement, host: ScreenHost, aid: string): Promise
           ? items
               .map((g) => {
                 const pic = resolveProfilePhotoUrl(g.obsProfileImagePath, '');
-                return `<div class="lp-row lp-row-text"><span class="sb-ava-circle">${pic ? art(pic) : ''}</span><div><button class="lp-link" type="button" data-aid="${esc(g.guestAvtNo)}">${esc(g.guestNickname)}</button>${g.secret ? ' <small>Secret Message</small>' : ''}<p>${esc(g.content)}</p></div><time>${esc(when(g.regYmdt))}</time></div>`;
+                return `<div class="lp-row lp-row-text"><span class="sb-ava-circle">${pic ? art(pic) : ''}</span><div><button class="lp-link" type="button" data-aid="${esc(g.guestAvtNo)}">${esc(g.guestNickname)}</button>${g.secret ? ' <small>Secret Message</small>' : ''}<p>${esc(g.content)}</p>${(g.reply ?? [])
+                  .map(
+                    (r) =>
+                      `<p class="lp-answer"><b>${esc(r.replyNickname)}</b> ${esc(r.content)}${r.replyAvtNo === me || aid === me ? `<button class="lp-link" type="button" data-unreply="${esc(r.replyHistNo)}">Delete</button>` : ''}${r.replyAvtNo === me ? '' : `<button class="lp-link" type="button" data-report="${esc(r.replyHistNo)}" data-parent="${esc(g.guestHistNo)}">Report</button>`}</p>`,
+                  )
+                  .join('')}</div><time>${esc(when(g.regYmdt))}</time>${aid === me || g.guestAvtNo === me ? `<button class="lp-link" type="button" data-reply="${esc(g.guestHistNo)}">Write Back</button><button class="lp-link" type="button" data-erase="${esc(g.guestHistNo)}">Delete</button>` : ''}${g.guestAvtNo === me ? '' : `<button class="lp-link" type="button" data-report="${esc(g.guestHistNo)}">Report</button>`}</div>`;
               })
               .join('')
           : '<div class="sb-empty">There are no messages \nin this guestbook yet.</div>'
       }</div>`;
     openProfiles(page, host);
+    const again = (ok: boolean) => ok && void guests(page, host, aid);
+    const on = (key: string, run: (e: HTMLElement) => Promise<boolean>) =>
+      page.querySelectorAll<HTMLElement>(`[data-${key}]`).forEach((b) => b.addEventListener('click', () => void run(b).then(again)));
+    on('erase', async (b) => (await ask('Do you want to delete \nthis message?')) && (await attempt(() => eraseGuestbook(aid, b.dataset.erase!))));
+    on('unreply', async (b) => (await ask('Do you want to delete \nthis message?')) && (await attempt(() => eraseReply(aid, b.dataset.unreply!))));
+    on('reply', async (b) => {
+      host.open(answerScreen(aid, b.dataset.reply!));
+      return false;
+    });
+    on('report', async (b) => {
+      const parent = b.dataset.parent;
+      const entry = items.find((g) => g.guestHistNo === (parent ?? b.dataset.report))!;
+      const reply = entry.reply?.find((r) => r.replyHistNo === b.dataset.report);
+      if (parent && reply) await report(reply.replyAvtNo, reply.replyNickname, { kind: 'guestbookreply', ref: reply.replyHistNo, host: aid, parent });
+      else await report(entry.guestAvtNo, entry.guestNickname, { kind: 'guestbook', ref: entry.guestHistNo, host: aid });
+      return false;
+    });
     page.querySelector('form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = new FormData(e.target as HTMLFormElement);
@@ -186,6 +262,18 @@ async function guests(page: HTMLElement, host: ScreenHost, aid: string): Promise
     });
   });
 }
+
+const answerScreen = (host: string, entry: string): Screen => ({
+  title: 'Write Back',
+  draw(body, screens) {
+    body.innerHTML = '<form class="lp-form"><textarea class="sb-input" name="text" rows="4" maxlength="300" aria-label="Write Back"></textarea><button class="lp-btn lp-btn-green" type="submit">Send</button></form>';
+    body.querySelector('form')!.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = String(new FormData(e.target as HTMLFormElement).get('text') ?? '').trim();
+      if (text && (await attempt(() => replyGuestbook(host, screens.game.aid(), entry, text)))) screens.back();
+    });
+  },
+});
 
 /** `[data-aid]` buttons open that player's profile. */
 export function openProfiles(root: HTMLElement, host: ScreenHost): void {

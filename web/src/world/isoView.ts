@@ -7,6 +7,7 @@ import {
   InteriorSprites,
   decodePng,
   interiorFootprint,
+  interiorCorner,
   interiorOrigin,
   type InteriorSprite,
 } from './interior';
@@ -678,6 +679,28 @@ export abstract class IsoView {
 
   protected drawSprite(ctx: CanvasRenderingContext2D, sprite: InteriorSprite, o: PlacedObject): void {
     const c = this.tilePx(o.tx, o.ty);
+    const corner = interiorCorner(sprite.info, c.px, c.py);
+    // The item's own looping animations [S] `ArtsIn::CInObject::UpdateAnimationDir` 0x29f036c.
+    const animate = (depth: number) => {
+      for (const a of sprite.effects ? sprite.info.anis : []) {
+        if (a.dir !== o.dir || a.depth !== depth) continue;
+        const p = this.toScreen(corner.left + a.x, corner.bottom + a.y);
+        if (p.x < -200 || p.x > this.width + 200 || p.y < -200 || p.y > this.height + 200) continue;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(this.scale, this.scale);
+        sprite.effects!.draw(ctx, a.symbol, performance.now());
+        ctx.restore();
+      }
+    };
+    animate(0);
+    let middle = false;
+    const between = () => {
+      if (middle) return;
+      middle = true;
+      animate(1);
+      animate(3);
+    };
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
@@ -692,8 +715,11 @@ export abstract class IsoView {
       x1 = Math.max(x1, p.x + w);
       y1 = Math.max(y1, p.y);
       if (p.x > this.width || p.x + w < 0 || p.y < 0 || p.y - h > this.height) continue;
+      if (layer.layer === 1) between();
       this.blit(ctx, layer.img, layer.flip, p.x, p.y - h, w, h);
     }
+    between();
+    animate(2);
     if (x1 > 0 && x0 < this.width && y1 > 0 && y0 < this.height) this.onObjectDrawn(o, x0, y0, x1 - x0, y1 - y0);
   }
 

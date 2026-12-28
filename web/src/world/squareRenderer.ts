@@ -1,9 +1,9 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
-import { NPC_FISH_SHOP, NPC_FISHING_SPOT, type SquareNpc } from '../net/fishing';
+import { NPC_EXCHANGE, NPC_FISH_SHOP, NPC_FISHING_SPOT, type SquareNpc } from '../net/fishing';
 import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
-import { IsoView, type IsoActor } from './isoView';
+import { IsoView, uiImage, type IsoActor } from './isoView';
 import { dir4, tileKey, type Dir4, type WorldPoint } from './iso';
 
 // Map edge length by theme, used until the pack itself says so.
@@ -49,7 +49,7 @@ export class SquareRenderer extends IsoView {
   private whisperPartner = '';
   private npcs: SquareNpc[] = [];
   private readonly floats = new Map<string, Float>();
-  private readonly fishing = new EffectSet(this.cache, () => this.cdnHost, 'fish.aniproj', 'fish');
+  private readonly fishing = new EffectSet(this.cache, () => this.cdnHost, 'fish.aniproj', 'fish/');
 
   constructor(canvas: HTMLCanvasElement, cb: SquareRendererCallbacks) {
     super(canvas);
@@ -166,12 +166,12 @@ export class SquareRenderer extends IsoView {
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
     const size = 36;
     for (const n of this.npcs) {
-      if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_FISHING_SPOT) continue;
-      const img = marker();
+      if (n.kind !== NPC_FISH_SHOP && n.kind !== NPC_FISHING_SPOT && n.kind !== NPC_EXCHANGE) continue;
+      const img = n.kind === NPC_EXCHANGE ? uiImage('fishing_exchangeoffice_fishcoin_m') : marker();
       const p = this.toScreen(n.px, n.py);
       if (!img || p.x < -size || p.x > this.width + size || p.y < 0 || p.y > this.height + 80) continue;
       if (this.actors.get(this.localAid)?.pose) continue;
-      const y = p.y - 34 - (n.kind === NPC_FISH_SHOP ? 14 : 4) * (1 + Math.sin(now / 320) * 0.2);
+      const y = p.y - 34 - (n.kind === NPC_FISHING_SPOT ? 4 : 14) * (1 + Math.sin(now / 320) * 0.2);
       ctx.drawImage(img, p.x - size / 2, y - size / 2, size, size);
       this.addHitBox(p.x - 24, y - 24, 48, 48, () => this.approach(n));
     }

@@ -227,7 +227,7 @@ export async function toggleFriendBookmark(aid: string, remove: boolean): Promis
 }
 
 export async function fetchProfile(aid: string): Promise<AvatarProfile> {
-  const data = await jsonReq<{ result?: Partial<AvatarProfile> }>(
+  const data = await jsonReq<{ result?: Partial<AvatarProfile> & { wholeProfile?: string } }>(
     `/v4/profile/${encodeURIComponent(aid)}`,
   );
   const r = data.result ?? {};
@@ -249,7 +249,8 @@ export async function fetchProfile(aid: string): Promise<AvatarProfile> {
     birthday: r.birthday,
     bg: r.bg,
     profileImageUrl: r.profileImageUrl,
-    obsProfileImagePath: r.obsProfileImagePath,
+    // Without a photo: the server's own drawing of what the avatar wears now.
+    obsProfileImagePath: r.obsProfileImagePath || (r.wholeProfile ? `/${r.wholeProfile}` : undefined),
   };
 }
 

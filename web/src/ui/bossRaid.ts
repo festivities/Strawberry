@@ -35,6 +35,7 @@ import { resolveAssetUrl } from '../net/urls';
 import { nineSlice, uiImage } from '../world/isoView';
 import { art, ask as question, errorText, esc, tell } from './dom';
 import { coin } from './screens/shop';
+import { beginStage, fitStage } from './stage';
 
 const UI = '/ui_assets/UIImage_hd/';
 const NONE = new Uint8Array(0);
@@ -107,10 +108,10 @@ export class BossRaid {
     this.d = deps;
     const cdn = () => deps.cdnHost;
     this.avatars.setCdnHost(deps.cdnHost);
-    this.island = new EffectSet(this.cache, cdn, 'treasureisland_ef.aniproj', 'treasureisland_ef');
-    this.floats = new EffectSet(this.cache, cdn, 'ncraft_effect.aniproj', 'ncraft_effect');
-    this.lights = new EffectSet(this.cache, cdn, 'compen_effect.aniproj', 'compen_effect');
-    this.icons = new EffectSet(this.cache, cdn, 'world_icon.aniproj', 'world_icon');
+    this.island = new EffectSet(this.cache, cdn, 'treasureisland_ef.aniproj', 'treasureisland_ef/');
+    this.floats = new EffectSet(this.cache, cdn, 'ncraft_effect.aniproj', 'ncraft_effect/');
+    this.lights = new EffectSet(this.cache, cdn, 'compen_effect.aniproj', 'compen_effect/');
+    this.icons = new EffectSet(this.cache, cdn, 'world_icon.aniproj', 'world_icon/');
     this.root.className = 'lp-boss';
     this.root.innerHTML = '<canvas></canvas><div class="lp-boss-stage"></div>';
     this.canvas = this.root.querySelector('canvas')!;
@@ -190,15 +191,7 @@ export class BossRaid {
   }
 
   private resize(): void {
-    const { innerWidth: w, innerHeight: h } = window;
-    const s = Math.min(w / 320, h / 480);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.scale = s;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
-    this.stage.style.height = `${h / s}px`;
-    this.stage.style.transform = `translate(${(w - 320 * s) / 2}px, 0) scale(${s})`;
-    this.stage.style.setProperty('--s', String(s));
+    this.scale = fitStage(this.canvas, this.stage);
   }
 
   private photo(url: string): string {
@@ -451,12 +444,8 @@ export class BossRaid {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const ctx = this.canvas.getContext('2d')!;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    const h = beginStage(ctx, this.scale);
     if (this.phase === 'lobby') return;
-    const k = (this.canvas.width / window.innerWidth) * this.scale;
-    ctx.setTransform(k, 0, 0, k, this.canvas.width / 2, this.canvas.height / 2);
-    const h = window.innerHeight / this.scale;
     ctx.beginPath();
     ctx.rect(-160, -h / 2, 320, h);
     ctx.save();

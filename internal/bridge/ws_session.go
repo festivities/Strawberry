@@ -235,6 +235,8 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	go watchBrowser(ctx, ws, browserPingEvery, browserPingWait, cancel)
+
 	// TCP → WS reader goroutine.
 	errCh := make(chan error, 2)
 	go func() {

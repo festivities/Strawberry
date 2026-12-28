@@ -9,6 +9,7 @@ const NONE = new Uint8Array(0);
 
 export const NPC_FISHING_SPOT = 0x3010007;
 export const NPC_FISH_SHOP = 0x3010001;
+export const NPC_EXCHANGE = 0x3010034;
 
 export interface SquareNpc {
   serial: number;
@@ -150,6 +151,39 @@ export async function buyGear(ask: SquareAsk, g: Gear): Promise<string | null> {
 }
 export const useGear = async (ask: SquareAsk, g: Gear): Promise<boolean> =>
   pbFirstNumber(await ask(90, pbConcat(pbVarint(1, g.id), pbVarint(2, g.type)), 118), 1) === OK;
+
+export interface Trade {
+  id: number;
+  /** Boss Coins. */
+  price: number;
+  code: string;
+  name: string;
+}
+
+export interface Exchange {
+  title: string;
+  text: string;
+  trades: Trade[];
+  coins: number;
+}
+
+/** The Boss Coin exchange office (Cherry `square_exchange.go`). */
+export function decodeExchange(b: Uint8Array): Exchange {
+  const group = pbFirstBytes(b, 1) ?? NONE;
+  const coins = pbAllBytes(b, 2).find((c) => pbFirstNumber(c, 1) === 3);
+  return {
+    title: pbFirstString(group, 6),
+    text: pbFirstString(group, 7),
+    coins: coins ? pbFirstNumber(coins, 2) : 0,
+    trades: pbAllBytes(group, 5).map((r) => {
+      const item = pbFirstBytes(r, 12) ?? NONE;
+      return { id: pbFirstNumber(r, 1), price: pbFirstNumber(r, 7), code: pbFirstString(item, 3), name: pbFirstString(item, 9) };
+    }),
+  };
+}
+export const loadExchange = async (ask: SquareAsk): Promise<Exchange> => decodeExchange(await ask(52, pbVarint(1, 1), 68));
+export const trade = async (ask: SquareAsk, t: Trade): Promise<boolean> =>
+  pbFirstNumber(await ask(53, pbVarint(1, t.id), 69), 1) === 0;
 
 /** `rc_player_status_all`: whether a player is fishing now. */
 export const decodeFisher = (b: Uint8Array): { aid: string; fishing: boolean } => ({

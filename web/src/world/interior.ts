@@ -1,5 +1,6 @@
 import { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
+import { EffectSet } from '../avatar/effects';
 import { itemAssetBasePath } from '../avatar/itemcode';
 
 /**
@@ -13,6 +14,17 @@ export interface InteriorInfo {
   sizeY: number;
   dirMask: number; // two bits per direction: layer 0, layer 1
   offsets: number[]; // x0[4], y0[4], x1[4], y1[4]
+  anis: InteriorAni[];
+}
+
+/** A looping symbol of the item's `.aniproj` for one direction, at `(x, y)` up from the object's own corner. */
+export interface InteriorAni {
+  dir: number;
+  /** 0 behind layer 0, 1 over it, 3 behind layer 1, 2 over it [S] `CInObjectStatic::st_arrAniZorder` 0x3007830. */
+  depth: number;
+  x: number;
+  y: number;
+  symbol: string;
 }
 
 export interface InteriorLayer {
@@ -22,6 +34,7 @@ export interface InteriorLayer {
 }
 
 export interface InteriorSprite {
+  effects: EffectSet | null;
   info: InteriorInfo;
   layers: InteriorLayer[];
 }
@@ -29,9 +42,16 @@ export interface InteriorSprite {
 export const INTERIOR_DIRS = ['fr', 'br', 'bl', 'fl'] as const;
 
 export function parseInteriorInfo(text: string, category = 0): InteriorInfo | null {
-  const f = text.trim().split(';').map((v) => Number.parseInt(v, 10) || 0);
+  const raw = text.trim().split(';');
+  const f = raw.map((v) => Number.parseInt(v, 10) || 0);
   if (f.length < 35) return null;
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35) };
+  const anis: InteriorAni[] = [];
+  const at = 42 + (f[41] || 0); // the picture names of the `.aniproj` come first
+  for (let i = 0; f[1] && i < Math.min(f[at] || 0, 64); i++) {
+    const r = at + 1 + i * 7;
+    anis.push({ dir: f[r], depth: f[r + 1], x: Number(raw[r + 2]) || 0, y: Number(raw[r + 3]) || 0, symbol: `IA_${f[r + 4]}` });
+  }
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */
@@ -47,6 +67,11 @@ export function interiorFiles(mask: number, dir: number): Array<{ file: string; 
   return out;
 }
 
+/** World-px corner of an object whose back tile centre is `(cx, cy)`; pictures and animations are placed from it. */
+export function interiorCorner(info: InteriorInfo, cx: number, cy: number): { left: number; bottom: number } {
+  return { left: cx - 40 - ((info.sizeY - 1) * 40 + 10), bottom: cy - 20 - (info.sizeX + info.sizeY - 2) * 20 };
+}
+
 /** World-px left and bottom edge of an object's layer whose back tile centre is `(cx, cy)`. */
 export function interiorOrigin(
   info: InteriorInfo,
@@ -57,10 +82,8 @@ export function interiorOrigin(
 ): { left: number; bottom: number } {
   const { sizeX, sizeY, offsets } = info;
   const turned = dir % 2 === 0 ? (sizeY - sizeX) * 40 : 0;
-  return {
-    left: cx - 40 - ((sizeY - 1) * 40 + 10) + turned + offsets[layer * 8 + dir],
-    bottom: cy - 20 - (sizeX + sizeY - 2) * 20 + offsets[layer * 8 + 4 + dir],
-  };
+  const corner = interiorCorner(info, cx, cy);
+  return { left: corner.left + turned + offsets[layer * 8 + dir], bottom: corner.bottom + offsets[layer * 8 + 4 + dir] };
 }
 
 /** Tiles covered along x and y once turned. */
@@ -83,6 +106,7 @@ export async function decodePng(bytes: ArrayBuffer | Uint8Array): Promise<HTMLIm
 /** Loads and keeps object sprites by code and direction. `get` starts the load and returns null until it is ready. */
 export class InteriorSprites {
   private readonly sprites = new Map<string, InteriorSprite | null>();
+  private readonly effects = new Map<string, EffectSet>();
   private readonly cache: AssetCache;
   private readonly cdnHost: () => string;
 
@@ -118,7 +142,12 @@ export class InteriorSprites {
           layer: f.layer,
         })),
       );
-      return layers.length ? { info, layers } : null;
+      let effects: EffectSet | null = null;
+      if (info.anis.some((a) => a.dir === dir)) {
+        effects = this.effects.get(code) ?? new EffectSet(this.cache, this.cdnHost, `${/\d+$/.exec(base)?.[0]}.aniproj`, '', (p) => `${base}/${p}`);
+        this.effects.set(code, effects);
+      }
+      return layers.length || effects ? { info, layers, effects } : null;
     } catch {
       return null;
     }

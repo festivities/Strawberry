@@ -1,6 +1,7 @@
 import { soundEngine } from '../audio/soundEngine';
 import type { PushNotification, SessionSocket } from '../net/sessionWs';
 import {
+  REL_BLOCKED,
   REL_FRIENDS,
   REL_RECEIVED,
   REL_SENT,
@@ -33,7 +34,10 @@ import {
   type FriendSearchItem,
 } from '../net/socialApi';
 
+import { officialAccounts, pinList, setPin, type Official, type Pin } from '../net/gameApi';
+import { sendReport, unblockAvatar } from '../net/safety';
 import { errorText, esc, icon, keepFocus } from './dom';
+import { askBlock, reportAvatar } from './report';
 
 type SocialSubTab = 'talks' | 'friends' | 'find';
 
@@ -43,6 +47,9 @@ export interface SocialControllerDeps {
   onBalanceChanged: () => void;
   onVisitGarden?: (aid: string, name: string) => void;
   onDiary?: (aid: string, name: string) => void;
+  onWishes?: (aid: string, name: string) => void;
+  onWorn?: (aid: string, name: string) => void;
+  onEditProfile?: () => void;
 }
 
 interface ActiveThread {
@@ -76,6 +83,9 @@ export class SocialController {
   private roomUsers = new Map<string, ChatUserInfo>();
   private buddies: BuddyEntry[] = [];
   private bookmarks = new Set<string>();
+  /** My Pins: players kept at hand, friends or not. */
+  private pins = new Map<string, Pin>();
+  private officials: Official[] = [];
 
   private searchQuery = '';
   private searchType: 'NICK' | 'CODE' = 'NICK';
@@ -176,10 +186,15 @@ export class SocialController {
     this.loadingList = true;
     this.render();
     try {
-      const [roomData, friendData] = await Promise.all([
+      const [roomData, friendData, pins, officials] = await Promise.all([
+
         fetchChatRoomList(),
         fetchFriendsSync(),
+        pinList().catch(() => []),
+        officialAccounts().catch(() => []),
       ]);
+      this.officials = officials;
+      this.pins = new Map(pins.map((p) => [p.avatarNo, p]));
       this.rooms = [...roomData.roomList].sort(
         (a, b) => (b.lastMsgTimeSec || 0) - (a.lastMsgTimeSec || 0),
       );
@@ -666,7 +681,22 @@ export class SocialController {
             </div>
           `;
 
-      bodyHtml = `${reqSection}${sentSection}${friendsSection}`;
+      const plain = (title: string, rows: Array<{ aid: string; name: string; photo: string | null; action?: string }>) =>
+        rows.length === 0
+          ? ''
+          : `<div class="sb-list-heading">${title} ${rows.length}</div><div class="sb-social-list">${rows
+              .map(
+                (r) => `<div class="sb-friend-row"><button class="sb-friend-main" type="button" data-profile="${esc(r.aid)}">${this.renderAvatarCircle(r.name, r.photo)}<span class="sb-friend-info"><strong>${esc(r.name)}</strong></span></button><div class="sb-friend-actions">${r.action ?? ''}</div></div>`,
+              )
+              .join('')}</div>`;
+      const pinSection = plain('My Pins', [...this.pins.values()].map((p) => ({ aid: p.avatarNo, name: p.avatarName, photo: resolveProfilePhotoUrl(p.obsProfileImageUrl) })));
+      const blockedSection = plain(
+        'Blocked',
+        this.buddies
+          .filter((b) => b.status === REL_BLOCKED)
+          .map((b) => ({ aid: String(b.avatarNo), name: b.avatarName, photo: null, action: `<button class="lp-btn lp-btn-white lp-btn-xs" type="button" data-unblock-row="${esc(String(b.avatarNo))}">Unblock</button>` })),
+      );
+      bodyHtml = `${reqSection}${sentSection}${pinSection}${friendsSection}${blockedSection}`;
     } else {
       bodyHtml = `
         <form id="social-search-form" class="sb-search-bar">
@@ -688,7 +718,9 @@ export class SocialController {
         </form>
         ${
           !this.searchPerformed
-            ? `<div class="sb-social-empty">
+            ? this.officials.length
+              ? `<div class="sb-list-heading">Official</div><div class="sb-social-list">${this.officials.map((o) => `<div class="sb-friend-row"><button class="sb-friend-main" type="button" data-profile="${esc(o.avatarId)}">${this.renderAvatarCircle(o.avatarName, resolveProfilePhotoUrl(o.obsProfileImagePath))}<span class="sb-friend-info"><strong>${esc(o.avatarName)}</strong></span></button></div>`).join('')}</div>`
+              : `<div class="sb-social-empty">
                  <strong>Search Friends</strong>
                </div>`
             : this.searchResults.length === 0
@@ -812,6 +844,7 @@ export class SocialController {
             </span>
           </button>
           <div class="sb-chat-head-actions">
+            <button id="dm-btn-report" class="lp-btn lp-btn-white lp-btn-xs" type="button">Report</button>
             <button id="dm-btn-delete-room" class="lp-btn lp-btn-white lp-btn-xs" type="button" >Delete chat</button>
           </div>
         </header>
@@ -860,10 +893,12 @@ export class SocialController {
           <button class="lp-btn lp-btn-blue lp-btn-sm" type="button" data-chat="${esc(p.avatarId)}">CHAT</button>
           <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-visit-garden="${esc(p.avatarId)}" data-visit-name="${esc(p.name)}">Visit Gardens</button>
           <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-bookmark="${esc(p.avatarId)}">
-            ${isStarred ? 'Unpin' : 'Favorite'}
+            ${isStarred ? 'Remove Favorite' : 'Favorite'}
           </button>
           <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-remove-friend="${esc(p.avatarId)}">Remove</button>
         `
+        : p.friendStatus === REL_BLOCKED
+          ? `<button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-unblock="${esc(p.avatarId)}">Unblock</button>`
         : p.friendStatus === REL_RECEIVED
           ? `
             <button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-accept="${esc(p.avatarId)}">ACCEPT</button>
@@ -903,8 +938,11 @@ export class SocialController {
                 Give Hearts
               </button>
               <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-diary="${esc(p.avatarId)}">Diary</button>
-              ${relActions}
+              ${p.avatarId === this.selfAid ? '<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-edit-profile>Edit Profile</button>' : relActions}
+              <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-wishes>Wish List</button>
+              <button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-worn>Worn items</button>
             </div>
+            ${p.avatarId === this.selfAid ? '' : `<div class="lp-safety"><button class="lp-link" type="button" data-pin>${this.pins.has(p.avatarId) ? 'Unpin' : 'Pin'}</button><button class="lp-link" type="button" data-report>Report</button>${p.friendStatus === REL_BLOCKED ? '' : '<button class="lp-link" type="button" data-block>Block</button>'}</div>`}
           </div>
         </div>
       </div>
@@ -934,6 +972,39 @@ export class SocialController {
     root.querySelector('[data-diary]')?.addEventListener('click', () => {
       const p = this.profileModal;
       if (p) this.deps.onDiary?.(p.avatarId, p.name);
+    });
+    root.querySelector('[data-edit-profile]')?.addEventListener('click', () => this.deps.onEditProfile?.());
+    root.querySelector('[data-wishes]')?.addEventListener('click', () => {
+      const p = this.profileModal;
+      if (p) this.deps.onWishes?.(p.avatarId, p.name);
+    });
+    root.querySelector('[data-worn]')?.addEventListener('click', () => {
+      const p = this.profileModal;
+      if (p) this.deps.onWorn?.(p.avatarId, p.name);
+    });
+    const about = (run: (p: AvatarProfile) => Promise<unknown>) => () => {
+      const p = this.profileModal;
+      if (!p) return;
+      void run(p)
+        .then(() => Promise.all([this.openProfile(p.avatarId), this.refreshAll()]))
+        .catch((err) => this.setNotice('err', errorText(err)));
+    };
+    root.querySelector('[data-report]')?.addEventListener('click', about((p) => reportAvatar(p.avatarId, p.name, (c) => sendReport(p.avatarId, { kind: 'chat' }, c))));
+    root.querySelector('[data-block]')?.addEventListener('click', about((p) => askBlock(p.avatarId, p.name)));
+    root.querySelector('[data-unblock]')?.addEventListener('click', about((p) => unblockAvatar(p.avatarId)));
+    root.querySelectorAll<HTMLElement>('[data-unblock-row]').forEach((b) =>
+      b.addEventListener('click', () => void unblockAvatar(b.dataset.unblockRow!).then(() => this.refreshAll(), (err) => this.setNotice('err', errorText(err)))),
+    );
+    root.querySelector('[data-pin]')?.addEventListener('click', about((p) => setPin(p.avatarId, !this.pins.has(p.avatarId))));
+    root.querySelector('#dm-btn-report')?.addEventListener('click', () => {
+      const t = this.thread;
+      if (!t) return;
+      const line = [...t.messages].reverse().find((m) => String(m.senderId) === t.peerAid)?.msgSn;
+      void reportAvatar(t.peerAid, t.peerName, (c) => sendReport(t.peerAid, { kind: 'chat', line }, c)).then((blocked) => {
+        if (!blocked) return;
+        this.thread = null;
+        void this.refreshAll();
+      });
     });
     root.querySelector('#social-btn-refresh')?.addEventListener('click', () => {
       void this.refreshAll();

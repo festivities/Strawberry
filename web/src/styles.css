@@ -3798,3 +3798,296 @@ button.lp-row {
   color: #fff;
   font-size: 13px;
 }
+
+/* ---- login popups (Event_Popup.plist) ---- */
+
+.lp-login-popup form {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 18px;
+  text-align: center;
+}
+
+.lp-login-popup form > img {
+  width: 100%;
+}
+
+.lp-login-popup strong {
+  padding: 0 12px;
+  font-size: 24px;
+}
+
+.lp-login-popup p {
+  padding: 0 14px;
+}
+
+.lp-login-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35) url('/ui_assets/UIImage_hd/event_popup_btn_close.png') center / 20px no-repeat;
+}
+
+.lp-login-go {
+  display: grid;
+  place-items: center;
+  width: 290px;
+  height: 50px;
+  background: var(--skin) center / contain no-repeat;
+}
+
+.lp-login-go img {
+  max-width: 100%;
+  height: 50px;
+  object-fit: contain;
+}
+
+/* ---- Cherry's closet, the first-launch tutorial (Closet_Experience.plist), on the same scaled stage ---- */
+
+.lp-intro {
+  background: #ff6097;
+}
+
+.lp-intro-bubble {
+  position: absolute;
+  bottom: calc(50% + 90px);
+  left: 47.5px;
+  display: grid;
+  place-items: center;
+  width: 225px;
+  min-height: 123px;
+  padding: 14px 22px 26px;
+  background: url('/ui_assets/UIImage_hd/avatar_closet_txt_bubble.png') center / 100% 100% no-repeat;
+  color: #333;
+  font-size: 13px;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.lp-intro-bubble p {
+  margin: 0;
+}
+
+.lp-intro-yes {
+  position: absolute;
+  top: calc(50% + 156px);
+  left: 50%;
+  min-width: 127px;
+  height: 48px;
+  padding: 0 40px 4px;
+  translate: -50% 0;
+  border-radius: 12px;
+  background: linear-gradient(#ff2b78, #ec1259);
+  box-shadow: inset 0 1px 0 #ff7fae, 0 2px 0 #c40e4b;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lp-intro-no {
+  position: absolute;
+  top: calc(50% + 206px);
+  left: 50%;
+  height: 34px;
+  padding: 0 20px;
+  translate: -50% 0;
+  color: #5b6b78;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.lp-intro-talk {
+  position: absolute;
+  top: calc(10px + var(--safe-t) / var(--s, 1));
+  left: 35px;
+  width: 250px;
+  margin: 0;
+  color: #333;
+  font-size: 12px;
+  text-align: center;
+  white-space: pre-line;
+}
+
+.lp-intro-turn {
+  position: absolute;
+  bottom: 336px;
+  left: 110px;
+  width: 100px;
+  height: 125px;
+}
+
+.lp-intro-closet {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 320px;
+  height: 324px;
+  background: #fff;
+}
+
+.lp-intro-tabs {
+  display: flex;
+  height: 40px;
+  background: url('/ui_assets/UIImage_hd/closet_menutab_bg.png') 0 0 / auto 40px repeat-x;
+  font-size: 13px;
+  line-height: 40px;
+  text-align: center;
+}
+
+.lp-intro-tabs > * {
+  flex: 1;
+}
+
+.lp-intro-tabs b {
+  background: url('/ui_assets/UIImage_hd/closet_menutab_on.png') 0 0 / auto 40px repeat-x;
+}
+
+.lp-intro-tabs b {
+  color: #ff4d78;
+}
+
+.lp-intro-tabs span {
+  color: #fff;
+  opacity: 0.4;
+}
+
+.lp-intro-kinds {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  background: url('/ui_assets/UIImage_hd/common_bg_category_menu.png') 0 0 / auto 44px repeat-x;
+}
+
+.lp-intro-kinds > * {
+  flex: 1;
+  width: 40px;
+  min-width: 0;
+  height: 31px;
+  object-fit: contain;
+}
+
+.lp-intro-kinds button img {
+  height: 31px;
+}
+
+.lp-intro-kinds [data-off] {
+  opacity: 0.35;
+}
+
+.lp-intro-items {
+  display: grid;
+  grid-template-columns: repeat(4, 80px);
+  grid-auto-rows: 90px;
+  height: 180px;
+}
+
+.lp-intro-items button {
+  display: grid;
+  place-items: center;
+  border: 0.5px solid #eee;
+}
+
+.lp-intro-items button[aria-pressed='true'] {
+  background: url('/ui_assets/UIImage_hd/fashionshop_select_on.png') center / 80px 90px no-repeat;
+}
+
+.lp-intro-items img {
+  max-width: 62px;
+  max-height: 70px;
+}
+
+.lp-intro-closet .lp-intro-yes {
+  top: auto;
+  bottom: 6px;
+}
+
+/* ---- reports, blocking, profile and account screens ---- */
+
+.lp-safety {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  padding-top: 8px;
+}
+
+.lp-report select,
+.lp-report textarea {
+  width: 100%;
+}
+
+.lp-scrap {
+  margin: 6px 0;
+  padding: 10px;
+  border-left: 3px solid #c9d6e2;
+  border-radius: 6px;
+  background: #f4f7fa;
+}
+
+.lp-answer {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #f4f7fa;
+}
+
+.lp-about {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.lp-about .sb-field {
+  flex: 1;
+}
+
+.lp-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+}
+
+.lp-badges img {
+  width: 34px;
+  height: 34px;
+  vertical-align: middle;
+}
+
+.lp-code {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  text-align: center;
+}
+
+.lp-worn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.lp-shop-tile[data-locked='true'] .lp-shop-art {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+/* The server's drawing shows the whole avatar: cut out and enlarge the head. */
+.sb-ava-circle img[src*='/cherry/avatar/'] {
+  border-radius: 0;
+  clip-path: circle(24% at 49% 38%);
+  transform: scale(2.08) translate(1%, 12%);
+}
+
+.lp-profile img[src*='/cherry/avatar/'] {
+  border-radius: 0;
+  clip-path: inset(14% 26% 38% 25% round 7px);
+  transform: scale(2.04) translate(0.5%, 12%);
+}

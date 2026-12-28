@@ -1,3 +1,5 @@
+import { roomReport } from '../net/safety';
+import { reportAvatar } from './report';
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
@@ -37,6 +39,8 @@ import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
 
 export interface RoomControllerDeps {
+  /** The connection fell; the shell enters again. */
+  onLost: () => void;
   cdnHost: () => string;
   onBalanceChanged: () => void;
 }
@@ -88,6 +92,8 @@ export class RoomController {
   private presets: RoomPresetSlot[] = [];
   private saving = false;
 
+  /** The party fell with the connection: go back in with the room. */
+  private rejoin = false;
   private partyStatus: 'disconnected' | 'connecting' | 'live' | 'error' = 'disconnected';
   private partyMembers: PartyMemberInfo[] = [];
   private chatLog: PartyChatMessage[] = [];
@@ -141,10 +147,13 @@ export class RoomController {
     }
 
     this.renderOverlay();
-    void this.loadSelfAndRoom(nextHost, this.currentFloor);
+    const rejoin = this.rejoin && nextHost === this.hostAid;
+    this.rejoin = false;
+    void this.loadSelfAndRoom(nextHost, this.currentFloor).then(() => rejoin && this.container && this.startOrJoinParty());
   }
 
   unmount(): void {
+    this.rejoin = false;
     this.leaveParty();
     this.renderer?.destroy();
     this.renderer = null;
@@ -466,8 +475,10 @@ export class RoomController {
     if (!this.party) {
       this.party = new RoomPartyClient({
         onStatus: (st, detail) => {
+          if (st === 'disconnected' && this.partyStatus === 'live') this.rejoin = true;
           this.partyStatus = st;
           if (st === 'error' && detail) this.setNotice('err', detail);
+          if (st === 'disconnected') this.deps.onLost();
           this.renderOverlay();
         },
         onEnter: (_host, maxF, floor) => {
@@ -837,6 +848,7 @@ export class RoomController {
             <div class="sb-btn-row">
               <button id="room-actor-bow" class="lp-btn lp-btn-blue lp-btn-sm" type="button">Hello</button>
               <button id="room-actor-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Give Hearts</button>
+              <button id="room-actor-report" class="lp-btn lp-btn-white lp-btn-sm" type="button">Report</button>
               <button id="room-actor-close" class="lp-btn lp-btn-white lp-btn-sm" type="button">Close</button>
             </div>
           </div>
@@ -987,6 +999,13 @@ export class RoomController {
         this.actorPopup = null;
         this.renderOverlay();
       }
+    });
+    host.querySelector('#room-actor-report')?.addEventListener('click', () => {
+      const target = this.actorPopup;
+      if (!target) return;
+      this.actorPopup = null;
+      this.renderOverlay();
+      void reportAvatar(target.aid, target.name, (c) => this.party?.sendReport(roomReport(target.aid, target.name, c)));
     });
     host.querySelector('#room-actor-bow')?.addEventListener('click', () => {
       if (this.actorPopup) {

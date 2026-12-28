@@ -142,7 +142,7 @@ function addChildAv(parent: AvTreeNode, child: AvTreeNode, z: number): void {
 export class AvatarEngine {
   private readonly cache = new AssetCache(256);
   private cdnHost = '';
-  private readonly worldEffects = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avatar_effect_world.aniproj', 'avatar_effect');
+  private readonly worldEffects = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avatar_effect_world.aniproj', 'avatar_effect/');
   private readonly bodyPromises = new Map<string, Promise<BodyRigAssets | null>>();
   private readonly bodyLoaded = new Map<string, BodyRigAssets>();
   private readonly itemPromises = new Map<string, Promise<LoadedItemBundle | null>>();
@@ -252,6 +252,12 @@ export class AvatarEngine {
     } catch {
       return null;
     }
+  }
+
+  /** Resolves once an item can be drawn; false when the server has no art for it. */
+  async load(code: string): Promise<boolean> {
+    const item = await this.ensureItem(code);
+    return item !== null && item.partImages.size + item.aniImages.size > 0; // some survive as a thumbnail only
   }
 
   private async ensureItem(code: string): Promise<LoadedItemBundle | null> {

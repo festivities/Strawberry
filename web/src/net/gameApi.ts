@@ -64,6 +64,12 @@ export const remodelItems = (kind: string) => items(`/v4/shop/interior/remodelin
 /** The shop answers 404 when no set is on sale. */
 export const roomSets = () => items('/v4/shop/interior/setitems/list?isFull=true').catch(() => [] as ShopRow[]);
 
+export interface WornRow extends ShopRow {
+  selling: boolean;
+}
+
+export const wornItems = async (aid: string): Promise<WornRow[]> => (await api<WornRow[] | null>(`/v4/avatar/wearitem/${aid}/en`)) ?? [];
+
 /** What a row costs now: a daily deal charges its discounted price. */
 export const priceOf = (r: ShopRow): number => (r.discountedPrice > 0 && r.discountedPrice < r.price ? r.discountedPrice : r.price);
 
@@ -177,8 +183,57 @@ export interface EventRow {
   linkType: string;
 }
 
+/** Tips have the shape of events. */
+export const tipList = async (): Promise<EventRow[]> =>
+  (await api<EventRow[] | null>('/v4/cherrytip/list/1/Android')) ?? [];
 export const eventList = async (): Promise<EventRow[]> =>
   (await api<EventRow[] | null>('/v4/noti/event/en/10.1.0.0/Android.nhn')) ?? [];
+
+/** Garden event buttons, set by the operator and the season. */
+export async function gardenButtons(): Promise<Array<{ icon: string; label: string; linkType: string; detail: string }>> {
+
+  type Row = { iconId: string; iconName: string; linkTypeCode: string; linkDetail: string };
+  const info = await api<{ home_icon?: Row[]; birthday_home?: { displayYn: boolean } }>('/v4/home/integrated/info');
+  const rows = (info.home_icon ?? []).map((r) => ({ icon: r.iconId, label: r.iconName, linkType: r.linkTypeCode, detail: r.linkDetail }));
+  // The server names this one only while a birthday gift waits; its picture is the original's own.
+  if (info.birthday_home) rows.push({ icon: '80_home_l_birthday', label: 'Avatar Birthday', linkType: 'avatarBirthday', detail: '' });
+  return rows;
+}
+
+/** A login popup (`NaImageEventPopupDataManager::EventData::SetData` 0x217e940). */
+export interface LoginPopup {
+  popupNo: number;
+  linkType: string;
+  linkData: string;
+  /** Button picture, counted from 1; 0 for no button. */
+  linkColorCode: number;
+  imageUrl: string;
+  mainTitle: string;
+  subTitle: string;
+  caution: string;
+  backgroundColorCode: string;
+  mainTitleColorCode: string;
+  startYmdt: string;
+  endYmdt: string;
+}
+
+/** Today's popups, once a day: the server keeps count. */
+export const loginPopups = async (): Promise<LoginPopup[]> =>
+  (await api<boolean>('/v4/popup/isExists')) ? ((await api<LoginPopup[] | null>('/v4/popup/list')) ?? []) : [];
+
+export const fashionContests = async (): Promise<unknown[]> => (await api<unknown[] | null>('/v4/contest/fashionista/info/en')) ?? [];
+
+/** One cell of the MENU or SHOP board. */
+export interface MenuRow {
+  name: string;
+  image: string;
+  linkType: string;
+}
+
+export const menuRows = async (): Promise<MenuRow[]> =>
+  (await api<{ homeIconList?: MenuRow[] }>('/v4/home/list/ext/10.1.0.0/Android.nhn')).homeIconList ?? [];
+export const shopRows = async (): Promise<MenuRow[]> =>
+  (await api<MenuRow[] | null>('/v4/home/sublist/shop/10.1.0.0/Android.nhn')) ?? [];
 
 export interface DiaryPost {
   diaryNo: string;
@@ -192,6 +247,9 @@ export interface DiaryPost {
   myLikeType: number;
   blind: boolean;
   images: Array<{ imageUrl: string }>;
+  scrapCount?: number;
+  /** The entry this one shares; `status` is not 0 once it cannot be shown any more. */
+  diaryScrap?: { diaryNo: string; avatarId: string; avatarName: string; content: string; imageUrl: string; imageLocationType: string; status: number };
 }
 
 export interface DiaryComment {
@@ -245,7 +303,32 @@ export const likeDiary = (p: DiaryPost, me: string, likeType: number) =>
 export const commentDiary = (p: DiaryPost, me: string, content: string) =>
   api(`/v4/diary2/comment/write/${p.avatarId}`, { diaryNo: Number(p.diaryNo), avatarID: me, content });
 
+export const eraseComment = (p: DiaryPost, commentNo: string) =>
+  api(`/v4/diary2/comment/erase/${p.avatarId}/${p.diaryNo}/${commentNo}`, null);
+export const canShare = (p: DiaryPost) =>
+  api<boolean>('/v4/diary/scrap/check', { diaryAvatarId: '', diaryScrapNo: '', scrapDiaryAvatarId: p.avatarId, scrapDiaryNo: p.diaryNo });
+export const shareDiary = (p: DiaryPost, me: string, content: string) =>
+  api('/v4/diary/scrap/post', {
+    avatarId: me,
+    title: '',
+    content,
+    feelingState: -1,
+    openState: 'public',
+    imageTypeKind: 'scrp_post',
+    images: [{ '': '' }],
+    diaryScrap: { diaryNo: p.diaryNo, avatarId: p.avatarId },
+  });
+
+export interface GuestbookReply {
+  replyHistNo: string;
+  replyAvtNo: string;
+  replyNickname: string;
+  content: string;
+  regYmdt: string;
+}
+
 export interface GuestbookRow {
+  reply?: GuestbookReply[];
   guestHistNo: string;
   guestAvtNo: string;
   guestNickname: string;
@@ -258,6 +341,94 @@ export interface GuestbookRow {
 export const guestbook = (aid: string) => api<Page<GuestbookRow>>(`/v4/guestbook3/list/${aid}?lastSeq=-1&size=50`);
 export const writeGuestbook = (host: string, me: string, content: string, secret: boolean) =>
   api('/v4/guestbook/write', { hostAvtNo: host, guestAvtNo: me, content, secret });
+
+export const eraseGuestbook = (host: string, no: string) => api(`/v4/guestbook/erase/${host}/${no}`, null);
+export const replyGuestbook = (host: string, me: string, parent: string, content: string) =>
+  api('/v4/guestbookreply/write', { hostAvtNo: host, replyAvtNo: me, parentHistNo: parent, content });
+export const eraseReply = (host: string, no: string) => api(`/v4/guestbookreply/erase/${host}/${no}`);
+
+export interface Pin {
+  avatarNo: string;
+  avatarName: string;
+  obsProfileImageUrl: string;
+}
+
+export interface Official {
+  avatarId: string;
+  avatarName: string;
+  obsProfileImagePath: string;
+  homepageUrl: string;
+}
+
+export const officialAccounts = async (): Promise<Official[]> => (await api<Official[] | null>('/v4/brand/list')) ?? [];
+
+export interface PetSpecies {
+  raceId: number;
+  raceNm: string;
+  petName: string;
+  skinCode: string;
+  petId: string;
+  interiorOwnYn: boolean;
+  level: number;
+}
+
+export const petBook = async (kind: string): Promise<PetSpecies[]> => (await api<{ list: PetSpecies[] }>(`/v4/pet/book/race/list/${kind}`)).list;
+
+export interface Birthday {
+  avatarTurn: number;
+  /** Per cent off the Gem gacha after the claim. */
+  gachaDiscount: number;
+  expireDate: string;
+  status: 'UNQUALIFIED' | 'RECEIVABLE' | 'RECEIVED' | string;
+}
+
+export const birthday = () => api<Birthday>('/v4/birthday/info/year');
+export const claimBirthday = (turn: number) => api<boolean>(`/v4/birthday/reward/year/${turn}`);
+
+export const pinList = async (): Promise<Pin[]> => (await api<{ pinList: Pin[] }>('/v4/pin/list')).pinList;
+export const setPin = (aid: string, on: boolean) => (on ? api(`/v4/pin/add/${aid}`) : api('/v4/pin/delete', [Number(aid)]));
+
+export interface Wish {
+  itemCode: string;
+  selling: boolean;
+}
+
+export const wishList = async (aid: string): Promise<Wish[]> => (await api<Wish[] | null>(`/v4/diary/wish/list/${aid}`)) ?? [];
+/** Replaces the whole list. */
+export const saveWishes = (codes: string[]) => api('/v4/diary/wish/save', codes);
+
+/** The Diary profile; `secret` fields reach only their owner. */
+export interface About {
+  location: string;
+  locationSecret: boolean;
+  sex: string;
+  sexSecret: boolean;
+  birthDay: string;
+  birthDaySecret: boolean;
+  bloodType: string;
+  bloodTypeSecret: boolean;
+  job: string;
+  jobSecret: boolean;
+}
+
+export const loadAbout = (aid: string) => api<About>(`/v4/diary/profile/${aid}`);
+export const saveAbout = (a: About) => api('/v4/profile/intro/', a);
+
+export interface Badge {
+  inventorySeq: string;
+  itemName: string;
+  itemImagePath: string;
+  nowSetYn: boolean;
+}
+
+export const badgeList = async (): Promise<Badge[]> => (await api<{ items: Badge[] }>('/v4/mileage/inven/items')).items;
+/** `badge` is the badge's `inventorySeq`, or `-1` for none. */
+export const saveProfile = (aid: string, name: string, intro: string, badge: string) =>
+  api(`/v4/avatar/${aid}/profile`, { name, intro, bg: '', badgeIconNo: badge });
+
+/** Avatar removal takes two steps: the server names a code, and the player types it back. */
+export const removeCode = (aid: string) => api<{ key: string; code: number }>(`/v4/avatar/${aid}/removeCode`);
+export const removeAvatar = (aid: string, key: string, code: string) => api<boolean>(`/v4/r/avatar/${aid}/${key}/${code}`, null);
 
 export interface BestPost {
   image: string;

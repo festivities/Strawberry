@@ -25,6 +25,11 @@ import { ScreenHost } from './ui/screens/host';
 import { diaryScreen } from './ui/screens/diary';
 import { butlerScreen } from './ui/screens/garden';
 import { mailbox, mainMenu, news } from './ui/screens/menu';
+import { editProfile, wishScreen, wornScreen } from './ui/screens/profile';
+import { sellScreen } from './ui/screens/sell';
+import { CherryIntro } from './ui/intro';
+import { openLink, showPopups } from './ui/screens/menu';
+import { loadVersions } from './net/versions';
 import { attendanceScreen, attendToday, questScreen } from './ui/screens/quest';
 import { GardenController } from './ui/gardenView';
 import { RoomController } from './ui/roomView';
@@ -88,7 +93,10 @@ let screens: ScreenHost | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let pendingRoomTarget: { aid: string; name?: string } | null = null;
 /** The chat session dropped and has not come back yet. */
-let lostConnection = false;
+let sceneTimer: ReturnType<typeof setTimeout> | undefined;
+let sceneTries = 0;
+let sceneLostAt = 0;
+let sceneWaits = false;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function installVisualViewportTracking(): void {
@@ -165,10 +173,12 @@ function initShell(): void {
       renderTopHud();
     },
     onPurchase: () => void refreshBalances(),
+    onRecycle: () => screens?.open(sellScreen('closet', () => void dressup?.refreshCloset())),
     onAvatarCreated: (aid, name) => {
       if (state.account) {
         state.account = { ...state.account, aid, name, hasAvatar: true };
       }
+      sessionStorage.removeItem(INTRO_SEEN); // the next new account in this tab meets Cherry too
       sessionWs?.connect();
       void refreshBalances();
       void refreshBadges();
@@ -181,14 +191,8 @@ function initShell(): void {
 
   sessionWs = new SessionSocket({
     onState: (wsState) => {
-      if (wsState === 'disconnected' && state.wsState === 'connected') lostConnection = true;
       state.wsState = wsState;
       renderTopHud();
-      // The scene's own socket fell with the network: enter again. The studio keeps its unsaved outfit.
-      if (wsState === 'connected' && lostConnection) {
-        lostConnection = false;
-        if (state.activeTab !== 'dressup' && state.activeTab !== 'dm') render();
-      }
     },
     onFrame: () => {},
     onPush: (push) => {
@@ -211,6 +215,16 @@ function initShell(): void {
       void refreshBalances();
     },
     onDiary: (aid, name) => screens?.open(diaryScreen(aid, name)),
+    onWishes: (aid, name) => screens?.open(wishScreen(aid, name)),
+    onWorn: (aid, name) => screens?.open(wornScreen(aid, name)),
+    onEditProfile: () =>
+      screens?.open(
+        editProfile((name) => {
+          if (state.account) state.account = { ...state.account, name };
+          renderTopHud();
+          void refreshPhoto();
+        }),
+      ),
     onVisitGarden: (aid, name) => {
       pendingGardenTarget = { aid, name };
       state.activeTab = 'garden';
@@ -219,6 +233,8 @@ function initShell(): void {
   });
 
   garden = new GardenController({
+    onLost: recoverScene,
+    onLink: (linkType, detail) => openLink(screens!, linkType, detail),
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
       void refreshBalances();
@@ -239,6 +255,7 @@ function initShell(): void {
   });
 
   roomCtrl = new RoomController({
+    onLost: recoverScene,
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
       void refreshBalances();
@@ -246,6 +263,7 @@ function initShell(): void {
   });
 
   squareCtrl = new SquareController({
+    onLost: recoverScene,
     openScreen: (screen) => screens?.open(screen),
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBalanceChanged: () => {
@@ -281,6 +299,10 @@ function initShell(): void {
     chat: (command, payload) => sessionWs!.sendChatCmd(command, payload),
     onPush: (listener) => sessionWs!.onPush(listener),
     go,
+    visitRoom: (aid) => {
+      pendingRoomTarget = { aid };
+      go('room');
+    },
     studio: (mode) => {
       dressup?.openAt(mode);
       go('dressup');
@@ -298,9 +320,23 @@ function initShell(): void {
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !state.account) return;
+    if (sceneWaits) enterSceneAgain();
     void verifySession();
     sessionWs?.wake();
   });
+}
+
+/** A scene's connection fell (locked phone, lost signal): enter again, at once and then ever more slowly. */
+function recoverScene(): void {
+  sceneTries = Date.now() - sceneLostAt > 60_000 ? 0 : sceneTries + 1;
+  sceneLostAt = Date.now();
+  clearTimeout(sceneTimer);
+  sceneTimer = setTimeout(enterSceneAgain, Math.min(15_000, 500 * 2 ** sceneTries));
+}
+
+function enterSceneAgain(): void {
+  sceneWaits = document.visibilityState !== 'visible'; // a hidden page would only lose it again
+  if (!sceneWaits && state.account && state.activeTab !== 'dressup' && state.activeTab !== 'dm') render();
 }
 
 /** Closes every live room and screen. */
@@ -336,8 +372,16 @@ async function verifySession(): Promise<boolean> {
 }
 
 /** The original opens the attendance calendar on the first visit of a day. */
+const INTRO_SEEN = 'strawberry.intro';
+
 async function greet(): Promise<void> {
-  if (!state.account?.hasAvatar) return;
+  if (state.account && !state.account.hasAvatar) {
+    if (sessionStorage.getItem(INTRO_SEEN)) return;
+    new CherryIntro(state.bootstrap?.cdnHost ?? '', () => sessionStorage.setItem(INTRO_SEEN, '1'));
+    return;
+  }
+  if (!state.account) return;
+  await showPopups(screens!).catch(() => undefined);
   if ((await attendToday().catch(() => false)) && !screens?.isOpen) screens?.open(attendanceScreen);
 }
 
@@ -563,7 +607,7 @@ function render(): void {
           ${errHtml || `<p>Create your own avatar<br />to represent yourself.</p>`}
           ${
             isDevFake
-              ? `<label class="sb-field">Enter Avatar Name
+              ? `<label class="sb-field">Test account
                    <input id="dev-name-input" class="sb-input" type="text" maxlength="24" value="${esc(state.devName)}" />
                  </label>`
               : ''
@@ -661,6 +705,7 @@ async function loadBootstrap(): Promise<void> {
     document.title = `${brandName()} — ${boot.serverName}`;
     stage?.setCdnHost(boot.cdnHost);
     soundEngine.setCdnHost(boot.cdnHost);
+    await loadVersions();
     state.account = boot.account;
     render();
     if (boot.loggedIn && boot.account) {

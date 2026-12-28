@@ -15,6 +15,7 @@ export interface GameContext {
   /** Back to the music of the scene under the screens. */
   sceneMusic(): void;
   go(tab: 'garden' | 'dressup' | 'dm' | 'room' | 'square'): void;
+  visitRoom(aid: string): void;
   studio(mode: 'closet' | 'fashion' | 'faceshop' | 'dye'): void;
   friends(tab: 'talks' | 'friends'): void;
   profile(aid: string): void;

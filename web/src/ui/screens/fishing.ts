@@ -1,11 +1,11 @@
 import { soundEngine } from '../../audio/soundEngine';
 import { claimBossPage, loadBossPage } from '../../net/boss';
-import { buyGear, claimFishPage, loadFishPage, loadGear, useGear, type SquareAsk } from '../../net/fishing';
+import { buyGear, claimFishPage, loadExchange, loadFishPage, loadGear, trade, useGear, type SquareAsk } from '../../net/fishing';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, ask as question, esc, tell } from '../dom';
 import { guard, refused } from './garden';
 import type { Screen } from './host';
-import { coin } from './shop';
+import { coin, itemArt } from './shop';
 
 const UI = '/ui_assets/UIImage_hd/';
 const RANKS = ['', 'c', 'b', 'a', 's'];
@@ -115,6 +115,39 @@ export function baitShop(ask: SquareAsk): Screen {
           if (await useGear(ask, g)) {
             using = g.id;
             await tell('Bait Change Complete');
+          } else await refused();
+          host.show();
+        })),
+      );
+    },
+  };
+}
+
+/** The Boss Coin exchange: what the coins from Boss Raids are for. */
+export function exchangeOffice(ask: SquareAsk): Screen {
+  const boss = `<img class="lp-coin" src="${UI}fishing_exchangeoffice_fishcoin_m.png" alt="Boss Coins" />`;
+  return {
+    title: 'Exchange',
+    look: 'lp-fishbook',
+    async draw(body, host) {
+      const e = await loadExchange(ask);
+      body.innerHTML = `
+        <p class="lp-bar">${esc(e.title)}<span>${boss}${e.coins.toLocaleString()}</span></p>
+        <p class="lp-fish-note">${esc(e.text)}</p>
+        <div class="lp-shop-grid lp-grow">${e.trades
+          .map(
+            (t, i) =>
+              `<button class="lp-shop-tile" type="button" data-i="${i}" aria-label="${esc(t.name)}, ${t.price} Boss Coins"><span class="lp-shop-art">${itemArt(t.code, host.game.cdnHost())}</span><b>${esc(t.name)}</b><span class="lp-price">${boss}${t.price.toLocaleString()}</span></button>`,
+          )
+          .join('')}</div>`;
+      body.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
+        b.addEventListener('click', guard(async () => {
+          const t = e.trades[Number(b.dataset.i)];
+          if (t.price > e.coins) return void (await tell('Not enough Boss Coins.\nCollect them more at Boss Raids.'));
+          if (!(await question(`${t.name}\nExchange it for ${t.price.toLocaleString()} Boss Coins?`, 'OK', 'CANCEL', itemArt(t.code, host.game.cdnHost())))) return;
+          if (await trade(ask, t)) {
+            soundEngine.playSfx('reward');
+            await tell('Purchase Complete!');
           } else await refused();
           host.show();
         })),

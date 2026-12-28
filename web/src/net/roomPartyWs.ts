@@ -224,11 +224,6 @@ export class RoomPartyClient {
       }
     });
 
-    ws.addEventListener('error', () => {
-      if (this.ws === ws) {
-        this.cb.onStatus('error', 'Room Party gateway error');
-      }
-    });
   }
 
   disconnect(sendExit = true): void {
@@ -309,6 +304,10 @@ export class RoomPartyClient {
   endParty(): void {
     if (!this.isLive()) return;
     this.sendFrame(buildPartyData(this.sid, 4, pbVarint(2, 1)));
+  }
+
+  sendReport(body: Uint8Array): void {
+    if (this.isLive()) this.sendFrame(buildPartyData(this.sid, 13, body)); // cr_report_chat, no reply
   }
 
   sendBow(targetAid: string): void {

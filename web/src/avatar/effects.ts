@@ -1,19 +1,22 @@
 import type { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
+import { animationUrl } from '../net/versions';
 import { decodePng } from '../world/interior';
 import { evaluateAniprojSymbol, parseAniprojXml, type AnSymbol } from './aniproj';
 
-/** One `.aniproj` file of the original's `animation/` tree with its pictures, loaded on first use. */
+/** One `.aniproj` file with its pictures, loaded on first use: of the original's `animation/` tree, or of an item. */
 export class EffectSet {
   private readonly cache: AssetCache;
   private readonly cdn: () => string;
   private readonly file: string;
   private readonly pictures: string;
+  private readonly address: (path: string) => string;
   private symbols: Map<string, AnSymbol> | null | undefined;
   private readonly images = new Map<string, HTMLImageElement | null>();
 
-  /** `file` and the picture folder are relative to `animation/`. */
-  constructor(cache: AssetCache, cdn: () => string, file: string, pictures: string) {
+  /** `file` and the picture folder (with its slash) are relative to `address`. */
+  constructor(cache: AssetCache, cdn: () => string, file: string, pictures: string, address = animationUrl) {
+    this.address = address;
     this.cache = cache;
     this.cdn = cdn;
     this.file = file;
@@ -21,7 +24,7 @@ export class EffectSet {
   }
 
   private fetch(path: string): Promise<ArrayBuffer> {
-    return this.cache.fetchBuffer(resolveAssetUrl(`/arts_animation_en_00001/${path}`, this.cdn()));
+    return this.cache.fetchBuffer(resolveAssetUrl(this.address(path), this.cdn()));
   }
 
   private load(): Map<string, AnSymbol> | null {
@@ -39,7 +42,7 @@ export class EffectSet {
     const hit = this.images.get(name);
     if (hit !== undefined) return hit;
     this.images.set(name, null);
-    void this.fetch(`${this.pictures}/${name}`)
+    void this.fetch(`${this.pictures}${name}`)
       .then((b) => decodePng(new Uint8Array(b)))
       .then((img) => this.images.set(name, img), () => undefined);
     return null;

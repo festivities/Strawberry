@@ -11,6 +11,7 @@
 
 import { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
+import { loadVersions, resourceVersion } from '../net/versions';
 
 export type SceneBgm =
   | 'login'
@@ -271,19 +272,8 @@ class SoundEngine {
   }
 
   private async discoverSoundVersion(): Promise<void> {
-    try {
-      const resp = await fetch('/notice/adr/checkresource2.json', { credentials: 'same-origin' });
-      if (!resp.ok) return;
-      const data = (await resp.json()) as {
-        resource?: Record<string, { sound?: string }>;
-      };
-      const ver = data.resource?.['1']?.sound;
-      if (ver) {
-        this.soundVer = String(ver).padStart(5, '0');
-      }
-    } catch {
-      // Keep default 00530
-    }
+    await loadVersions();
+    this.soundVer = resourceVersion('sound', this.soundVer);
   }
 
   private ensureUnlocked(): void {

@@ -21,21 +21,26 @@ import {
   type SquareWhisperEvent,
 } from '../net/squareWs';
 import { pbFirstNumber } from '../net/proto';
+import { animationUrl } from '../net/versions';
 import { resolveAssetUrl } from '../net/urls';
 import { BOSS_PUSH, BOSS_THEME, goToBoss } from '../net/boss';
-import { NPC_FISHING_SPOT, type SquareAsk, type SquareNpc } from '../net/fishing';
+import { NPC_EXCHANGE, NPC_FISHING_SPOT, type SquareAsk, type SquareNpc } from '../net/fishing';
 import type { IsoActor } from '../world/isoView';
+import { roomReport } from '../net/safety';
 import { BossRaid } from './bossRaid';
 import { FishingGame } from './fishing';
-import { baitShop, fishBook } from './screens/fishing';
+import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { art, ask as question, emoteButtons, errorText, esc, icon, keepFocus, tell } from './dom';
+import { reportAvatar } from './report';
 import { SquareRenderer } from '../world/squareRenderer';
 
 /** Treasure Island, where raids start and end. */
 const BOSS_HOME = 6;
 
 export interface SquareControllerDeps {
+  /** The connection fell; the shell enters again. */
+  onLost: () => void;
   cdnHost: () => string;
   onBalanceChanged: () => void;
   onVisitGarden: (aid: string, name?: string) => void;
@@ -56,7 +61,7 @@ function squareIconUrl(path: string, cdn: string): string {
   const ui = /^UIResource\/(.+)$/.exec(rel);
   if (ui) return `/ui_assets/${ui[1].replace(/^UIImage\//, 'UIImage_hd/')}`;
   const ani = /^animation\/(.+)$/.exec(rel);
-  return resolveAssetUrl(ani ? `/arts_animation_en_00001/${ani[1]}` : `/${rel}`, cdn);
+  return resolveAssetUrl(ani ? animationUrl(ani[1]) : `/${rel}`, cdn);
 }
 
 export class SquareController {
@@ -72,6 +77,9 @@ export class SquareController {
   private activeTheme: SquareThemeInfo | null = null;
   private activeEnter: SquareEnterInfo | null = null;
   private inSquare = false;
+  /** The Square to go back to: left for another page, or lost with the connection. */
+  private returnTo: SquareEnterInfo | null = null;
+  private entering = false;
   private fishing: FishingGame | null = null;
   private raid: BossRaid | null = null;
   /** The server lets this Square see the BOSS! sign. */
@@ -126,6 +134,7 @@ export class SquareController {
       },
       onNpc: (npc) => {
         if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
+        else if (npc.kind === NPC_EXCHANGE) this.deps.openScreen(exchangeOffice(this.ask));
         else this.deps.openScreen(baitShop(this.ask));
       },
     });
@@ -144,8 +153,10 @@ export class SquareController {
             delete this.container?.dataset.fishing;
             void this.raid?.leave(true);
             this.raid = null;
+            if (this.inSquare) this.returnTo = this.activeEnter;
+            this.entering = this.returnTo !== null;
             this.inSquare = false;
-            this.pickerOpen = true;
+            this.deps.onLost();
           }
           this.renderOverlay();
         },
@@ -200,11 +211,27 @@ export class SquareController {
         this.renderer.setWhisperPartner(this.whisperPartnerAid);
       }
     }
+    const back = this.returnTo;
+    this.returnTo = null;
+    if (back) {
+      this.entering = true;
+      this.client.enterSquare(back.themeId, back.squareCode || undefined, true);
+    }
 
     this.renderOverlay();
   }
 
   unmount(): void {
+    if (this.inSquare) {
+      // The others must not see an avatar standing there while its player is elsewhere.
+      if (this.whisperPartnerAid) this.client?.sendWhisperStep(this.whisperPartnerAid, WHISPER_STEP_DISCONNECT);
+      this.resetWhisperLocal();
+      this.returnTo = this.activeEnter;
+      this.inSquare = false;
+      this.players.clear();
+      this.highFiveTargets.clear();
+      this.client?.exitSquare();
+    }
     void this.raid?.leave(true);
     this.raid = null;
     void this.fishing?.leave();
@@ -218,6 +245,8 @@ export class SquareController {
     this.unmount();
     this.client?.disconnect();
     this.client = null;
+    this.returnTo = null;
+    this.entering = false;
     this.themes = [];
     this.activeTheme = null;
     this.activeEnter = null;
@@ -351,6 +380,7 @@ export class SquareController {
   }
 
   private handleEnterResult(info: SquareEnterInfo): void {
+    this.entering = false;
     if (info.result !== SQUARE_ENTER_OK) {
       const reason =
         info.result === SQUARE_ENTER_FULL
@@ -613,6 +643,10 @@ export class SquareController {
   }
 
   private drawOverlay(overlay: HTMLElement): void {
+    if (this.entering && !this.inSquare) {
+      overlay.innerHTML = '<div class="sb-sq-loading">Connecting to the server...<br />Please wait.</div>';
+      return;
+    }
 
     const noticeHtml = this.notice
       ? `<div class="sb-garden-toast" data-kind="${this.notice.kind}">${esc(this.notice.text)}</div>`
@@ -760,6 +794,7 @@ export class SquareController {
               </button>
               <button id="sq-act-heart" class="lp-btn lp-btn-coral lp-btn-sm" type="button">Give Hearts</button>
               <button id="sq-act-garden" class="lp-btn lp-btn-green lp-btn-sm" type="button">Garden</button>
+              <button id="sq-act-report" class="lp-btn lp-btn-white lp-btn-sm" type="button">Report</button>
               <button id="sq-act-room" class="lp-btn lp-btn-white lp-btn-sm" type="button">Room</button>
             </div>
           </div>
@@ -897,6 +932,11 @@ export class SquareController {
 
     if (this.actorPopup) {
       const target = this.actorPopup;
+      overlay.querySelector('#sq-act-report')?.addEventListener('click', () => {
+        this.actorPopup = null;
+        this.renderOverlay();
+        void reportAvatar(target.aid, target.name, (c) => this.client?.sendData(12, roomReport(target.aid, target.name, c)));
+      });
       overlay.querySelector('#sq-act-hifive')?.addEventListener('click', () => {
         this.client?.sendHighFive(target.aid);
         this.actorPopup = null;

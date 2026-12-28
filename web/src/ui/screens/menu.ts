@@ -1,5 +1,6 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { eventList, loadSettings, mailList, newsList, receiveMail, saveSetting, type MailRow } from '../../net/gameApi';
+import { birthday, claimBirthday, eventList, fashionContests, loadSettings, loginPopups, mailList, menuRows, newsList, receiveMail, saveSetting, shopRows, tipList, type EventRow, type MailRow, type MenuRow } from '../../net/gameApi';
+import { fetchRandomRoom } from '../../net/roomApi';
 import { fetchProfile } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, errorText, esc, tell } from '../dom';
@@ -15,13 +16,15 @@ import {
   gachaShop,
   giftShop,
   iconGrid,
+  type GridEntry,
   interiorShop,
+  petBookScreen,
   itemArt,
   petShop,
   remodelShop,
   setShop,
-  shopMenu,
 } from './shop';
+import { deleteAvatarScreen } from './profile';
 import { jackpotSpin, luckySpin } from './spin';
 import { treasureWorld } from './treasure';
 
@@ -124,7 +127,15 @@ const settings: Screen = {
         <h3 class="sb-list-heading">Privacy</h3>
         ${PRIVACY.map(([id, label]) => row('privacy', id, label, cfg.privacyConfig[id] === true)).join('')}
       </div>
-      <div class="sb-panel-footer"><button class="lp-btn lp-btn-white" type="button">Logout</button></div>`;
+      <div class="sb-panel-footer"><button class="lp-btn lp-btn-white" type="button" data-logout>Logout</button><button class="lp-link" type="button" data-delete>Delete Avatar</button></div>`;
+    body.querySelector('[data-delete]')!.addEventListener('click', () =>
+      host.open(
+        deleteAvatarScreen(() => {
+          host.close();
+          host.game.logout();
+        }),
+      ),
+    );
     body.addEventListener('change', async (e) => {
       const box = e.target as HTMLInputElement;
       const kind = box.dataset.kind;
@@ -138,7 +149,7 @@ const settings: Screen = {
         }
       }
     });
-    body.querySelector('button')?.addEventListener('click', () => {
+    body.querySelector('[data-logout]')?.addEventListener('click', () => {
       host.close();
       host.game.logout();
     });
@@ -151,8 +162,8 @@ const ownDiary = async (host: Parameters<Screen['draw']>[1]): Promise<void> => {
   host.open(diaryScreen(aid, name || 'My'));
 };
 
-/** Where a server link `goSomewhere(<name>)` leads; undefined for places this client has no screen for. */
-function linkTarget(linkType: string): ((host: ScreenHost) => void) | undefined {
+/** Where a server link `goSomewhere(<name>)` leads, under the server's name for it; undefined for one without a screen here. */
+function linkTarget(linkType: string, title = ''): ((host: ScreenHost) => void) | undefined {
   const open = (screen: Screen) => (h: ScreenHost) => h.open(screen);
   const leave = (run: (g: ScreenHost['game']) => void) => (h: ScreenHost) => {
     h.close();
@@ -171,6 +182,11 @@ function linkTarget(linkType: string): ((host: ScreenHost) => void) | undefined 
     square: leave((g) => g.go('square')),
     diary: (h) => void ownDiary(h),
     subMoreShop: open(shopMenu),
+    subMoreGacha: open(gachaShop),
+    subMoreEvent: open(listScreen(title || 'Event', eventList, 'No events going on right now.')),
+    cherrytip: open(listScreen(title, tipList, 'Empty')),
+    fashionista: () => void fashionista(),
+    randomRoom: (h) => void visitRandomRoom(h),
     interiorShop: open(interiorShop),
     minipetShop: open(petShop),
     modelhouse: open(setShop),
@@ -180,6 +196,7 @@ function linkTarget(linkType: string): ((host: ScreenHost) => void) | undefined 
     postbox: open(mailbox),
     bag: open(bagScreen),
     factory: open(atelierScreen),
+    minipetBook: open(petBookScreen),
     gardenedit: open(gardenEditScreen),
     gardeneditcloud: open(gardenEditScreen),
     butlerShop: open(butlerScreen),
@@ -199,13 +216,93 @@ function linkTarget(linkType: string): ((host: ScreenHost) => void) | undefined 
   return name.startsWith('gacha') ? open(gachaShop) : Object.hasOwn(places, name) ? places[name] : undefined;
 }
 
-/** The Event list (`more_shop_cell3.plist`): banner, title, period and text; a tap follows the row's link. */
-const events: Screen = {
-  title: 'Event',
+async function fashionista(): Promise<void> {
+  try {
+    const running = (await fashionContests()).length > 0;
+    await tell(running ? 'Coming soon.\nPlease wait.' : 'There are no contests running at the moment. \nBut stay tuned for new contests coming soon!');
+  } catch (err) {
+    await tell(errorText(err));
+  }
+}
+
+/** Follows a link of the server from outside the MENU: a web page, or one of this client's screens. */
+export function openLink(host: ScreenHost, linkType: string, detail: string): void {
+  if (linkType === 'avatarBirthday') return host.open(birthdayScreen);
+  if (linkType === 'openWithBrowser') {
+    if (/^https:\/\//.test(detail)) window.open(detail, '_blank', 'noopener');
+    return;
+  }
+  (linkTarget(linkType) ?? (() => void tell('Coming soon.\nPlease wait.')))(host);
+}
+
+/** `NaBirthdayRewardListPopup`: the gift of this year's birthday. */
+const birthdayScreen: Screen = {
+  title: 'Avatar Birthday',
   async draw(body, host) {
-    const rows = await eventList();
+    const b = await birthday();
+    const open = b.status === 'RECEIVABLE';
+    body.innerHTML = `
+      <div class="lp-craft lp-grow">
+        <h3>I’ve prepared \nsome gifts\nfor your birthday!</h3>
+        ${b.gachaDiscount ? `<p>Gacha ${b.gachaDiscount}% off!</p>` : ''}
+        ${Number(b.expireDate) ? `<p class="sb-hint">${new Date(Number(b.expireDate)).toLocaleString()}</p>` : ''}
+      </div>
+      <div class="sb-panel-footer"><button class="lp-btn lp-btn-coral" type="button" ${open ? '' : 'disabled'}>${b.status === 'RECEIVED' ? 'Received' : 'Receive'}</button></div>`;
+    body.querySelector('button')!.addEventListener('click', async () => {
+      const ok = await claimBirthday(b.avatarTurn).catch(() => false);
+      await tell(ok ? 'Received the gift.' : 'An error has occurred. Please try again.');
+      host.show();
+    });
+  },
+};
+
+/** Button pictures in the frame order of `Event_Popup_Cell_Btn.plist`. */
+const POPUP_BUTTONS = '00 09 10 11 12 13 14 01 02 03 04 05 06 07 08'.split(' ');
+
+/** The server's popups after login, one after the other (`Event_Popup.plist`). */
+export async function showPopups(host: ScreenHost): Promise<void> {
+  const colour = (c: string, or: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : or);
+  const day = (ms: string) => new Date(Number(ms)).toLocaleDateString();
+  for (const p of await loginPopups()) {
+    const box = document.createElement('dialog');
+    box.className = 'lp-popup lp-ask lp-login-popup';
+    box.style.background = colour(p.backgroundColorCode, '#ffffff');
+    box.style.color = colour(p.mainTitleColorCode, '#333333');
+    const picture = resolveAssetUrl(/^https?:/.test(p.imageUrl) ? p.imageUrl : `/${p.imageUrl}`, host.game.cdnHost());
+    box.innerHTML = `<form method="dialog">
+      <button class="lp-login-x" aria-label="Close"></button>
+      ${p.imageUrl ? art(picture) : ''}
+      <strong>${esc(p.mainTitle)}</strong>${p.subTitle ? `<p>${esc(p.subTitle)}</p>` : ''}
+      ${Number(p.startYmdt) && Number(p.endYmdt) ? `<small>${day(p.startYmdt)} ~ ${day(p.endYmdt)}</small>` : ''}
+      ${p.linkColorCode ? `<button class="lp-login-go" value="go" style="--skin:url('/ui_assets/UIImage_hd/event_popup_btn_${POPUP_BUTTONS[p.linkColorCode - 1] ?? '00'}.png')" aria-label="GO"><img src="/ui_assets/UIImage_hd/event_popup_btn_txt.png" alt="" /></button>` : ''}
+      ${p.caution ? `<small>${esc(p.caution)}</small>` : ''}</form>`;
+    document.body.append(box);
+    box.showModal();
+    await new Promise((resolve) => box.addEventListener('close', resolve, { once: true }));
+    box.remove();
+    if (box.returnValue === 'go') return openLink(host, p.linkType, p.linkData);
+  }
+}
+
+async function visitRandomRoom(host: ScreenHost): Promise<void> {
+  try {
+    const { hostAvatarId } = await fetchRandomRoom();
+    if (!hostAvatarId) return void tell('Now all rooms are full, please wait and try again.');
+    host.close();
+    soundEngine.playSfx('visit');
+    host.game.visitRoom(hostAvatarId);
+  } catch (err) {
+    await tell(errorText(err));
+  }
+}
+
+/** A list of the server (`more_shop_cell3.plist`): banner, title, period and text; a tap follows the row's link. */
+const listScreen = (title: string, load: () => Promise<EventRow[]>, empty: string): Screen => ({
+  title,
+  async draw(body, host) {
+    const rows = await load();
     if (rows.length === 0) {
-      body.innerHTML = '<div class="sb-empty">No events going on right now.</div>';
+      body.innerHTML = `<div class="sb-empty">${empty}</div>`;
       return;
     }
     const banner = (path: string) =>
@@ -225,47 +322,45 @@ const events: Screen = {
       b.addEventListener('click', () => linkTarget(rows[Number(b.dataset.i)].linkType)?.(host)),
     );
   },
+});
+
+/** The server alone chooses the cells, their order, names and pictures. One without a screen here says so when tapped. */
+const cells = (rows: MenuRow[], cdn: string): GridEntry[] =>
+  rows.map((r) => ({
+    label: r.name,
+    icon: r.image && resolveAssetUrl(/^https?:/.test(r.image) ? r.image : `/${r.image}`, cdn),
+    run: linkTarget(r.linkType, r.name) ?? (() => void tell('Coming soon.\nPlease wait.')),
+  }));
+
+const shopMenu: Screen = {
+  title: 'SHOP',
+  async draw(body, host) {
+    const grid = iconGrid(host, cells(await shopRows(), host.game.cdnHost()));
+    grid.classList.add('lp-shop-menu');
+    body.append(grid);
+  },
 };
 
-/** The original MENU board (`HomeNew_Menu.plist`), without rows the server has nothing for. */
+/** The original MENU board (`HomeNew_Menu.plist`). As in the original, the client adds its own Profile cell first. */
 export const mainMenu: Screen = {
   title: 'MENU',
   bare: true,
-  draw(body, host) {
+  async draw(body, host) {
     body.innerHTML = `
       <div class="lp-menu" role="dialog" aria-label="MENU">
         <button class="lp-menu-x" type="button" aria-label="Close"></button>
         <div class="lp-menu-frame"><h2>MENU</h2><div class="lp-menu-list"></div></div>
       </div>`;
-    const go = (run: () => void) => () => {
-      host.close();
-      run();
-    };
-    const g = host.game;
-    body.querySelector('.lp-menu-list')?.append(
-      iconGrid(host, [
-        { label: 'Profile', icon: 'UIImage_hd/homenew_menu_profile_common', run: go(() => g.profile(g.aid())) },
-        { label: 'Diary', icon: 'hmmn_icn_img/968_dp', run: (h) => void ownDiary(h) },
-        { label: 'Friends', icon: 'hmmn_icn_img/971_dp', run: go(() => g.friends('friends')) },
-        { label: 'Chat', icon: 'hmmn_icn_img/980_dp', run: go(() => g.friends('talks')) },
-        { label: 'Shop', icon: 'hmmn_icn_img/978_dp', run: (h) => h.open(shopMenu) },
-        { label: 'Gacha', icon: 'hmmn_icn_img/985_dp', run: (h) => h.open(gachaShop) },
-        { label: 'Lucky Spin', icon: '/cherry/menu/rotate-clockwise-2.png', run: (h) => h.open(luckySpin) },
-        { label: 'Jackpot Spin', icon: '/cherry/menu/coins.png', run: (h) => h.open(jackpotSpin) },
-        { label: 'Closet', icon: 'hmmn_icn_img/965_dp', run: go(() => g.studio('closet')) },
-        { label: 'Bag', icon: 'hmmn_icn_img/961_dp', run: (h) => h.open(bagScreen) },
-        { label: 'Atelier', icon: 'hmmn_icn_img/967_dp', run: (h) => h.open(atelierScreen) },
-        { label: 'Edit\nGarden', icon: 'hmmn_icn_img/972_dp', run: (h) => h.open(gardenEditScreen) },
-        { label: 'Event', icon: 'hmmn_icn_img/969_dp', run: (h) => h.open(events) },
-        { label: 'Lounge Chat', icon: '/cherry/menu/messages.png', run: (h) => h.open(loungeScreen) },
-        { label: 'Square', icon: 'hmmn_icn_img/979_dp', run: go(() => g.go('square')) },
-        { label: 'Treasure World', icon: '/cherry/menu/barrel.png', run: (h) => h.open(treasureWorld()) },
-        { label: 'Butler', icon: 'hmmn_icn_img/987_dp', run: (h) => h.open(butlerScreen) },
-        { label: 'Circle', icon: 'hmmn_icn_img/964_dp', run: (h) => h.open(circleScreen) },
-        { label: 'Today’s Best', icon: 'hmmn_icn_img/981_dp', run: (h) => h.open(todaysBest) },
-        { label: 'Settings', icon: 'hmmn_icn_img/977_dp', run: (h) => h.open(settings) },
-      ]),
-    );
     body.querySelector('.lp-menu-x')?.addEventListener('click', () => host.close());
+    const profile: GridEntry = {
+      label: 'Profile',
+      icon: 'UIImage_hd/homenew_menu_profile_common',
+      run: (h) => {
+        h.close();
+        h.game.profile(h.game.aid());
+      },
+    };
+    const rows = await menuRows();
+    body.querySelector('.lp-menu-list')?.append(iconGrid(host, [profile, ...cells(rows, host.game.cdnHost())]));
   },
 };
