@@ -238,16 +238,17 @@ export class SquareRenderer extends IsoView {
   }
 
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
-    if (this.actors.get(this.localAid)?.pose) return undefined;
+    const me = this.actors.get(this.localAid);
+    if (me?.pose && !me.seat) return undefined; // fishing
     if (o.code === SQUARE_GEM && this.cb.onGem) {
       const open = this.cb.onGem;
       const c = this.tilePx(o.tx, o.ty);
       return () => this.useGem(o, { px: c.px, py: c.py - 40 }, open);
     }
-    if (!this.cb.onNpc) return undefined;
+    if (!this.cb.onNpc) return super.objectTap(o);
     const at = this.tilePx(o.tx, o.ty);
     const npc = this.npcs.find((n) => n.kind === NPC_FISHING_SPOT && Math.abs(n.px - at.px) < 45 && Math.abs(n.py - at.py) < 28);
-    return npc && (() => this.approach(npc, this.markOver(o)));
+    return npc ? () => this.approach(npc, this.markOver(o)) : super.objectTap(o);
   }
 
   protected override drawOnFloor(ctx: CanvasRenderingContext2D, now: number): void {
@@ -330,6 +331,7 @@ export class SquareRenderer extends IsoView {
       this.cheers.draw(ctx, '24_worldcup_goal', now - this.scored.start, false);
       ctx.restore();
     }
+    for (const [aid, f] of this.floats) this.drawLine(ctx, this.actors.get(aid), f.at);
     for (const n of this.npcs) {
       if (n.kind !== NPC_RIDE || !n.event) continue;
       const p = this.toScreen(n.px, n.py + AVATAR_HEIGHT);

@@ -698,19 +698,6 @@ p {
   font-weight: 700;
 }
 
-.sb-gather-progress {
-  height: 14px;
-  overflow: hidden;
-  border-radius: 7px;
-  background: var(--tile);
-}
-
-.sb-gather-fill {
-  height: 100%;
-  background: var(--yellow);
-  transition: width 0.15s;
-}
-
 .sb-visit-list {
   overflow-y: auto;
 }
@@ -9208,6 +9195,7 @@ button:disabled {
 
 /* ---- Chat of the live scenes (WorldChatNotificationBg4, WorldChat, WorldStickerCell .plist) ---- */
 .lp-chat {
+  pointer-events: none;
   position: absolute;
   inset: auto 0 0;
   z-index: 3;
@@ -9216,8 +9204,17 @@ button:disabled {
   font-weight: 700;
 }
 
+[data-fishing] .lp-chat,
 .lp-chat[hidden] {
   display: none;
+}
+
+[data-scene='square']:has([data-fishing]) #hud-btn-profile {
+  visibility: hidden; /* the way back stands there */
+}
+
+.lp-chat > :not(.lp-chat-keys) {
+  pointer-events: auto;
 }
 
 .lp-chat-keys {
@@ -9815,10 +9812,11 @@ button:disabled {
   height: calc(54 * var(--pt));
 }
 
-.lp-diary-top > button img {
+.lp-diary-top > button .lp-ic {
   display: block;
   width: 100%;
   height: 100%;
+  background-color: var(--skin-icon, #fff);
 }
 
 .lp-diary-top > .lp-diary-back {
@@ -9863,9 +9861,11 @@ button:disabled {
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
+  color: var(--skin-title, #fff);
 }
 
 .lp-diary-top p {
+  color: var(--skin-text, #fff);
   margin: calc(2 * var(--pt)) 0 0;
   font-size: calc(13 * var(--pt));
   overflow-wrap: anywhere;
@@ -10179,4 +10179,21 @@ button:disabled {
   .lp-chat-pages button {
     height: calc(58 * var(--pt));
   }
+}
+
+.lp-designs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(2 * var(--pt));
+  padding: calc(2 * var(--pt));
+}
+
+.lp-designs button {
+  height: calc(100 * var(--pt));
+  background: var(--skin);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.lp-designs [aria-pressed='true'] {
+  background: url('/ui_assets/UIImage_hd/setting_skin_select.png') center / calc(104 * var(--pt)) auto no-repeat var(--skin);
 }

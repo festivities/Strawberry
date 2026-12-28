@@ -6,6 +6,7 @@ import {
   diaryComments,
   diaryIntro,
   diarySkin,
+  diarySkins,
   diaryPosts,
   eraseComment,
   eraseDiary,
@@ -97,17 +98,17 @@ export function diaryScreen(aid: string, name: string): Screen {
       const own = aid === host.game.aid();
       const [intro, player] = await Promise.all([diaryIntro(aid), fetchProfile(aid)]);
       const skin = await diarySkin(intro.skinId || undefined).catch(() => ({}) as Record<number, string>);
-      for (const [name, part] of [['', 1], ['-on', 10], ['-off', 11], ['-name', 12], ['-count', 8]] as const) {
+      for (const [name, part] of [['', 1], ['-icon', 2], ['-title', 5], ['-text', 7], ['-on', 10], ['-off', 11], ['-name', 12], ['-count', 8]] as const) {
         if (/^#[0-9a-f]{6}$/i.test(skin[part] ?? '')) body.style.setProperty(`--skin${name}`, skin[part]);
       }
       const pic = resolveProfilePhotoUrl(player.obsProfileImagePath, player.profileImageUrl);
       body.innerHTML = `
         <section class="lp-sheet lp-screen lp-theme-diary lp-diary-home" aria-label="Diary">
         <header class="lp-diary-top">
-          <button class="lp-diary-back" type="button" aria-label="Back">${uiArt('btn_back01')}</button>
-          ${own ? `<button class="lp-diary-new" type="button" aria-label="Diary Entry">${uiArt('btn_new01')}</button>` : ''}
+          <button class="lp-diary-back" type="button" aria-label="Back">${icon('btn_back01')}</button>
+          ${own ? `<button class="lp-diary-new" type="button" aria-label="Diary Entry">${icon('btn_new01')}</button>` : ''}
           <span class="lp-diary-pic">${pic ? art(pic) : ''}</span>
-          ${own ? `<button class="lp-diary-set" type="button" aria-label="Diary Intro Settings">${uiArt('btn_setting01')}</button>` : ''}
+          ${own ? `<button class="lp-diary-set" type="button" aria-label="Diary Intro Settings">${icon('btn_setting01')}</button>` : ''}
           <h3>${esc(intro.diaryName || name)}</h3>
           ${intro.introduce ? `<p>${esc(intro.introduce)}</p>` : ''}
           <small>${counters(intro)}</small>
@@ -150,15 +151,36 @@ const introScreen = (intro: DiaryIntro): Screen => ({
         <label class="sb-field">Self-Introduction<textarea class="sb-input" name="intro" rows="6" maxlength="200">${esc(intro.introduce)}</textarea></label>
         <p class="sb-hint">Exchange of LINE IDs or other personal information is forbidden. Users who violate this rule will face punitive measures.</p>
         <button class="lp-btn lp-btn-coral" type="submit">SAVE</button>
+        <button class="lp-btn lp-btn-white" type="button" data-design>Change Diary Design</button>
       </form>`;
     const form = body.querySelector('form')!;
+    body.querySelector('[data-design]')!.addEventListener('click', () => host.open(designScreen(intro.skinId || 'default')));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const data = new FormData(form);
       const title = String(data.get('title')).trim();
       if (!title) await tell('Please enter a title.');
-      else if (await attempt(() => saveDiaryIntro(host.game.aid(), title, String(data.get('intro')).trim()))) host.back();
+      else if (await attempt(() => saveDiaryIntro(host.game.aid(), { diaryName: title, introduce: String(data.get('intro')).trim() }))) host.back();
     });
+  },
+});
+
+/** The designs three in a row, each in its own colour (`Diary2setting_skin_cell.plist`). */
+const designScreen = (now: string): Screen => ({
+  title: 'Change Diary Design',
+  look: 'lp-theme-diary',
+  async draw(body, host) {
+    const ids = await diarySkins();
+    const colours = await Promise.all(ids.map((id) => diarySkin(id).then((s) => s[1], () => '')));
+    body.innerHTML = `<div class="lp-designs">${ids
+      .map((id, i) => `<button type="button" data-id="${esc(id)}" aria-pressed="${id === now}" aria-label="Design ${i + 1}" style="--skin:${/^#[0-9a-f]{6}$/i.test(colours[i]) ? colours[i] : '#ccc'}"></button>`)
+      .join('')}</div>`;
+    body.querySelectorAll<HTMLElement>('[data-id]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!(await attempt(() => saveDiaryIntro(host.game.aid(), { skinId: b.dataset.id! })))) return;
+        body.querySelectorAll('[data-id]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      }),
+    );
   },
 });
 

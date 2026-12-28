@@ -11,11 +11,11 @@ import { soundEngine } from '../audio/soundEngine';
 import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
 import { isPhone } from '../ui/dom';
-import { GatherGame } from './gatherGame';
+import { GatherGame, PondGame, type SceneGame } from './gatherGame';
 import { interiorCorner } from './interior';
 import { IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
-import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx } from './iso';
+import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx, type WorldPoint } from './iso';
 
 export type GardenNpcKind = 'house' | 'mailbox' | 'warp' | 'footprints' | 'essence' | 'ore' | 'fish' | 'hole' | 'bench' | 'circle' | 'workshop' | 'events' | 'bell' | 'music' | 'decor';
 
@@ -101,7 +101,9 @@ export class GardenRenderer extends IsoView {
   private doorAt = 0;
   /** Whether essence and ore can be gathered; while they come back only their base is left. */
   private gatherable = true;
-  private game: { play: GatherGame; at: { px: number; py: number; top: number }; zoom: number } | null = null;
+  private game: { play: SceneGame; at: { px: number; py: number; top: number }; zoom: number } | null = null;
+  /** Where the float is, while the player fishes. */
+  private floatAt: (() => WorldPoint) | null = null;
   private readonly gathering = new EffectSet(this.cache, () => this.cdnHost, 'ncraft_effect.aniproj', 'ncraft_effect/');
   private buttons: GardenButton[] = [];
   private readonly buttonArt = new Map<string, EffectSet>();
@@ -215,6 +217,11 @@ export class GardenRenderer extends IsoView {
     this.focus(this.putActor(aid, name, appearance, gardenTileToPx(tx, ty), true));
   }
 
+  /** The pet that follows the player. */
+  setMyPet(code: string | null): void {
+    this.setPet(this.localAid, code);
+  }
+
   syncRemoteActors(
     remotes: Array<{ aid: string; name: string; appearance: AvatarAppearance; px: number; py: number }>,
   ): void {
@@ -240,29 +247,51 @@ export class GardenRenderer extends IsoView {
   }
 
   /**
-   * The gathering game: the camera goes up to the thing at 1.5 times the size and takes every touch
-   * [S] `NaGardenTouchGameManager::SetCameraInfo` 0x1fc66b4.
+   * The gathering games: the camera goes to the thing and every touch is the game's. Ore and tree at 1.5 times the size
+   * in 0.4 s [S] `NaGardenTouchGameManager::SetCameraInfo` 0x1fc66b4, fishing halfway to the fish at 1.0 in 0.5 s
+   * [S] `NaFishingGameManager::SetCameraFishingMode` 0x1f51cd4.
    */
-  playGather(npc: GardenNpc, stages: number, patience: number, touch: () => Promise<boolean>, over: (won: boolean) => void): void {
-    const kind = classifyGardenNpc(npc).kind;
-    const o = this.npcs.find((n) => n.npc.serial === npc.serial);
+  playGather(npc: GardenNpc, grade: number, item: number, patience: number, touch: () => Promise<boolean>, over: (won: boolean) => void): void {
+    const { kind } = classifyGardenNpc(npc);
     const me = this.actors.get(this.localAid);
+    const o: PlacedObject | undefined =
+      kind === 'fish' ? this.mapObjects.find((m) => this.fishSpots.get(m.idx)?.serial === npc.serial) : this.npcs.find((n) => n.npc.serial === npc.serial);
     const info = o && this.sprites.get(o.code, o.dir)?.info;
-    if (!o || !me || !info || (kind !== 'ore' && kind !== 'essence')) return over(false);
+    if (!o || !me || !info || (kind !== 'ore' && kind !== 'essence' && kind !== 'fish')) return over(false);
+    const { zoom } = this; // what the camera goes back to
+    const pose = (clip: string, once = false) => {
+      me.pose = once ? null : { clip, start: performance.now(), audible: true };
+      me.action = once ? { clip, start: performance.now() } : null;
+    };
     const c = this.tilePx(o.tx, o.ty);
     const corner = interiorCorner(info, c.px, c.py);
+    // The object's own box (`CInObjectStatic::CalculateImageSize` 0x29df794); rubbing one bar full takes ten times its sides.
     const tiles = info.sizeX + info.sizeY;
-    const at = { px: corner.left + tiles * 20 + 10, py: corner.bottom + tiles * 10 + info.height / 4, top: corner.bottom + tiles * 10 + info.height / 2 };
-    me.dir = me.px > at.px ? 3 : 0;
-    const pose = (clip: string | null, once = false) => {
-      me.pose = clip && !once ? { clip, start: performance.now(), audible: true } : null;
-      me.action = clip && once ? { clip, start: performance.now() } : null;
-    };
-    for (const step of ['act', 'surprise', 'like', 'fail']) this.avatars.clipDuration(me.appearance.animal, `${kind === 'ore' ? 'mining' : 'absorb'}_${step}`);
-    const play = new GatherGame(kind, stages, patience, this.gathering, { touch, pose, over });
-    this.game = { play, at, zoom: this.zoom };
-    this.lookAt(at, Math.max(1.5, this.zoom));
-    this.grab = (type, x, y) => play.pointer(type, x, y, this.width);
+    const [w, h] = [tiles * 40 + 20, tiles * 20 + 10 + info.height];
+    let game: SceneGame;
+    let at: { px: number; py: number; top: number };
+    if (kind === 'fish') {
+      const float = this.tilePx(o.tx + (info.sizeX - 1) / 2, o.ty + (info.sizeY - 1) / 2);
+      at = { ...float, top: float.py };
+      me.dir = float.px >= me.px ? 0 : 3;
+      for (const step of ['throw_1', 'throw_2', 'wait', 'fight', 'hit', 'hitting', 'success', 'like', 'fail', 'collect']) this.avatars.clipDuration(me.appearance.animal, `nfish_${step}`);
+      if (item) this.avatars.showCatch(`/garden01/items/item${item}.png`);
+      const pond = new PondGame(grade, this.gathering, { touch, pose, over });
+      // It starts 20 behind the spot and moves onto it (`GetCastingStartPos` 0x1f50d40).
+      const long = Math.hypot(float.px - me.px, float.py - me.py) || 1;
+      game = pond;
+      this.floatAt = () => ({ px: float.px + ((float.px - me.px) / long) * 20 * pond.flight, py: float.py + ((float.py - me.py) / long) * 20 * pond.flight });
+      this.lookAt({ px: (me.px + float.px) / 2, py: (me.py + float.py) / 2 }, 1, 500);
+    } else {
+      at = { px: corner.left + w / 2, py: corner.bottom + h / 2, top: corner.bottom + h };
+      me.dir = me.px > at.px ? 3 : 0;
+      for (const step of ['act', 'surprise', 'like', 'fail']) this.avatars.clipDuration(me.appearance.animal, `${kind === 'ore' ? 'mining' : 'absorb'}_${step}`);
+      game = new GatherGame(kind, grade + 1, patience, (w + h) * 10, this.gathering, { touch, pose, over });
+      this.floatAt = null;
+      this.lookAt(at, 1.5, 400);
+    }
+    this.game = { play: game, at, zoom };
+    this.grab = (type, x, y) => game.pointer(type, x, y, this.scale / this.zoom);
   }
 
   /** The rays behind a won item, as long as its popup stands. */
@@ -285,8 +314,8 @@ export class GardenRenderer extends IsoView {
     const me = this.actors.get(this.localAid);
     if (!this.game) return;
     if (me) me.pose = me.action = null;
-    this.lookAt(null, this.game.zoom);
-    this.game = this.grab = null;
+    this.lookAt(null, this.game.zoom, 400);
+    this.game = this.grab = this.floatAt = null;
   }
 
   protected override objects(): Iterable<PlacedObject> {
@@ -314,7 +343,9 @@ export class GardenRenderer extends IsoView {
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
     const { game } = this;
     if (game) {
-      const p = this.toScreen(game.at.px, game.at.py);
+      const float = this.floatAt?.();
+      const p = this.toScreen(float?.px ?? game.at.px, float?.py ?? game.at.py);
+      if (float) this.drawLine(ctx, this.actors.get(this.localAid), float);
       game.play.draw(ctx, this.width, this.height, now, { ...p, top: this.toScreen(0, game.at.top).y }, this.scale);
     } else this.drawButtons(ctx, now);
     this.moveFish(now);
@@ -323,11 +354,19 @@ export class GardenRenderer extends IsoView {
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
     const spot = this.fishSpots.get((o as MapPackObject).idx);
     const npc = (o as NpcObject).npc ?? (spot?.hostCode === o.code ? spot : undefined);
-    return npc && classifyGardenNpc(npc).title ? () => this.use(npc) : undefined;
+    if (npc) return classifyGardenNpc(npc).title ? () => this.use(npc) : undefined;
+    return super.objectTap(o);
+  }
+
+  /** The spot with a fish that is closest to `npc`; itself when there is none. */
+  private withFish(npc: GardenNpc): GardenNpc {
+    const far = (n: GardenNpc) => Math.hypot(n.px - npc.px, n.py - npc.py);
+    return [...this.fish].map((idx) => this.fishSpots.get(idx)).filter((n) => n !== undefined).sort((a, b) => far(a) - far(b))[0] ?? npc;
   }
 
   /** Walks to a part of the Garden and does what it is there for. */
-  use(npc: GardenNpc): void {
+  use(spot: GardenNpc): void {
+    const npc = classifyGardenNpc(spot).kind === 'fish' ? this.withFish(spot) : spot;
     const label = classifyGardenNpc(npc);
     const o = this.npcs.find((n) => n.npc.serial === npc.serial);
     const open = () => this.cb.onNpcTap(npc, label);

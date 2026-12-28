@@ -350,8 +350,11 @@ export async function diarySkin(id = 'default'): Promise<Record<number, string>>
 }
 export const diaryIntro = (aid: string) => api<DiaryIntro>(`/v4/diary2/intro/${aid}`);
 /** The save replaces every field of the intro, so the others go back as they came. */
-export const saveDiaryIntro = async (aid: string, diaryName: string, introduce: string) =>
-  api('/v4/diary2/intro', { ...(await diaryIntro(aid)), diaryName, introduce });
+export const saveDiaryIntro = async (aid: string, change: Partial<Pick<DiaryIntro, 'diaryName' | 'introduce' | 'skinId'>>) =>
+  api('/v4/diary2/intro', { ...(await diaryIntro(aid)), ...change });
+
+/** The Diary's designs, in the server's order. */
+export const diarySkins = async (): Promise<string[]> => (await api<[Array<{ skinId: string; sort: number }>, unknown]>('/v4/diary2/skinListWithVersionOS/Android/10.1.0'))[0].sort((a, b) => a.sort - b.sort).map((s) => s.skinId);
 
 export const diaryComments = (p: DiaryPost) =>
   api<Page<DiaryComment>>(`/v4/diary2/comment/search/${p.avatarId}/${p.diaryNo}?lastSeq=-1&size=50`);
@@ -471,6 +474,15 @@ export interface PetSpecies {
   interiorOwnYn: boolean;
   level: number;
 }
+
+/** The pet that follows the player, by its item code [Cherry `room/pets.go`]. */
+export const followPet = async (): Promise<string | null> => (await api<Array<{ skinCode: string }>>('/v4/pet/inven/represent'))[0]?.skinCode ?? null;
+
+/** The pets that live on a floor of somebody's room. */
+export const roomPets = async (aid: string, floor: number): Promise<string[]> =>
+  (await api<{ list: Array<{ skinCode: string; exposureYn?: boolean }> }>(`/v4/pet/room/arrange/list/${encodeURIComponent(aid)}/LEVEL_${floor}`)).list
+    .filter((p) => p.exposureYn !== false && p.skinCode)
+    .map((p) => p.skinCode);
 
 export const petBook = async (kind: string): Promise<PetSpecies[]> => (await api<{ list: PetSpecies[] }>(`/v4/pet/book/race/list/${kind}`)).list;
 

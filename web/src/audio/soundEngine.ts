@@ -45,6 +45,7 @@ export type GameSfx =
   | 'gather'
   | 'gather_stage'
   | 'gather_done'
+  | 'pond_reel'
   | 'fish_hit'
   | 'fish_get'
   | 'fish_cast'
@@ -126,6 +127,7 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   gather: ['fx_gd_essence.ogg', 'FX_click_st.ogg'],
   gather_stage: ['fx_gd_surprise.ogg'],
   gather_done: ['fx_gd_success.ogg', 'FX_quest_complete_st.ogg'],
+  pond_reel: ['fx_gd_fishingreel.ogg'],
   fish_hit: ['fx_gd_fishinghit.ogg', 'fx_fish_hit.ogg', 'FX_click_st.ogg'],
   fish_cast: ['fx_fish_casting.ogg', 'FX_click_st.ogg'],
   fish_miss: ['fx_fish_miss.ogg', 'fx_fish_fail.ogg', 'FX_click_st.ogg'],

@@ -248,6 +248,14 @@ export class AvatarEngine {
     return frames.flatMap((f) => (Math.floor((to - f.at) / pass) > Math.floor((from - f.at) / pass) && to >= f.at ? f.sounds : []));
   }
 
+  /** The end of the fishing pole in the last drawing, in pixels of the canvas. */
+  poleEnd: { x: number; y: number } | null = null;
+
+  /** Shows what was caught in the hand [S] `AvActor::SetToolNodeChangeImg`. */
+  showCatch(path: string): void {
+    this.attachment('ncraft_avatar_effect').replace('item110000.png', path);
+  }
+
   private attachment(file: string): EffectSet {
     let set = this.attachments.get(file);
     if (!set) this.attachments.set(file, (set = new EffectSet(this.cache, () => this.cdnHost, `avatar_effect/${file}.aniproj`, 'avatar_effect/')));
@@ -727,6 +735,7 @@ export class AvatarEngine {
 
     const facingFlip = (this.appearance.facingRight ?? true) !== back ? -1 : 1;
     // Tools in the hand, balloons over the head and the like.
+    this.poleEnd = null;
     const still = clone(null); // nodes from 15 on stay where they are
     for (const f of extra) {
       for (const a of f.attached) {
@@ -738,7 +747,11 @@ export class AvatarEngine {
         if (since < 0 || since * 1000 >= Math.max(1, art.duration(symbol)) * a.times) continue;
         // `[I]` balloons have words in them, so they are not mirrored with the avatar.
         const flip = facingFlip < 0 && a.symbol.startsWith('avef_cti/');
-        addChildAt(nodes[a.node] ?? still, { ...clone(null), x: a.x, y: a.y, flip, z: a.z, paint: (c) => art.draw(c, symbol, since * 1000) }, a.z || 1);
+        addChildAt(nodes[a.node] ?? still, { ...clone(null), x: a.x, y: a.y, flip, z: a.z, paint: (c) => {
+          art.tip = null;
+          art.draw(c, symbol, since * 1000);
+          this.poleEnd ??= art.tip;
+        } }, a.z || 1);
       }
     }
 

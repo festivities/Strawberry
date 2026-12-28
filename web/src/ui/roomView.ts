@@ -1,4 +1,5 @@
 import { roomReport } from '../net/safety';
+import { roomPets } from '../net/gameApi';
 import { reportAvatar } from './report';
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
@@ -261,6 +262,7 @@ export class RoomController {
       this.renderer?.setLayout(this.draftLayout, true);
       this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance);
       this.renderOverlay();
+      void this.loadPets();
     } catch (err) {
       this.setNotice('err', errorText(err));
     }
@@ -620,7 +622,15 @@ export class RoomController {
     this.partyStatus = 'disconnected';
     this.partyMembers = [];
     this.renderer?.clearRemoteMembers();
+    void this.loadPets();
     this.renderOverlay();
+  }
+
+  /** Pets that live on this floor. A party shows its guests' pets instead. */
+  private async loadPets(): Promise<void> {
+    const [aid, floor] = [this.hostAid, this.currentFloor];
+    const pets = await roomPets(aid, floor).catch(() => []);
+    if (aid === this.hostAid && floor === this.currentFloor && this.partyStatus !== 'live') this.renderer?.setPets(pets);
   }
 
   private handleEndParty(): void {

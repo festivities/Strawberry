@@ -57,6 +57,8 @@ export interface IsoActor {
   bubble: { text: string; until: number; whisper: boolean } | null;
   /** Played once, then `then` if there is one. */
   action: { clip: string; start: number; then?: string; /** Since when its clip is waited for. */ asked?: number } | null;
+  /** The end of the fishing pole on the screen, while there is one. */
+  poleEnd?: { x: number; y: number } | null;
   /** So that not everybody blinks at once. */
   phase: number;
   /** A clip held until it is changed, such as fishing; the avatar does not walk meanwhile. */
@@ -81,6 +83,13 @@ interface FollowPet {
   dir: Dir4;
   walking: boolean;
   riding: boolean;
+}
+
+/** A pet that lives here and goes about on its own. */
+interface Stray extends FollowPet {
+  route: WorldPoint[];
+  /** When it sets off again. */
+  rests: number;
 }
 
 /** A pet stops this far from its owner. */
@@ -142,6 +151,9 @@ const OPENS_AFTER = 500;
 
 type Mark = WorldPoint & { start: number };
 
+/** Clips with the line in the water: states 148 to 151, 155 and 158 in Squares, 442 to 446 and 453 in the Garden. */
+const LINE_OUT = new Set(['fish_casting_2', 'fish_wait', 'fish_hit', 'fish_hiting', 'fish_strike', 'nfish_throw_2', 'nfish_wait', 'nfish_hit', 'nfish_hitting', 'nfish_surprise', 'nfish_fight']);
+
 /** The kick: these wind up, and the swing is a clip of its own (states 126, 128 and 131 after 125, 127 and 130). */
 const FOLLOW_UP: Readonly<Record<string, string>> = { w_pass_r: 'w_pass', w_shoot_r: 'w_shoot', w_s_shoot_r: 'w_s_shoot' };
 
@@ -185,6 +197,7 @@ export abstract class IsoView {
   private readonly petSprites = new PetSprites(this.cache, () => this.cdnHost);
   /** Follow pets by owner aid. */
   private readonly followers = new Map<string, FollowPet>();
+  private strays: Stray[] = [];
 
   protected cdnHost = '';
   protected mapSize = 60;
@@ -230,7 +243,7 @@ export abstract class IsoView {
   /** Takes every touch of the scene while it is set. */
   protected grab: ((type: 'down' | 'move' | 'up', x: number, y: number) => void) | null = null;
   /** The camera goes to a place, or back to the player's avatar. */
-  private shot: { to: WorldPoint | null; zoom: number; start: number; from: { x: number; y: number; zoom: number } } | null = null;
+  private shot: { to: WorldPoint | null; zoom: number; start: number; ms: number; from: { x: number; y: number; zoom: number } } | null = null;
   private readonly abort = new AbortController();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -282,9 +295,9 @@ export abstract class IsoView {
   protected inUse(_o: PlacedObject): { start: number; once: boolean } | null {
     return null;
   }
-  /** What a tap on this object does; undefined for scenery. */
-  protected objectTap(_o: PlacedObject): (() => void) | undefined {
-    return undefined;
+  /** What a tap on this object does: a chair is sat on, scenery does nothing. */
+  protected objectTap(o: PlacedObject): (() => void) | undefined {
+    return this.sprites.get(o.code, o.dir)?.info.seat ? () => this.sitOn(o) : undefined;
   }
   /** Things of the scene that move about like avatars, drawn in their depth order. */
   protected movers(_now: number): Array<WorldPoint & { draw: () => void }> {
@@ -415,6 +428,51 @@ export abstract class IsoView {
     if (!code || !owner) this.followers.delete(aid);
     else if (old?.code === code) old.riding = riding;
     else this.followers.set(aid, { code, px: owner.px + PET_GAP, py: owner.py, dir: 0, walking: false, riding });
+  }
+
+  /** Pets of the place itself. */
+  protected setStrays(codes: readonly string[]): void {
+    this.strays = codes.map((code) => ({ code, ...this.freeSpot(), dir: 0, walking: false, riding: false, route: [], rests: 0 }));
+  }
+
+  /** Somewhere a pet can stand, `near` a place if one is given. */
+  private freeSpot(near?: TileCoord): WorldPoint {
+    const blocked = this.blockedNow();
+    for (let i = 0; i < 40; i++) {
+      const tx = near ? Math.round(near.tx) + Math.floor(Math.random() * 7) - 3 : Math.floor(Math.random() * this.mapSize);
+      const ty = near ? Math.round(near.ty) + Math.floor(Math.random() * 7) - 3 : Math.floor(Math.random() * this.mapSize);
+      if (tx >= 0 && ty >= 0 && tx < this.mapSize && ty < this.mapSize && !blocked.has(tileKey(tx, ty))) return this.tilePx(tx, ty);
+    }
+    return this.tilePx(near?.tx ?? this.mapSize / 2, near?.ty ?? this.mapSize / 2);
+  }
+
+  // ponytail: rests three to eight seconds between short walks; the original runs a behaviour tree with more clips.
+  private stepStrays(dt: number, now: number): void {
+    for (const pet of this.strays) {
+      const next = pet.route[0];
+      pet.walking = next !== undefined;
+      if (!next) {
+        pet.rests ||= now + 3000 + Math.random() * 5000;
+        if (now < pet.rests) continue;
+        pet.rests = 0;
+        const start = this.pxTile(pet.px, pet.py);
+        const goal = this.freeSpot(start);
+        const blocked = this.blockedNow();
+        const last = this.mapSize - 1;
+        const path = findTilePath(start, this.pxTile(goal.px, goal.py), blocked, { minX: 0, maxX: last, minY: 0, maxY: last }, 400);
+        pet.route = simplifyPath(start, path, blocked).map((t) => this.tilePx(t.tx, t.ty));
+        continue;
+      }
+      const [dx, dy] = [next.px - pet.px, next.py - pet.py];
+      const far = Math.hypot(dx, dy);
+      const step = Math.min(far, (WALK_SPEED / 2) * dt);
+      if (far > 0) {
+        pet.dir = dir4(dx, dy);
+        pet.px += (dx / far) * step;
+        pet.py += (dy / far) * step;
+      }
+      if (step >= far) pet.route.shift();
+    }
   }
 
   // ponytail: pets trail their owner here instead of running the original's behaviour tree and pet_move relay, so
@@ -603,14 +661,14 @@ export abstract class IsoView {
   }
 
   /** Moves the camera to `to` and stays there; null brings it back to the avatar. */
-  protected lookAt(to: WorldPoint | null, zoom: number): void {
-    this.shot = { to, zoom, start: performance.now(), from: { x: this.camX, y: this.camY, zoom: this.zoom } };
+  protected lookAt(to: WorldPoint | null, zoom: number, ms: number): void {
+    this.shot = { to, zoom, ms, start: performance.now(), from: { x: this.camX, y: this.camY, zoom: this.zoom } };
   }
 
   private stepShot(now: number, local?: IsoActor): void {
     const { shot } = this;
     if (!shot) return;
-    const t = Math.min(1, (now - shot.start) / 400);
+    const t = Math.min(1, (now - shot.start) / shot.ms);
     const e = 1 - (1 - t) ** 3;
     const to = shot.to ?? (local ? { px: local.px, py: local.py + AVATAR_HEIGHT / 2 } : { px: this.camX, py: this.camY });
     this.camX = shot.from.x + (to.px - shot.from.x) * e;
@@ -768,6 +826,7 @@ export abstract class IsoView {
     this.calm = this.mapLoading || this.sprites.pending > 0 ? 0 : this.calm + 1;
     for (const actor of this.actors.values()) this.stepActor(actor, dt, now);
     this.stepPets(dt);
+    this.stepStrays(dt, now);
     const local = this.actors.get(this.localAid);
     this.stepShot(now, local);
     if (local && !this.panned && !this.shot) {
@@ -954,6 +1013,7 @@ export abstract class IsoView {
       });
     }
     actors.push(...this.movers(now));
+    if (this.showActors) for (const pet of this.strays) actors.push({ px: pet.px, py: pet.py, draw: () => this.drawPet(ctx, pet, now) });
     actors.sort((a, b) => b.py - a.py);
     const tiles = new Map(actors.map((a) => [a, this.pxTile(a.px, a.py)]));
     for (const { o, s } of solid) {
@@ -1049,9 +1109,23 @@ export abstract class IsoView {
     const ride = mount && `${itemAssetBasePath(mount)}/{rig}_ride_idle_action.avb`;
     this.avatars.setAppearance(ride ? { ...actor.appearance, animation: ride, animationStart: 0 } : actor.appearance);
     this.avatars.draw(ctx, now, p.x, p.y + lift, s);
+    const end = this.avatars.poleEnd;
+    actor.poleEnd = end && { x: end.x / this.dpr, y: end.y / this.dpr };
     if (!actor.isLocal) {
       this.addHitBox(p.x - 45 * s, p.y - h, 90 * s, h, () => this.onActorTap(actor));
     }
+  }
+
+  /** From the pole to the float, once it is thrown [S] `NaFishingLayer::DrawFishingLine` 0x1dbd36c: a white line. */
+  protected drawLine(ctx: CanvasRenderingContext2D, actor: IsoActor | undefined, float: WorldPoint): void {
+    if (!actor?.poleEnd || !LINE_OUT.has(actor.pose?.clip ?? '')) return;
+    const p = this.toScreen(float.px, float.py);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(actor.poleEnd.x, actor.poleEnd.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
   }
 
   private drawLabels(ctx: CanvasRenderingContext2D, actor: IsoActor): void {

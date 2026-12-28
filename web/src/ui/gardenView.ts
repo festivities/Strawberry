@@ -1,8 +1,8 @@
 import { soundEngine } from '../audio/soundEngine';
+import { api, followPet, gardenButtons } from '../net/gameApi';
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
 import { fetchAvatarInfo } from '../net/avatarApi';
-import { gardenButtons } from '../net/gameApi';
 import {
   BUTLER_AID,
   FOOTPRINT_ALREADY_LEFT,
@@ -16,7 +16,6 @@ import {
   type GatherStatusInfo,
 } from '../net/gardenWs';
 import { itemAssetBasePath } from '../avatar/itemcode';
-import { api } from '../net/gameApi';
 import { fetchProfile, resolveProfilePhotoUrl, sendHeart, type BadgeInfos } from '../net/socialApi';
 import { resolveAssetUrl } from '../net/urls';
 import { art, backButton, errorText, esc, icon, keepFocus } from './dom';
@@ -48,14 +47,6 @@ export interface GardenControllerDeps {
   onNeighborCall: () => void;
   badges: () => BadgeInfos;
   questBadge: () => boolean;
-}
-
-interface ActiveGatherGame {
-  npc: GardenNpc;
-  label: GardenNpcLabel;
-  requiredTaps: number;
-  taps: number;
-  busy: boolean;
 }
 
 function formatElapsed(sec: number): string {
@@ -104,7 +95,6 @@ export class GardenController {
   private footprintPad: FootprintPadState = { viewIcon: false, newCount: 0, resetUnix: 0 };
 
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
-  private gatherGame: ActiveGatherGame | null = null;
   private rewardPopup: GatherRewardEvent | null = null;
   /** A gathering game runs in the scene, and its avatar has rejoiced. */
   private gathering = false;
@@ -168,7 +158,6 @@ export class GardenController {
           this.gardenMusic();
           this.remotePlayers = [];
           this.butler = null;
-          this.gatherGame = null;
           this.footprintModalRows = null;
 
           const isOwner = this.ownerAid === this.selfAid;
@@ -177,6 +166,7 @@ export class GardenController {
           this.arrived = true;
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
+          void followPet().then((code) => this.renderer?.setMyPet(code), () => undefined);
           this.renderOverlay();
         },
         onEnterRefused: (reason) => {
@@ -218,7 +208,6 @@ export class GardenController {
           this.renderer?.playAction(aid, actionType);
         },
         onGatherReward: (reward) => {
-          if (!this.gathering) soundEngine.playSfx(reward.kind === 1 ? 'fish_get' : 'reward');
           this.rewardPopup = reward;
           this.renderOverlay();
         },
@@ -273,7 +262,6 @@ export class GardenController {
     this.remotePlayers = [];
     this.gatherInfos = [];
     this.notice = null;
-    this.gatherGame = null;
     this.rewardPopup = null;
     this.footprintModalRows = null;
   }
@@ -436,35 +424,27 @@ export class GardenController {
         this.setNotice('err', "You've been busy. Take a break for now!");
         return;
       }
-      if (label.kind !== 'fish') return this.playGather(npc, res.grade + 1, res.gatherInfo?.timeoutSec || 10);
-      const requiredTaps = 1;
-      this.gatherGame = {
-        npc,
-        label,
-        requiredTaps,
-        taps: 0,
-        busy: false,
-      };
-      this.renderOverlay();
+      this.playGather(npc, res.grade, res.itemId, res.gatherInfo?.timeoutSec || 10);
     } catch (err) {
       this.setNotice('err', errorText(err));
     }
   }
 
-  /** Ore and crystal are games in the scene; the screen's own buttons step aside. */
-  private playGather(npc: GardenNpc, stages: number, seconds: number): void {
+  /** Ore, tree and pond are games in the scene; the screen's own buttons step aside. */
+  private playGather(npc: GardenNpc, grade: number, item: number, seconds: number): void {
     const { client, renderer } = this;
     if (!client || !renderer) return;
     this.gathering = true;
     this.renderOverlay();
-    renderer.playGather(npc, stages, seconds * 1000, () => client.doGatherTouch(npc.serial), (won) => {
+    renderer.playGather(npc, grade, item, seconds * 1000, () => client.doGatherTouch(npc.serial), (won) => {
       const end = client.endGather().then((r) => r.gatherInfo && this.upsertGatherInfo(r.gatherInfo), () => undefined);
-      // The avatar rejoices or sulks for a moment; a reward then waits for its OK.
-      void Promise.all([end, new Promise((r) => setTimeout(r, won ? 1500 : 1700))]).then(() => {
+      // The prize shows 2 s after the win (`OnShowSuccessPopup` 0x1f60cd0); the pond has had its pause. A loss ends at once.
+      const fish = classifyGardenNpc(npc).kind === 'fish';
+      void Promise.all([end, new Promise((r) => setTimeout(r, won && !fish ? 2000 : 0))]).then(() => {
         this.celebrated = true;
         if (!this.rewardPopup) this.leaveGather();
         else {
-          soundEngine.playSfx('reward');
+          soundEngine.playSfx(fish ? 'fish_get' : 'gather_done');
           this.renderOverlay();
         }
       });
@@ -478,46 +458,8 @@ export class GardenController {
     this.renderOverlay();
   }
 
-  private async handleGatherTap(): Promise<void> {
-    const g = this.gatherGame;
-    if (!g || g.busy || !this.client) return;
-    g.busy = true;
-    this.renderOverlay();
-    try {
-      const ok = await this.client.doGatherTouch(g.npc.serial);
-      if (!ok) {
-        this.gatherGame = null;
-        this.renderOverlay();
-        return;
-      }
-      soundEngine.playSfx(g.label.kind === 'fish' ? 'fish_hit' : 'gather');
-      g.taps++;
-      if (g.taps >= g.requiredTaps) {
-        const end = await this.client.endGather();
-        if (end.gatherInfo) {
-          this.upsertGatherInfo(end.gatherInfo);
-        }
-        this.gatherGame = null;
-      } else {
-        g.busy = false;
-      }
-    } catch (err) {
-      this.gatherGame = null;
-      this.setNotice('err', errorText(err));
-    } finally {
-      this.renderOverlay();
-    }
-  }
-
   private async cancelGather(): Promise<void> {
-    if (this.gathering) {
-      this.leaveGather();
-      await this.client?.endGather().catch(() => {});
-      return;
-    }
-    if (!this.gatherGame) return;
-    this.gatherGame = null;
-    this.renderOverlay();
+    this.leaveGather();
     await this.client?.endGather().catch(() => {});
   }
 
@@ -567,8 +509,6 @@ export class GardenController {
     const newsDot = (b.NEWS || 0) + (b.ALERT || 0) > 0;
     const questDot = this.deps.questBadge();
     const menuDot = (b.CHAT || 0) + (b.IFRD || 0) + (b.NFRD || 0) + (b.CSET || 0) + (b.FACE || 0) > 0;
-    const gatherRest = this.gatherInfos[0]?.rest ?? 0;
-    const gatherMax = this.gatherInfos[0]?.max ?? 0;
 
     const gatherSpotsByKind = new Map<string, { npc: GardenNpc; label: GardenNpcLabel }>();
     for (const npc of this.npcs) {
@@ -620,29 +560,6 @@ export class GardenController {
       </div>
 
       ${
-        this.gatherGame
-          ? `
-        <div class="sb-modal-backdrop">
-          <div class="sb-garden-modal">
-            <h3>${esc(this.gatherGame.label.title)}</h3>
-            ${this.gatherGame.label.icon ? art(this.gatherGame.label.icon, 'lp-modal-art') : ''}
-            <p class="sb-garden-modal-sub">${gatherMax > 0 ? `${gatherRest} / ${gatherMax}` : ''}</p>
-            <div class="sb-gather-progress">
-              <div class="sb-gather-fill" style="width:${Math.round((this.gatherGame.taps / this.gatherGame.requiredTaps) * 100)}%"></div>
-            </div>
-            <div class="sb-btn-row">
-              <button id="gather-btn-tap" class="lp-btn lp-btn-green" type="button" ${this.gatherGame.busy ? 'disabled' : ''}>
-                ${this.gatherGame.label.kind === 'fish' ? 'Fish' : 'Collect'}
-              </button>
-              <button id="gather-btn-cancel" class="lp-btn lp-btn-white" type="button">Cancel</button>
-            </div>
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
         this.gathering && !this.celebrated
           ? `<button id="gather-close" class="lp-gather-close" type="button" aria-label="Close">${art('/ui_assets/UIImage_hd/square_pepper_growing_close.png')}</button>`
           : ''
@@ -654,8 +571,8 @@ export class GardenController {
         <div class="lp-prize" role="dialog" aria-label="Item received!">
           <canvas class="lp-prize-light" width="640" height="640"></canvas>
           <span class="lp-prize-item">${art(resolveAssetUrl(this.rewardPopup.imageUrl, this.deps.cdnHost()))}</span>
-          <h3>${esc(this.rewardPopup.name)}</h3>
-          <p>×${this.rewardPopup.count}${this.rewardPopup.length > 0 ? ` (${this.rewardPopup.length} cm)` : ''}</p>
+          <h3>${esc(this.rewardPopup.name)} X${this.rewardPopup.count}</h3>
+          <p>${this.rewardPopup.length > 0 ? `${(this.rewardPopup.length / 10).toFixed(1)}cm GET` : ''}</p>
           <small>${art('/ui_assets/UIImage_hd/craft_result_notice_white.png')}You can view your new item in your Bag.</small>
           <button id="gather-reward-ok" class="lp-gather-close" type="button" aria-label="OK">${art('/ui_assets/UIImage_hd/square_pepper_growing_close.png')}</button>
         </div>
@@ -734,13 +651,7 @@ export class GardenController {
       b.addEventListener('click', () => this.renderer?.use(otherSpots.find((s) => String(s.npc.serial) === b.dataset.spot)!.npc)),
     );
 
-    host.querySelector('#gather-btn-tap')?.addEventListener('click', () => {
-      void this.handleGatherTap();
-    });
     host.querySelector('#gather-close')?.addEventListener('click', () => void this.cancelGather());
-    host.querySelector('#gather-btn-cancel')?.addEventListener('click', () => {
-      void this.cancelGather();
-    });
     const light = host.querySelector<HTMLCanvasElement>('.lp-prize-light');
     if (light) this.renderer?.shine(light);
     host.querySelector('#gather-reward-ok')?.addEventListener('click', () => {

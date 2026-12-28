@@ -4,6 +4,9 @@ import { animationUrl } from '../net/versions';
 import { decodePng } from '../world/interior';
 import { evaluateAniprojSymbol, parseAniprojXml, type AnSymbol } from './aniproj';
 
+/** An empty picture that marks where the line begins [S] `AvActor::CallFunc_ToolAniNode` 0x29d88b0. */
+const POLE_END = 'fish_node.png';
+
 /** One `.aniproj` file with its pictures, loaded on first use: of the original's `animation/` tree, or of an item. */
 export class EffectSet {
   private readonly cache: AssetCache;
@@ -14,6 +17,8 @@ export class EffectSet {
   private symbols: Map<string, AnSymbol> | null | undefined;
   private readonly images = new Map<string, HTMLImageElement | null>();
   private readonly missing = new Set<string>();
+  /** Where the last drawing had the mark at the end of a fishing pole, in pixels of the canvas. */
+  tip: { x: number; y: number } | null = null;
 
   /** `file` and the picture folder (with its slash) are relative to `address`. */
   constructor(cache: AssetCache, cdn: () => string, file: string, pictures: string, address = animationUrl) {
@@ -49,6 +54,11 @@ export class EffectSet {
     return null;
   }
 
+  /** Shows the picture at `path` in place of the one the symbols name. */
+  replace(name: string, path: string): void {
+    void this.cache.fetchBuffer(resolveAssetUrl(path, this.cdn())).then((b) => decodePng(new Uint8Array(b))).then((img) => this.images.set(name, img), () => undefined);
+  }
+
   /** Whether these symbols can be drawn whole; starts loading what is missing. A picture that is not served counts as there. */
   ready(symbols: readonly string[]): boolean {
     const all = this.load();
@@ -78,6 +88,11 @@ export class EffectSet {
     const symbols = this.load();
     if (!symbols || (!loop && ms >= this.duration(symbol))) return;
     for (const d of evaluateAniprojSymbol(symbols, symbol, Math.max(0, ms))) {
+      if (d.imageName === POLE_END) {
+        const m = ctx.getTransform();
+        this.tip = { x: m.a * d.m[2] + m.c * d.m[5] + m.e, y: m.b * d.m[2] + m.d * d.m[5] + m.f };
+        continue;
+      }
       const img = this.image(d.imageName);
       if (!img) continue;
       ctx.save();

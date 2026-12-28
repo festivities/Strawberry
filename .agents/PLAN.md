@@ -100,10 +100,18 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - **Sound after the lock screen or another app:** `SoundEngine.wake()` resumes it, and when the context stays quiet the next tap makes a new one. Tested with a context that refuses to resume; not on a real iPhone.
 - **Faces, tools, balloons and clip sounds** from the `.avc` file beside each clip (`avatar/avc.ts`): avatars blink, emotes have their faces and balloons, the fishing pole needs no table any more. Operators' `-avatar-data-dir` must hold the `.avc` files too.
 - **Kick:** the wind-up (`w_pass_r`, `w_shoot_r`) is followed by the swing (`w_pass`, `w_shoot`); the ball leaves at the end of the wind-up and keeps the turn it comes to rest with.
-- **Ore and tree in the Garden:** crystals and lights show while they can be gathered; gathering is the original's game with camera, hammer or wand, gauges and prize page (`world/gatherGame.ts`). Garden fishing still has its plain popup.
+- **Ore and tree in the Garden:** crystals and lights show while they can be gathered; gathering is the original's game with camera, hammer or wand, gauges and prize page (`world/gatherGame.ts`). Taps, gauges, camera and prize page keep the binary's own times.
 - **Chat of Squares, Room Parties and Circle rooms** (`ui/chatBar.ts`): strip, yellow keys, field, 24 emote pictures (`/arts_chatting_<ver>/action_hd/`, served by Cherry). Members page and small player card of the Square.
 - **1:1 with the owner's screenshots:** Square list, CHAT list, Diary header in its skin's colours, Guestbook. MENU's profile picture was wider than its ring.
 - **Pet race is hidden** (owner: until the right Square is found): the Ride Exchange has no button for it. It still opens from an NPC `0x3010035` with event 4.
+
+**After `0e488e7`, 2026-12-28, `[V]` in the lab:**
+- **Gathering with the binary's own numbers** instead of estimates: a gem stands 0.31 s after its blow and the next one counts from then on; a bar of the tree takes (width + height) x 10 of its box; the prize shows 2 s after the win (`gatherGame.ts`, with tests).
+- **Garden fishing is the original's game** (`PondGame`): the line goes out by itself, 2 to 4.5 s later a fish bites, 3 s to touch. The hidden button and a tap on empty water go to the closest fish.
+- **Fishing line** from the pole's end to the float, in the Garden and in Squares.
+- **Chairs** can be sat on in Squares, Circle rooms and My Room; only the player sees it, as in the original.
+- **Change Diary Design** in the Diary's settings: the 12 designs Cherry lists.
+- **Pets:** the following pet comes along in Gardens, and the pets of a floor walk about in My Room. The lab accounts own none, so this was seen with made-up answers. Still a simple walk, not the original's behaviour tree.
 
 **Discord sign-in for the public, 2026-12-28, `[V]` against unmodified Cherry with a fake Discord, `76f4ee6`:** no Cherry code change, only its existing `auth.discord.redirect` setting (steps and costs in CONTRACT §2). Open: a try with the real Discord, on a phone with the Discord app installed, before the live setting changes.
 
@@ -189,7 +197,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 
 **Next:** user review on real iPhone / Android / iPad (including whether landscape phones should keep the dock or switch to phone layout), plus any remaining secondary phone screens (Diary/Atelier/Circle polish) and Phase 6 hardening.
 
-**Not done:** chairs in My Room and Squares, choosing a Diary skin (its colours are shown), the original's own game for Garden fishing.
+**Not done:** nothing the owner asked for; the parity gaps are below.
 
 **What Cherry offers and this client does not use yet:** nothing known. 1:1 chat is text only, as in the original (owner, 2026-12-28): photos and stickers there are not a gap. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
 
@@ -200,7 +208,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 2. (done) Butler memories, talk and special orders.
 3. Lounge Chat and Circle stickers: no archive holds the `ls_<set>_<n>` art, so both chats are text only and a received sticker reads "Sticker".
 4. Circle: notices, achievements and buffs (Cherry answers them empty), the emblem and interest editor.
-5. Pets in the own Garden and solo My Room; pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button).
+5. Pet behaviour tree and `pet_move` relay; mounting a pet (display works, no button). Pets in the Garden and solo My Room are done.
 6. (done) Square race and soccer, selling items back, profile picture and profile editing.
 7. Not tested: a real iPhone/Safari, a real `.apk`/`.ipa` in the same room, Discord sign-in.
 

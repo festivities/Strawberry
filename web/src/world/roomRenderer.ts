@@ -114,10 +114,16 @@ export class RoomRenderer extends IsoView {
     this.recenter();
   }
 
+  /** Pets that live in the room; a party brings its own. */
+  setPets(codes: readonly string[]): void {
+    this.setStrays(codes);
+  }
+
   syncPartyRoster(
     members: Array<{ aid: string; name: string; appearance: AvatarAppearance; move: PartyMoveState }>,
     pets: PartyPetInfo[],
   ): void {
+    this.setStrays([]);
     const keep = new Set([this.localAid, ...members.map((m) => m.aid)]);
     for (const aid of [...this.actors.keys()]) if (!keep.has(aid)) this.actors.delete(aid);
     for (const m of members) {
@@ -170,6 +176,10 @@ export class RoomRenderer extends IsoView {
       this.cb.onMovePlaced(this.selectedSeq, clamp(t.tx), clamp(t.ty));
     }
     return true;
+  }
+
+  protected override objectTap(o: PlacedObject): (() => void) | undefined {
+    return this.editMode ? undefined : super.objectTap(o);
   }
 
   protected override objects(): Iterable<PlacedObject> {
