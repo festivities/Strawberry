@@ -1,12 +1,21 @@
 /** Cherry REST calls behind the MENU: shops, gacha, mailbox, news, diary, guestbook and settings. */
 
+import type { StyleSlot } from './avatarApi';
+
 /** The original's wording by Cherry error code (strings 2023, 2024, 8164). */
 const MESSAGES: Record<string, string> = {
   '60001': 'Not enough gems.',
   '71001': 'Not enough gems.',
   '61003': 'The shop has been updated.\nPlease visit the shop again.',
   '61009': 'Item already purchased.',
+  // Circle, strings 5241 to 5273
+  '190002': 'This avatar cannot be invited.',
+  '190201': 'This application is no longer valid.',
+  '190202': 'This avatar currently belongs to another Circle.',
+  '190208': 'This avatar has already been invited.',
+  '190215': 'When you leave a Circle, you will not be able to apply to or start a new one for 24 hours. Please wait a while and try again.',
   '19500': 'You cannot write \nin this diary’s guestbook.',
+  '190212': 'Avatar rights have changed. Double-check that you have permission to do this and try again.',
 };
 
 /** `message` is empty when the original has no wording for the code: `errorText` then shows its general one. */
@@ -70,6 +79,22 @@ export interface WornRow extends ShopRow {
 
 export const wornItems = async (aid: string): Promise<WornRow[]> => (await api<WornRow[] | null>(`/v4/avatar/wearitem/${aid}/en`)) ?? [];
 
+export interface StyleMagazine {
+  /** The viewer's own. */
+  editableYn: boolean;
+  wearItemViewableYn: boolean;
+  magazineAvatarGender: string;
+  magazineAvatarSkin: string;
+  basicFaceList: Array<{ itemCode: string }>;
+  styleSlotResponses: StyleSlot[];
+}
+
+export const styleMagazine = (aid: string): Promise<StyleMagazine> => api(`/v4/style/magazine/list/${aid}`);
+export const styleMagazineItems = async (aid: string, slot: number): Promise<WornRow[]> =>
+  (await api<WornRow[] | null>(`/v4/style/magazine/wearitem/${aid}/${slot}`)) ?? [];
+/** Replaces the whole choice. */
+export const saveMagazine = (slots: number[]) => api('/v4/style/magazine/save', slots);
+
 /** What a row costs now: a daily deal charges its discounted price. */
 export const priceOf = (r: ShopRow): number => (r.discountedPrice > 0 && r.discountedPrice < r.price ? r.discountedPrice : r.price);
 
@@ -130,6 +155,17 @@ export interface GachaReward {
 
 export const gachaList = async (): Promise<GachaRow[]> =>
   (await api<{ items: GachaRow[] }>('/v4/shop/gachaList2/top/all')).items ?? [];
+
+export interface GachaItem {
+  itemCode: string;
+  grade: string;
+  /** Owned already. */
+  gather: boolean;
+}
+
+/** What a machine holds, in the order of its Item List. */
+export const gachaItems = async (id: number): Promise<GachaItem[]> =>
+  (await api<{ items: Array<{ collection?: { collectionItems?: GachaItem[] } }> }>(`/v4/shop/gacha/detail/target/${id}`)).items[0]?.collection?.collectionItems ?? [];
 
 export async function playGacha(g: GachaRow, bundle: boolean): Promise<GachaReward[]> {
   if (!bundle) return [await api<GachaReward>('/v4/purchase/gacha/coin', { gachaId: g.gachaId, price: g.price })];

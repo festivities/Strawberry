@@ -55,7 +55,16 @@ const act = (host: ScreenHost, run: () => Promise<unknown>) => async (): Promise
 
 const post = (path: string, body: unknown = {}): Promise<unknown> => api(`/v4/circle/${path}`, body);
 
-const joinInfo = () => api<{ circleMasterExt?: CircleInfo; invitedCount?: number }>('/v4/circle/join/info');
+const joinInfo = () =>
+  api<{ circleMasterExt?: CircleInfo; invitedCount?: number; circleMemberBySelf?: { level: string } }>('/v4/circle/join/info');
+
+/** The Circle this player may invite others to: leaders and vice-leaders only (`NaProfilePopup::SetCircleButton` 0x21de928). */
+export async function circleToInviteTo(): Promise<string> {
+  const mine = await joinInfo();
+  return LEVELS[mine.circleMemberBySelf?.level ?? ''] ? (mine.circleMasterExt?.circleId ?? '') : '';
+}
+
+export const inviteToCircle = (circleId: string, aid: string) => post(`invite/${circleId}/${aid}`);
 
 /** A member's own Circle, or the list of Circles for everyone else. */
 export const circleScreen: Screen = {

@@ -53,6 +53,7 @@ export const loadSmiles = async (ask: GardenRequest): Promise<number> => pbFirst
 // ---- Atelier ----
 
 export interface CraftState {
+  level: number;
   stamina: number;
   staminaMax: number;
   smiles: number;
@@ -61,7 +62,9 @@ export interface CraftState {
 export interface CraftTheme {
   id: number;
   name: string;
+  detail: string;
   banner: string;
+  icon: string;
 }
 
 export interface CraftDesign {
@@ -84,6 +87,7 @@ export interface CraftInput {
 }
 
 const craftState = (b: Uint8Array): CraftState => ({
+  level: pbFirstNumber(b, 1, 1),
   stamina: pbFirstNumber(b, 6),
   staminaMax: pbFirstNumber(b, 7),
   smiles: pbFirstNumber(b, 10),
@@ -96,7 +100,9 @@ export async function loadAtelier(ask: GardenRequest): Promise<{ state: CraftSta
     themes: pbAllBytes(body, 3).map((t) => ({
       id: pbFirstNumber(t, 1),
       name: pbFirstString(t, 2),
+      detail: pbFirstString(t, 3),
       banner: pbFirstString(t, 12),
+      icon: pbFirstString(t, 13),
     })),
   };
 }

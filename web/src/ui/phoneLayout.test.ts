@@ -56,25 +56,27 @@ describe('1:1 phone layout helpers', () => {
 
   it('builds 1:1 NaProfilePopup bottom tabs for own and other avatars', () => {
     const ownInGarden = profileBottomTabs({ friendStatus: -1, isBirthday: false }, { own: true, inTargetGarden: true });
-    expect(ownInGarden.map((t) => t.label)).toEqual(['MY GARDEN', 'FRIENDS', 'DIARY', 'SETTING']);
+    expect(ownInGarden.map((t) => t.label)).toEqual(['MY GARDEN', 'FRIENDS', 'DIARY', 'Style\nMagazine', 'SETTING']);
     expect(ownInGarden[0].disabled).toBe(true);
-    expect(ownInGarden[0].icon).toBe('profile_popup_deco_visit_off');
+    expect(ownInGarden[0].icon).toBe('profile_popup_deco_visit_s_off');
+    expect(ownInGarden.map((t) => t.icon).slice(1)).toEqual(['friends_s_on', 'diary_s', 'style_s_on', 'setting_s_on'].map((n) => `profile_popup_deco_${n}`));
 
     const ownAway = profileBottomTabs({ friendStatus: -1, isBirthday: false }, { own: true, inTargetGarden: false });
     expect(ownAway[0].disabled).toBe(false);
 
     const friendBday = profileBottomTabs({ friendStatus: REL_FRIENDS, isBirthday: true }, { own: false, inTargetGarden: false });
-    expect(friendBday.map((t) => t.label)).toEqual(['VISIT', 'CHAT', 'DIARY', 'GIFT']);
-    expect(friendBday[3].icon).toBe('profile_popup_deco_gift_birthday');
+    expect(friendBday.map((t) => t.label)).toEqual(['VISIT', 'CHAT', 'DIARY', 'Style\nMagazine', 'GIFT']);
+    expect(friendBday[4].icon).toBe('profile_popup_deco_gift_birthday_s');
 
     const received = profileBottomTabs({ friendStatus: REL_RECEIVED, isBirthday: false }, { own: false, inTargetGarden: false });
-    expect(received.map((t) => t.label)).toEqual(['VISIT', 'ACCEPT', 'DIARY', 'GIFT']);
+    expect(received.map((t) => t.label)).toEqual(['VISIT', 'ACCEPT', 'DIARY', 'Style\nMagazine', 'GIFT']);
 
     const sent = profileBottomTabs({ friendStatus: REL_SENT, isBirthday: false }, { own: false, inTargetGarden: false });
-    expect(sent[1]).toMatchObject({ label: 'ADD', disabled: true, icon: 'profile_popup_deco_add_off' });
+    expect(sent[1]).toMatchObject({ label: 'ADD', disabled: true, icon: 'profile_popup_deco_add_s_off' });
 
     const blocked = profileBottomTabs({ friendStatus: REL_BLOCKED, isBirthday: false }, { own: false, inTargetGarden: false });
-    expect(blocked.map((t) => t.label)).toEqual(['VISIT', 'DIARY']);
+    expect(blocked.map((t) => t.label)).toEqual(['VISIT', 'DIARY', 'Style\nMagazine']);
+    expect(blocked[1].icon).toBe('profile_popup_deco_diary');
   });
 
   it('turns the avatar as AvActor::RotateAction does: right-front, right-back, left-back, left-front', () => {

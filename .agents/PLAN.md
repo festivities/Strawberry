@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, and prioritized playability roadmap. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated archive in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-28 (review of the 1:1 phone layout done, fixes not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
+Last revision: 2026-12-28 (review of the 1:1 phone layout done, first fixes in `0057195`, second part not committed yet; Phases 0–5 + 1:1 phone UI done, Phase 6 not started).
 
 ---
 
@@ -61,7 +61,7 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 ### HANDOFF ACCEPTED — 2026-12-28
 
 - **Verified:** all of `.agents/` read; `main` = `origin/main`, clean at `6814c81`; artifacts ignored; gate green before any change. Cherry has uncommitted work of its own agent and was left alone; Raspberry clean.
-- **Review of `0cd883a..6814c81` done, fixes in the working tree, not committed.** Seen in a real browser at 390×844, 360×800, 768×1024 and 1440×900 with Berry and Peach, and a new account for Avatar Creation.
+- **Review of `0cd883a..6814c81` done, fixes in `0057195`.** Seen in a real browser at 390×844, 360×800, 768×1024 and 1440×900 with Berry and Peach, and a new account for Avatar Creation.
 
 **Wrong in the commit, fixed `[V]`:**
 - Profile popup: the avatar turned the wrong way round; the Circle bar opened the viewer's own Circle instead of the player's; Esc on a message box closed the popup too; a double tap sent two requests; the page behind kept the keyboard focus; opening a profile from the Diary, News or a Circle closed those screens (and left the Circle); a friends-only player's Diary opened for strangers. Name and avatar now hang on the middle of the screen as in the layout file.
@@ -73,7 +73,13 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
 - Avatar Code never showed: the profile reply has none. It comes from `GET /v4/recommend/code`.
 - Removed: the old profile modal of `socialView.ts` with its styles (about 250 lines).
 
-**Not reviewed or still open:** Boss Raid, the live wheel spins, Remodel and Gacha purchases were not played through; the birthday theme was only seen with a patched reply; no real iPhone, Android or iPad; landscape phones keep the dock. Profile popup against the original: no pets beside the avatar, no STYLE MAGAZINE tab, no "invite to Circle" bar. Most `ScreenHost` routes have the original's colours and pictures but not its cell layouts (Atelier, Bag, Edit Garden and Gacha differ most).
+**Second part, 2026-12-28, `[V]` in the lab, not committed:**
+- **Workshop** (`CraftHomeList`, `CraftMaterialProductList`, `CraftMaterial`), **Bag** (`CraftBagList`), **Gacha** (`GachaShopMain`, `GachaShopNew_collection` with the machine's Item List, `GachaShopNew_popup` with "again") and **Edit Garden** (`Garden_Skin_Edit`) are the original's pages now, not themed lists. Edit Garden is a drawer over the live Garden and shows a part as soon as it is picked; the server alone knows a landscape's map, so a landscape shows after SAVE.
+- **Style Magazine** (`ui/screens/magazine.ts`): own and others' styles, their items, registration from the Closet's stylings. It is the fifth tab of the profile popup.
+- **"Invite to Circle" bar** in the profile of a player without a Circle, for leaders and vice-leaders. Cherry lets only friends be invited.
+- Played through: gacha 1x, 10x and again, both wheels, Interior, Pets, Sets, Remodel, Colorant Base and Gifts purchases, a craft, a solo Boss Raid from the waiting room to the results.
+
+**Still open:** pets beside the avatar in the profile popup (Cherry sends `petProfiles` empty); the birthday theme was only seen with a patched reply; no real iPhone, Android or iPad; landscape phones keep the dock; the Workshop's WARDROBE, POWDER and MATERIAL buttons, and recycling of Garden parts, are not built. The other `ScreenHost` lists (Mailbox, Diary, Butler, Circle, shops) keep their own cell layouts under the original's colours.
 
 ---
 
@@ -150,14 +156,14 @@ This session implemented the 1:1 LINE PLAY 10.1.0 phone layout (`<= 600px`), reb
   - **Footprints Visitors (`HomeNew_VisiterPopup.plist` + `_cell.plist`):** framed popup (`homenew_visiterpopup_bg.png` / `_title.png` / `_btn_close.png`), `59pt` visitor cells w/ heart & `homenew_visiterpopup_btn_visit01.png` Visit button, `homenew_visiterpopup_err_cherry.png` empty state.
   - **Chat & Friends (`chatting.plist`, `friends280_friends.plist`, `AvatarChatRoom.plist`, `Left/RightAvatarChatBubbleCell.plist`):** `#00bce2` cyan `50pt` header (`chat_btn_friendslist.png` right), crisp white sub-tabs, `chatting_list_no_contents.png` empty art; 1:1 Chat Room uses `#00bce2` `46pt` header (`chatting_btn_back.png`, `chatting_btn_setting.png` dropdown), `chatting_bg.png` wallpaper, white left & `#58cdf1` aqua right speech bubbles, and `#5685e4` Send button.
   - **Closet / Studio (`Closet.plist`) & Room Edit (`RoomEdit.plist`):** `closet_menutab_bg/on.png` mode tabs, `common_bg_category_menu.png` category bar, `60pt` bottom bar (`common_btn_recycle.png`, `common_btn_big_red_shop.png` `SAVE`/`BUY`, `common_btn_reset.png`); Room Edit has `#213348` navy category strip and collapsible drawer (`myroom_btn_inventory_open/close.png`).
-  - **All `ScreenHost` routes:** **Diary** (`Diary2common_top.plist` white header + `#00d095` mint hero + `#e5e5e5` feed), **Today's Best** (`#ff6593` pink), **News & Events** (`whatsnew_title_bg.png` + `news_img_girl_no.png`), **Mailbox & SHOP & Gift Shop** (`#ff4f4b` coral + `gift_img_nomsg.png`), **Settings / Edit Profile / Profile Picture** (`#00bce2` cyan + `#f1f1f0` grouped white cells + `setting_btn_{on,off}.png` switches), **Worn Items & Wish List** (`gachashop_new_collection_title_bg.png` white header + `#d7dadd` grid), **Interior/Sets/Pets/Remodel/Base/Recycle** (`#213348` navy), **Gacha** (`#e1d9c9` beige + `chargeshop2020_title_menu_bg.png`), **Atelier & Bag** (`craft_home_bg_1.png`), **Edit Garden** (`garden_recycle_top_bg.png` warm peach), **Butler / Skins / Voice** (`butler_bg_top.png` damask + `#f8f6f3` parchment), **Circle & Circle Room** (`#00bbe2` cyan + phone `BTN_BACK`), **Lounge Chat** (`#ff7a21` orange + `#fbf9e5` tabs; live room `#00bce2` cyan + `chatting_bg_theme.png`), plus already-1:1 **Quests** (`CommonQuestList.plist`), **Attendance**, **Lucky/Jackpot Spin**, **Fish Book / Bait Shop**, **Boss Raid**, and **Treasure World** (`MarbleMain.plist`).
+  - **All `ScreenHost` routes:** **Diary** (`Diary2common_top.plist` white header + `#00d095` mint hero + `#e5e5e5` feed), **Today's Best** (`#ff6593` pink), **News & Events** (`whatsnew_title_bg.png` + `news_img_girl_no.png`), **Mailbox & SHOP & Gift Shop** (`#ff4f4b` coral + `gift_img_nomsg.png`), **Settings / Edit Profile / Profile Picture** (`#00bce2` cyan + `#f1f1f0` grouped white cells + `setting_btn_{on,off}.png` switches), **Worn Items & Wish List** (`gachashop_new_collection_title_bg.png` white header + `#d7dadd` grid), **Interior/Sets/Pets/Remodel/Base/Recycle** (`#213348` navy), **Gacha**, **Atelier**, **Bag** and **Edit Garden** (their own pages, see the review above), **Butler / Skins / Voice** (`butler_bg_top.png` damask + `#f8f6f3` parchment), **Circle & Circle Room** (`#00bbe2` cyan + phone `BTN_BACK`), **Lounge Chat** (`#ff7a21` orange + `#fbf9e5` tabs; live room `#00bce2` cyan + `chatting_bg_theme.png`), plus already-1:1 **Quests** (`CommonQuestList.plist`), **Attendance**, **Lucky/Jackpot Spin**, **Fish Book / Bait Shop**, **Boss Raid**, and **Treasure World** (`MarbleMain.plist`).
 - Verified `[V]` in Charlotte at `390×844` (iPhone), `360×800` (small Android — exact `scrollWidth: 360`), `768×1024` (small tablet — dock preserved), and `1440×900` (desktop — dock preserved); gate green (81 Vitest tests, Go `-race`, Linux build).
 
 **Next:** user review on real iPhone / Android / iPad (including whether landscape phones should keep the dock or switch to phone layout), plus any remaining secondary phone screens (Diary/Atelier/Circle polish) and Phase 6 hardening.
 
 **Not done:** chairs in My Room and Squares, "Share to Diary" after a save, Diary skins.
 
-**What Cherry offers and this client does not use yet:** Riding Pet race and Ride Points (LINE City), LINE Stadium soccer, sending Square invitations, butler memories and special orders, Avatar Pic frames, Style Magazine, who sent hearts, chat stickers and photos. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
+**What Cherry offers and this client does not use yet:** Riding Pet race and Ride Points (LINE City), LINE Stadium soccer, sending Square invitations, butler memories and special orders, Avatar Pic frames, who sent hearts, chat stickers and photos. Empty in Cherry today, so nothing to show: story gacha, gacha banners and bonus, more than one gacha, friend invitation link and missions, GM list, Fashionista contests, Circle achievements.
 
 **User decisions 2026-12-28:** goal is feature parity with the official clients. **MENU, SHOP and Event show exactly what Cherry serves** (`GET /v4/home/list/ext/…`, `/v4/home/sublist/shop/…`, `/v4/noti/event/…`): cells, order, names and pictures. Never add, drop or rename a cell in Strawberry; change Cherry's list instead. Only the Profile cell is the client's own, as in the original. A link without a screen here answers "Coming soon."
 

@@ -1,5 +1,6 @@
 import { soundEngine } from '../../audio/soundEngine';
 import { api } from '../../net/gameApi';
+import { itemName, loadItemNames } from '../../net/itemNames';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, errorText, esc, tell } from '../dom';
 import type { Screen, ScreenHost } from './host';
@@ -113,13 +114,14 @@ function prizeScreen(groups: Group[]): Screen {
   return {
     title: 'Item List',
     look: 'lp-theme-wearing',
-    draw(body, host: ScreenHost) {
+    async draw(body, host: ScreenHost) {
       const rows = groups.flatMap((g) => g.detailList).sort((a, b) => a.showPriority - b.showPriority);
+      await loadItemNames(rows.flatMap((r) => r.itemCd || [])).catch(() => undefined);
       const total = rows.reduce((n, r) => n + r.probability, 0) || 1;
       body.innerHTML = `
         <p class="lp-bar">Get one of the following items randomly each time you spin.</p>
         <div class="lp-list">${rows
-          .map((r) => `<div class="lp-row"><span class="lp-row-art">${r.itemCd ? itemArt(r.itemCd, host.game.cdnHost()) : art(resolveAssetUrl(`/${r.getImagePath}`, host.game.cdnHost()))}</span><strong>${r.itemCd ? 'Item' : `${r.rewardValue.toLocaleString()} Gems`}</strong><span class="sb-hint">${((100 * r.probability) / total).toFixed(1).replace(/\.0$/, '')}%</span></div>`)
+          .map((r) => `<div class="lp-row"><span class="lp-row-art">${r.itemCd ? itemArt(r.itemCd, host.game.cdnHost()) : art(resolveAssetUrl(`/${r.getImagePath}`, host.game.cdnHost()))}</span><strong>${r.itemCd ? esc(itemName({ itemCode: r.itemCd }) || 'Item') : `${r.rewardValue.toLocaleString()} Gems`}</strong><span class="sb-hint">${((100 * r.probability) / total).toFixed(1).replace(/\.0$/, '')}%</span></div>`)
           .join('')}</div>`;
     },
   };

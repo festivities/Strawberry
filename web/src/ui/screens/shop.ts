@@ -4,6 +4,7 @@ import {
   buyRows,
   buySet,
   dyeBaseShopItems,
+  gachaItems,
   gachaList,
   giftItems,
   interiorItems,
@@ -15,6 +16,7 @@ import {
   roomSets,
   sendGift,
   type GachaReward,
+  type GachaRow,
   type ShopRow,
 } from '../../net/gameApi';
 import { itemName, loadItemNames, searchRows } from '../../net/itemNames';
@@ -310,70 +312,103 @@ function giftSend(row: ShopRow): Screen {
   };
 }
 
+const banner = (g: GachaRow, host: ScreenHost): string =>
+  g.gachaMainBannerImageUrl
+    ? art(resolveAssetUrl(`/${g.gachaMainBannerImageUrl.replace(/^\//, '')}`, host.game.cdnHost()), '', `${UI}gacha_main_topbanner_default.png`)
+    : art(`${UI}gacha_main_topbanner_default.png`);
+
+/** `GachaShopMain`: the first machine large (`_cell1_topbanner`), the others as rows (`_cell4_list`). */
 export const gachaShop: Screen = {
   title: 'Gacha',
-  look: 'lp-theme-gacha',
+  bare: true,
   async draw(body, host) {
     const list = await gachaList();
-    body.innerHTML = list.length
-      ? list
-          .map(
-            (g, i) => `
-          <article class="lp-gacha">
-            <div class="lp-gacha-banner">${g.gachaMainBannerImageUrl ? art(resolveAssetUrl(`/${g.gachaMainBannerImageUrl.replace(/^\//, '')}`, host.game.cdnHost())) : ''}</div>
-            <h3>${esc(g.gachaName)}</h3>
-            <p class="sb-hint">${esc(g.gachaDesc)}<br />Gacha machines may dispense the same item.</p>
-            <div class="sb-btn-row">
-              <button class="lp-btn lp-btn-blue" type="button" data-play="${i}">1x ${coin('GEM')}${g.price.toLocaleString()}</button>
-              <button class="lp-btn lp-btn-coral" type="button" data-play="${i}" data-bundle="1">${g.bundleGachaQuantity}x ${coin('GEM')}${g.bundlePrice.toLocaleString()}</button>
-            </div>
-          </article>`,
-          )
-          .join('')
-      : '<div class="sb-empty">Empty</div>';
-    const buttons = [...body.querySelectorAll<HTMLButtonElement>('[data-play]')];
-    for (const b of buttons) {
-      b.addEventListener('click', async () => {
-        const g = list[Number(b.dataset.play)];
-        const bundle = Boolean(b.dataset.bundle);
-        const cost = bundle ? g.bundlePrice : g.price;
-        if (!(await ask(`Would you like to purchase ${g.gachaName} for ${cost.toLocaleString()} gems?`, 'BUY'))) return;
-        buttons.forEach((x) => (x.disabled = true));
-        try {
-          const rewards = await playGacha(g, bundle);
-          host.game.refreshBalances();
-          host.open(gachaResult(rewards));
-        } catch (err) {
-          await tell(errorText(err));
-          buttons.forEach((x) => (x.disabled = false));
+    const [top, ...rest] = list;
+    body.innerHTML = `
+      <div class="lp-gm">
+        <button class="lp-gm-x" type="button" aria-label="Close">${art(`${UI}home_380_icon_close.png`)}</button>
+        ${
+          top
+            ? `<button class="lp-gm-top" type="button" data-i="0"><span>${banner(top, host)}</span><h2>${esc(top.gachaName)}</h2><p>${esc(top.gachaDesc)}</p></button>
+               ${rest
+                 .map((g, i) => `<button class="lp-gm-row" type="button" data-i="${i + 1}"><span>${banner(g, host)}</span><b>${esc(g.gachaName)}</b><i>${coin('GEM')}${g.price.toLocaleString()}</i></button>`)
+                 .join('')}`
+            : '<div class="sb-empty">Empty</div>'
         }
-      });
-    }
+      </div>`;
+    body.querySelector('.lp-gm-x')!.addEventListener('click', () => host.back());
+    body.querySelectorAll<HTMLElement>('[data-i]').forEach((b) => b.addEventListener('click', () => host.open(gachaMachine(list[Number(b.dataset.i)]))));
   },
 };
 
-function gachaResult(rewards: GachaReward[]): Screen {
-  return {
-    title: 'Gacha',
-    look: 'lp-theme-gacha',
-    draw(body, host) {
-      body.innerHTML = `
-        <div class="lp-gacha-result" data-one="${rewards.length === 1}">
-          ${rewards
-            .map(
-              (r, i) => `
-            <figure style="--i:${i}" data-rare="${r.grade !== ''}">
-              <span class="lp-shop-art">${itemArt(r.itemCode, host.game.cdnHost())}${r.grade ? '<em class="lp-rare">RARE</em>' : ''}</span>
-              <figcaption>${esc(r.itemName)}${r.rewarded ? '' : `<br />${coin('GEM')}+${esc(r.rewardedCoin)}`}</figcaption>
-            </figure>`,
-            )
-            .join('')}
-        </div>
-        <button class="lp-btn lp-btn-green" type="button">OK</button>`;
-      body.querySelector('button')?.addEventListener('click', () => host.back());
-    },
-  };
+/** `GachaShopNew_collection`: the machine, its two buttons and all it holds, three to a row. */
+const gachaMachine = (g: GachaRow): Screen => ({
+  title: g.gachaName,
+  look: 'lp-gc',
+  async draw(body, host) {
+    const items = await gachaItems(g.gachaId).catch(() => []);
+    const play = (n: number, price: number, bundle: string) =>
+      `<div class="lp-gc-play"><p>${n}x</p><button type="button" data-play="${bundle}">${art(`${UI}gachaplay_deco_gem.png`)}${price.toLocaleString()}</button></div>`;
+    const own = items.filter((i) => i.gather).length;
+    body.innerHTML = `
+      <div class="lp-gc-head"><span>${banner(g, host)}</span><h3>${esc(g.gachaName)}</h3><p>${esc(g.gachaDesc)}<br />Gacha machines may dispense the same item.</p></div>
+      ${play(1, g.price, '')}${play(g.bundleGachaQuantity, g.bundlePrice, '1')}
+      ${items.length ? `<h4>Item List ${own}/${items.length}</h4><div class="lp-gc-items"></div>` : ''}`;
+    const grid = body.querySelector<HTMLElement>('.lp-gc-items');
+    if (grid) {
+      pagedGrid(
+        grid,
+        items,
+        (i) => `<figure data-item="${esc(i.itemCode)}" data-own="${i.gather}">${itemArt(i.itemCode, host.game.cdnHost())}${i.grade ? '<em class="lp-rare">RARE</em>' : ''}</figure>`,
+        () => undefined,
+      );
+    }
+    const buttons = [...body.querySelectorAll<HTMLButtonElement>('[data-play]')];
+    for (const b of buttons) b.addEventListener('click', () => void spinGacha(host, g, Boolean(b.dataset.play), buttons));
+  },
+});
+
+/** Asks, pays and shows what came out. `again`: from the result page, which the next result replaces. */
+async function spinGacha(host: ScreenHost, g: GachaRow, bundle: boolean, buttons: HTMLButtonElement[], again = false): Promise<void> {
+  const cost = bundle ? g.bundlePrice : g.price;
+  if (!(await ask(`Play ${g.gachaName} Gacha \nfor ${cost.toLocaleString()} gems?`, 'BUY'))) return;
+  buttons.forEach((x) => (x.disabled = true));
+  try {
+    const rewards = await playGacha(g, bundle);
+    host.game.refreshBalances();
+    if (again) host.replace(gachaResult(g, bundle, rewards));
+    else host.open(gachaResult(g, bundle, rewards));
+  } catch (err) {
+    await tell(errorText(err));
+    buttons.forEach((x) => (x.disabled = false));
+  }
 }
+
+/** `GachaShopNew_popup`: the prizes on the dark page. */
+const gachaResult = (g: GachaRow, bundle: boolean, rewards: GachaReward[]): Screen => ({
+  title: 'Gacha',
+  bare: true,
+  draw(body, host) {
+    body.innerHTML = `
+      <div class="lp-gr">
+        <div class="lp-gacha-result" data-one="${rewards.length === 1}">${rewards
+          .map(
+            (r, i) => `
+          <figure style="--i:${i}">
+            ${r.grade ? art(`${UI}gachashop_new_popup_rare_star.png`, 'lp-gr-star') : ''}
+            <span class="lp-shop-art">${itemArt(r.itemCode, host.game.cdnHost())}</span>
+            <figcaption>${esc(r.itemName)}${r.rewarded ? '' : `<br />${coin('GEM')}+${esc(r.rewardedCoin)}`}</figcaption>
+          </figure>`,
+          )
+          .join('')}</div>
+        <button class="lp-gr-again" type="button">${art(`${UI}gachaplay_deco_gem.png`)}${(bundle ? g.bundlePrice : g.price).toLocaleString()}</button>
+        <button class="lp-gr-ok" type="button">OK</button>
+      </div>`;
+    const again = body.querySelector<HTMLButtonElement>('.lp-gr-again')!;
+    again.addEventListener('click', () => void spinGacha(host, g, bundle, [again], true));
+    body.querySelector('.lp-gr-ok')!.addEventListener('click', () => host.back());
+  },
+});
 
 export interface GridEntry {
   label: string;

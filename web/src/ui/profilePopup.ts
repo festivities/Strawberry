@@ -30,6 +30,7 @@ import {
 import { resolveAssetUrl } from '../net/urls';
 import { art, ask, errorText, esc, tell } from './dom';
 import { askBlock, reportAvatar } from './report';
+import { circleToInviteTo, inviteToCircle } from './screens/circle';
 
 const PLANET_ICONS = [
   'profile_popup_ico_element_common_s',
@@ -59,7 +60,7 @@ export function profileRefusal(
   return tab === 'diary' ? 'This diary cannot be displayed.' : '';
 }
 
-export type ProfileBottomTabId = 'mygarden' | 'friends' | 'diary' | 'setting' | 'visit' | 'chat' | 'accept' | 'add' | 'gift';
+export type ProfileBottomTabId = 'mygarden' | 'friends' | 'diary' | 'magazine' | 'setting' | 'visit' | 'chat' | 'accept' | 'add' | 'gift';
 
 export interface ProfileBottomTab {
   id: ProfileBottomTabId;
@@ -86,13 +87,23 @@ export function formatBirthdayGmt9(createdMs: number): string {
   return `${d.getUTCFullYear()}.${d.getUTCMonth() + 1}.${d.getUTCDate()}`;
 }
 
+const MAGAZINE: ProfileBottomTab = { id: 'magazine', label: 'Style\nMagazine', icon: 'profile_popup_deco_style_on', disabled: false };
+
+/** Five tabs use the original's small pictures (`L_BTN_SMALL_GROUP`), whose names carry an `_s`. */
+function smallIcon(icon: string): string {
+  const [, base, state = ''] = /^(.*?)(_on|_off)?$/.exec(icon)!;
+  return `${base}_s${state || (/friends|setting/.test(base) ? '_on' : '')}`;
+}
+const fitIcons = (tabs: ProfileBottomTab[]): ProfileBottomTab[] =>
+  tabs.length < 5 ? tabs : tabs.map((t) => ({ ...t, icon: smallIcon(t.icon) }));
+
 /** `NaProfilePopup::SetBottomButton` (0x2286da8): exact bottom bar tabs for own vs other profile. */
 export function profileBottomTabs(
   p: Pick<AvatarProfile, 'friendStatus' | 'isBirthday'>,
   opts: { own: boolean; inTargetGarden: boolean },
 ): ProfileBottomTab[] {
   if (opts.own) {
-    return [
+    return fitIcons([
       {
         id: 'mygarden',
         label: 'MY GARDEN',
@@ -101,8 +112,9 @@ export function profileBottomTabs(
       },
       { id: 'friends', label: 'FRIENDS', icon: 'profile_popup_deco_friends', disabled: false },
       { id: 'diary', label: 'DIARY', icon: 'profile_popup_deco_diary', disabled: false },
+      MAGAZINE,
       { id: 'setting', label: 'SETTING', icon: 'profile_popup_deco_setting', disabled: false },
-    ];
+    ]);
   }
   const tabs: ProfileBottomTab[] = [
     {
@@ -123,7 +135,7 @@ export function profileBottomTabs(
       tabs.push({ id: 'add', label: 'ADD', icon: 'profile_popup_deco_add_on', disabled: false });
     }
   }
-  tabs.push({ id: 'diary', label: 'DIARY', icon: 'profile_popup_deco_diary', disabled: false });
+  tabs.push({ id: 'diary', label: 'DIARY', icon: 'profile_popup_deco_diary', disabled: false }, MAGAZINE);
   if (p.friendStatus !== REL_BLOCKED) {
     tabs.push({
       id: 'gift',
@@ -132,7 +144,7 @@ export function profileBottomTabs(
       disabled: false,
     });
   }
-  return tabs;
+  return fitIcons(tabs);
 }
 
 export interface ProfilePopupDeps {
@@ -143,6 +155,7 @@ export interface ProfilePopupDeps {
   onFriends: () => void;
   onChat: (aid: string) => void;
   onDiary: (aid: string, name: string) => void;
+  onMagazine: (aid: string) => void;
   onEditProfile: () => void;
   onWorn: (aid: string, name: string) => void;
   onWishes: (aid: string, name: string) => void;
@@ -167,6 +180,8 @@ export class ProfilePopup {
   private appearance: AvatarAppearance | null = null;
   private bookmarked = false;
   private pinned = false;
+  /** Circle of ours to invite this player to. */
+  private inviteCircle = '';
   private rotIdx = 0;
   private opener: Element | null = null;
   private noticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -245,7 +260,9 @@ export class ProfilePopup {
         own ? Promise.resolve(null) : fetchFriendsSync().catch(() => null),
         own ? Promise.resolve(null) : pinList().catch(() => null),
       ]);
+      const inviteCircle = !own && !p.circleId && !p.bot && p.friendStatus !== REL_BLOCKED ? await circleToInviteTo().catch(() => '') : '';
       if (mySeq !== this.seq) return;
+      this.inviteCircle = inviteCircle;
       this.profile = p;
       this.bookmarked = Boolean(friends?.bookmarks.map(String).includes(aid));
       this.pinned = Boolean(pins?.some((x) => x.avatarNo === aid));
@@ -528,7 +545,12 @@ export class ProfilePopup {
                      ${art('/ui_assets/UIImage_hd/profile_popup_circle_ico_m.png')}
                      <span>${esc(p.circleName!)}</span>
                    </button>`
-                : ''
+                : this.inviteCircle
+                  ? `<button class="lp-prof-circle is-invite" type="button" data-invite>
+                     ${art('/ui_assets/UIImage_hd/profile_popup_circle_ico_m.png')}
+                     <span>Invite to Circle</span>
+                   </button>`
+                  : ''
             }
           </footer>
         </section>
@@ -579,6 +601,9 @@ export class ProfilePopup {
     );
     on('defer', () => void this.act(aid, () => deferFriend(aid), 'Friend request saved.'));
     on('report', () => void this.act(aid, () => reportAvatar(aid, p.name, (c) => sendReport(aid, { kind: 'chat' }, c)), '', true));
+    on('invite', () =>
+      void this.act(aid, async () => (await ask('Invite the selected user to the circle?')) && inviteToCircle(this.inviteCircle, aid), 'Invite Sent'),
+    );
     on('worn', () => leave(() => this.deps.onWorn(aid, p.name)));
     on('circle', () => leave(() => this.deps.onCircle(String(p.circleId))));
 
@@ -588,6 +613,7 @@ export class ProfilePopup {
       friends: () => leave(() => this.deps.onFriends()),
       chat: () => leave(() => this.deps.onChat(aid)),
       diary: () => leave(() => this.deps.onDiary(aid, p.name)),
+      magazine: () => leave(() => this.deps.onMagazine(aid)),
       setting: () => leave(() => this.deps.onEditProfile()),
       gift: () => leave(() => this.deps.onWishes(aid, p.name)),
       add: () => void this.act(aid, () => applyFriend(aid), 'Friend Request sent'),

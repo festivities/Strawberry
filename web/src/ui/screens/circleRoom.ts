@@ -22,7 +22,6 @@ import {
   type CirclePoints,
   type CircleSkin,
 } from '../../net/circleRoom';
-import { api } from '../../net/gameApi';
 import { AgentLink } from '../../net/gateway';
 import { pbBytes, pbConcat, pbFirstBigInt, pbFirstBytes, pbFirstNumber, pbString, pbVarint } from '../../net/proto';
 import { fetchFriendsSync, REL_FRIENDS } from '../../net/socialApi';
@@ -31,6 +30,7 @@ import { resolveAssetUrl } from '../../net/urls';
 import { SquareRenderer } from '../../world/squareRenderer';
 import { art, ask, backButton, emoteButtons, esc, icon, tell } from '../dom';
 import { transition } from '../transition';
+import { inviteToCircle } from './circle';
 import { openProfiles } from './diary';
 import { guard, refused } from './garden';
 import type { Screen, ScreenHost } from './host';
@@ -305,7 +305,7 @@ const inviteScreen = (circleId: string): Screen => ({
     body.querySelectorAll<HTMLButtonElement>('[data-aid]').forEach((b) =>
       b.addEventListener('click', async () => {
         b.disabled = true;
-        b.textContent = await api(`/v4/circle/invite/${circleId}/${b.dataset.aid}`, {}).then(() => 'Invite Sent', () => 'Cannot invite');
+        b.textContent = await inviteToCircle(circleId, b.dataset.aid!).then(() => 'Invite Sent', () => 'Cannot invite');
       }),
     );
   },

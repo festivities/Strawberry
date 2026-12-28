@@ -2133,37 +2133,16 @@ button.lp-row {
   white-space: pre-line;
 }
 
-.lp-gacha {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0 0 16px;
-  text-align: center;
-}
-
-.lp-gacha > :not(.lp-gacha-banner) {
-  margin-inline: 16px;
-}
-
-.lp-gacha-banner {
-  background: #ffe9f1;
-}
-
-.lp-gacha-banner img {
-  display: block;
-  width: 100%;
-  max-height: 320px;
-  object-fit: contain;
-}
-
 .lp-gacha-result {
   display: grid;
   flex: 1;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   align-content: center;
   gap: 8px;
+  width: min(480px, 100%);
+  min-height: 0;
   padding: 14px;
-  background: #fff3f8;
+  overflow-y: auto;
 }
 
 .lp-gacha-result[data-one='true'] {
@@ -2182,17 +2161,8 @@ button.lp-row {
   animation: lp-pop 0.35s calc(var(--i) * 0.09s) backwards;
 }
 
-.lp-gacha-result figure[data-rare='true'] {
-  box-shadow: 0 0 0 2px #a457d6;
-}
-
 .lp-gacha-result figcaption {
   padding: 2px 4px 7px;
-}
-
-.lp-gacha-result + .lp-btn {
-  margin: 10px auto;
-  min-width: 180px;
 }
 
 @keyframes lp-pop {
@@ -5553,6 +5523,15 @@ button:disabled {
   font-weight: 700;
 }
 
+.lp-prof-circle.is-invite {
+  background: rgb(72, 80, 110);
+}
+
+.lp-prof-tab span {
+  line-height: 1.15;
+  white-space: pre-line;
+}
+
 .lp-prof-circle img {
   width: calc(19.5 * var(--ppt));
   height: calc(14.5 * var(--ppt));
@@ -6337,81 +6316,6 @@ button:disabled {
   border-top: 1px solid #d4d4d4;
 }
 
-/* GachaShopNew_Main.plist (warm beige gacha showroom) */
-.lp-theme-gacha {
-  background: rgb(225, 217, 201);
-}
-
-.lp-theme-gacha .lp-sheet-head {
-  background: #f5efe3 url('/ui_assets/UIImage_hd/chargeshop2020_title_menu_bg.png') center / 100% 100% no-repeat;
-  color: #3d3228;
-  border-bottom: 1px solid rgba(90, 70, 50, 0.16);
-}
-
-.lp-theme-gacha .lp-sheet-head h2 {
-  color: #3d3228;
-  text-shadow: none;
-}
-
-/* CraftHomeList.plist (Atelier & Bag) */
-.lp-theme-craft {
-  background: #f4f7fb;
-}
-
-.lp-theme-craft .lp-sheet-head {
-  background: #5ba4d6 url('/ui_assets/UIImage_hd/craft_home_bg_1.png') top center / cover no-repeat;
-}
-
-.lp-theme-craft .sb-subtabs {
-  background: #fff;
-  border-bottom: 1px solid #d8e6f2;
-}
-
-.lp-theme-craft .sb-subtab {
-  color: #7f97ab;
-}
-
-.lp-theme-craft .sb-subtab[data-active='true'] {
-  color: #2e597c;
-  box-shadow: inset 0 -3px 0 #5ba4d6;
-}
-
-.lp-theme-craft .lp-bar {
-  background: #eaf3fb;
-  color: #2e597c;
-}
-
-/* Garden_Skin_Edit.plist (Edit Garden) */
-.lp-theme-garden-edit {
-  background: rgb(255, 240, 222);
-}
-
-.lp-theme-garden-edit .lp-sheet-head {
-  background: rgb(255, 160, 160) url('/ui_assets/UIImage_hd/garden_recycle_top_bg.png') center / 100% 100% no-repeat;
-}
-
-.lp-theme-garden-edit .lp-sheet-head h2 {
-  text-shadow: 0 1px 2px rgba(120, 60, 0, 0.5);
-}
-
-.lp-theme-garden-edit .sb-subtabs {
-  background: rgb(255, 201, 130);
-}
-
-.lp-theme-garden-edit .sb-subtab {
-  color: #6b4120;
-}
-
-.lp-theme-garden-edit .sb-subtab[data-active='true'] {
-  color: #3d1f07;
-  box-shadow: inset 0 -3px 0 #ff7b54;
-}
-
-.lp-theme-garden-edit .sb-panel-footer {
-  background: rgb(255, 229, 195);
-  border-top: 1px solid #ecc69c;
-}
-
 /* ButlerBook.plist / Butler_Skinshop.plist / Butler_Voice_Book_main.plist */
 .lp-theme-butler {
   background: rgb(248, 246, 243);
@@ -6489,6 +6393,968 @@ button:disabled {
 
 .lp-lounge-send {
   background: rgb(0, 188, 226);
+}
+
+/* ---- Edit Garden (Garden_Skin_Edit.plist): a drawer over the Garden ---- */
+.lp-screens:has(.lp-ge) {
+  padding: 0;
+  background: none;
+}
+
+.sb-shell:has(.lp-ge) :is(#sb-hud-top, .sb-garden-overlay),
+.sb-shell:has(.lp-bag) #sb-hud-top {
+  visibility: hidden;
+}
+
+.lp-ge {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  width: min(640px, 100%);
+}
+
+.lp-ge header {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: calc(48 * var(--pt) + var(--safe-t));
+  padding-top: var(--safe-t);
+}
+
+.lp-ge h2 {
+  color: #fff;
+  font-size: calc(22 * var(--pt));
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+#ge-back {
+  position: absolute;
+  top: calc(9 * var(--pt) + var(--safe-t));
+  left: calc(8 * var(--pt));
+}
+
+.lp-ge .sb-subtabs {
+  height: calc(44 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/garden_edit_bg3.png') center / 100% 100%;
+}
+
+.lp-ge .sb-subtab {
+  color: #a8713d;
+}
+
+.lp-ge .sb-subtab[data-active='true'] {
+  color: #5a2f0b;
+  box-shadow: inset 0 -3px 0 #ff7a1a;
+}
+
+.lp-ge-items {
+  display: flex;
+  height: calc(156 * var(--pt));
+  overflow-x: auto;
+  background: url('/ui_assets/UIImage_hd/garden_edit_bg1.png') center / 100% 100%;
+  scrollbar-width: none;
+}
+
+.lp-ge-items button {
+  position: relative;
+  flex: none;
+  width: calc(107 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/garden_edit_item_bg.png') center / 100% calc(151 * var(--pt)) no-repeat;
+}
+
+.lp-ge-items button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  top: calc(8 * var(--pt));
+  right: calc(8 * var(--pt));
+  width: calc(20 * var(--pt));
+  height: calc(20 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/garden_edit_check.png') center / 100% no-repeat;
+}
+
+.lp-ge-items button > img {
+  position: absolute;
+  inset: calc(24 * var(--pt)) calc(16 * var(--pt)) auto;
+  width: calc(75 * var(--pt));
+  height: calc(75 * var(--pt));
+  object-fit: contain;
+}
+
+.lp-ge-items em {
+  position: absolute;
+  top: calc(82 * var(--pt));
+  left: 50%;
+  width: calc(46 * var(--pt));
+  translate: -50% 0;
+}
+
+.lp-ge-items em img {
+  display: block;
+  width: 100%;
+}
+
+.lp-ge-items b {
+  position: absolute;
+  right: calc(13 * var(--pt));
+  bottom: calc(16 * var(--pt));
+  left: calc(13 * var(--pt));
+  display: -webkit-box;
+  overflow: hidden;
+  color: #6b4a2c;
+  font-size: calc(9 * var(--pt));
+  line-height: 1.25;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.lp-ge footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: calc(53 * var(--pt) + var(--safe-b));
+  padding: 0 calc(8 * var(--pt)) var(--safe-b);
+  background: #ffe0b8 url('/ui_assets/UIImage_hd/garden_edit_bg2.png') top / 100% calc(53 * var(--pt)) no-repeat;
+}
+
+.lp-ge footer button:not(.lp-ge-save) {
+  width: calc(46 * var(--pt));
+  height: calc(47 * var(--pt));
+}
+
+.lp-ge footer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-ge-save {
+  width: calc(108 * var(--pt));
+  height: calc(52 * var(--pt));
+  padding-bottom: calc(3 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/garden_edit_btn.png') center / 100% 100% no-repeat;
+  color: #fff;
+  font-size: calc(18 * var(--pt));
+  font-weight: 800;
+}
+
+.lp-ge-save:disabled {
+  background-image: url('/ui_assets/UIImage_hd/garden_edit_btn_dim.png');
+}
+
+/* ---- Workshop (CraftHomeList, CraftMaterialProductList, CraftMaterial, CraftBagList) ---- */
+.lp-screens:has(.lp-atl, .lp-bag, .lp-gm, .lp-gr) {
+  z-index: 25;
+  padding: 0;
+}
+
+.lp-atl {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  width: min(480px, 100%);
+  min-height: 0;
+  padding: var(--safe-t) 0 var(--safe-b);
+  background:
+    url('/ui_assets/UIImage_hd/craft_home_bg_1.png') top / 100% auto no-repeat,
+    url('/ui_assets/UIImage_hd/craft_home_bg_2.png') bottom / 100% auto no-repeat,
+    #fff;
+}
+
+.lp-atl-top {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: calc(62 * var(--pt));
+}
+
+.lp-atl-level {
+  position: absolute;
+  top: calc(-1 * var(--pt));
+  left: calc(-1 * var(--pt));
+  width: calc(64 * var(--pt));
+  height: calc(64 * var(--pt));
+}
+
+.lp-atl-level img {
+  width: 100%;
+  height: 100%;
+}
+
+.lp-atl-level b {
+  position: absolute;
+  right: calc(-9 * var(--pt));
+  bottom: calc(18 * var(--pt));
+  display: grid;
+  place-items: center;
+  width: calc(28 * var(--pt));
+  height: calc(29 * var(--pt));
+  padding-bottom: calc(3 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_home_lv_bg.png') center / 100% 100%;
+  color: #fff;
+  font-size: calc(12 * var(--pt));
+}
+
+.lp-atl-info {
+  position: absolute;
+  top: calc(9 * var(--pt));
+  right: calc(52 * var(--pt));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--pt));
+  height: calc(34 * var(--pt));
+  padding: 0 calc(10 * var(--pt));
+  border-radius: calc(10 * var(--pt));
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(40, 60, 120, 0.2);
+  color: #2e2e2e;
+  font-size: calc(12 * var(--pt));
+  font-weight: 700;
+}
+
+.lp-atl-info span {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3 * var(--pt));
+}
+
+.lp-atl-info img {
+  height: calc(17 * var(--pt));
+}
+
+.lp-atl-x {
+  position: absolute;
+  z-index: 3;
+  top: calc(1.5 * var(--pt) + var(--safe-t));
+  right: calc(0.5 * var(--pt));
+  width: calc(47 * var(--pt));
+  height: calc(47 * var(--pt));
+}
+
+.lp-atl-top .lp-atl-x {
+  top: calc(1.5 * var(--pt));
+}
+
+.lp-atl-x img,
+.lp-atl-mode img,
+.lp-atl-bag img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-atl-mode {
+  flex: none;
+  align-self: flex-start;
+  width: calc(38 * var(--pt));
+  height: calc(39 * var(--pt));
+  margin: calc(4 * var(--pt)) 0 calc(6 * var(--pt)) calc(8 * var(--pt));
+}
+
+.lp-atl-bag {
+  position: absolute;
+  bottom: calc(16 * var(--pt) + var(--safe-b));
+  left: calc(50% + 33 * var(--pt));
+  width: calc(64 * var(--pt));
+  height: calc(64 * var(--pt));
+}
+
+/* A card is 283 x 326: picture above, name on the hem (craft_home_frame). */
+.lp-atl-cards {
+  display: flex;
+  flex: none;
+  gap: calc(10 * var(--pt));
+  width: 100%;
+  padding: 0 calc(18 * var(--pt));
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.lp-atl-cards button {
+  position: relative;
+  flex: none;
+  width: calc(283 * var(--pt));
+  height: calc(326 * var(--pt));
+  scroll-snap-align: center;
+}
+
+.lp-atl-cards button::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: url('/ui_assets/UIImage_hd/craft_home_frame.png') center / 100% 100%;
+}
+
+.lp-atl-cards span {
+  position: absolute;
+  inset: calc(11 * var(--pt)) calc(13 * var(--pt)) calc(88 * var(--pt));
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: calc(16 * var(--pt)) calc(16 * var(--pt)) 0 0;
+  background: linear-gradient(#e6f3ff, #fdeef6);
+}
+
+.lp-atl-cards span img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lp-atl-cards :is(b, small) {
+  position: absolute;
+  z-index: 2;
+  right: calc(20 * var(--pt));
+  bottom: calc(46 * var(--pt));
+  left: calc(20 * var(--pt));
+  color: #5b5f86;
+  font-size: calc(17 * var(--pt));
+}
+
+.lp-atl-cards small {
+  bottom: calc(27 * var(--pt));
+  overflow: hidden;
+  font-size: calc(11 * var(--pt));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-atl-rows {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding-bottom: calc(90 * var(--pt));
+  overflow-y: auto;
+}
+
+.lp-atl-rows button {
+  position: relative;
+  display: block;
+  width: calc(299 * var(--pt));
+  height: calc(86 * var(--pt));
+  margin: 0 auto calc(8 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_home_list_bg.png') center / 100% 100%;
+  text-align: left;
+}
+
+.lp-atl-rows span {
+  position: absolute;
+  top: calc(16 * var(--pt));
+  left: calc(21 * var(--pt));
+  width: calc(50 * var(--pt));
+  height: calc(50 * var(--pt));
+}
+
+.lp-atl-rows span img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lp-atl-rows :is(b, small) {
+  position: absolute;
+  top: calc(24 * var(--pt));
+  left: calc(80 * var(--pt));
+  width: calc(200 * var(--pt));
+  overflow: hidden;
+  color: #5b5f86;
+  font-size: calc(13 * var(--pt));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-atl-rows small {
+  top: calc(44 * var(--pt));
+  font-size: calc(10 * var(--pt));
+}
+
+.lp-atl-title {
+  flex: none;
+  width: 100%;
+  min-height: calc(54 * var(--pt));
+  padding: calc(9 * var(--pt)) calc(10 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_m_product_list_bg.png') center / 100% 100%;
+  color: #fff;
+  font-size: calc(15 * var(--pt));
+}
+
+.lp-atl-title small {
+  display: block;
+  font-size: calc(12 * var(--pt));
+}
+
+.lp-atl-goods {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, 1fr);
+  align-content: start;
+  width: 100%;
+  min-height: 0;
+  padding: calc(6 * var(--pt)) 0;
+  overflow-y: auto;
+  background: rgba(255, 214, 228, 0.75);
+}
+
+.lp-atl-goods button {
+  position: relative;
+  height: calc(129 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_product_item_list.png') center / calc(109 * var(--pt)) 100% no-repeat;
+}
+
+.lp-atl-goods button[data-state]:not([data-state=''])::after {
+  content: '';
+  position: absolute;
+  inset: calc(1 * var(--pt)) 0 calc(7 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_product_item_ok.png') center / calc(104 * var(--pt)) 100% no-repeat;
+}
+
+.lp-atl-goods button[data-state='locked']::after {
+  background-image: url('/ui_assets/UIImage_hd/craft_product_item_no.png');
+  opacity: 0.75;
+}
+
+.lp-atl-goods > button > img {
+  position: absolute;
+  top: calc(26 * var(--pt));
+  left: 50%;
+  width: calc(58 * var(--pt));
+  height: calc(58 * var(--pt));
+  object-fit: contain;
+  translate: -50% 0;
+}
+
+.lp-atl-goods b {
+  position: absolute;
+  right: calc(8 * var(--pt));
+  bottom: calc(16 * var(--pt));
+  left: calc(8 * var(--pt));
+  overflow: hidden;
+  color: #6a5a72;
+  font-size: calc(10 * var(--pt));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-atl-goods i {
+  position: absolute;
+  z-index: 1;
+  top: calc(8 * var(--pt));
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  color: #4b4f73;
+  font-size: calc(11 * var(--pt));
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lp-atl-goods i img {
+  height: calc(14 * var(--pt));
+}
+
+.lp-atl-make {
+  background: url('/ui_assets/UIImage_hd/craft_material_bg_2.png') top / 100% 100%;
+}
+
+.lp-atl-make > * {
+  flex: none;
+}
+
+.lp-atl-bubble {
+  display: grid;
+  place-items: center;
+  width: calc(170 * var(--pt));
+  height: calc(196 * var(--pt));
+  margin-top: auto;
+  background: url('/ui_assets/UIImage_hd/craft_material_circle_bg.png') center / 100% 100% no-repeat;
+}
+
+.lp-atl-bubble img {
+  width: calc(92 * var(--pt));
+  height: calc(92 * var(--pt));
+  margin-bottom: calc(18 * var(--pt));
+  object-fit: contain;
+}
+
+.lp-atl-make h2 {
+  min-width: calc(147 * var(--pt));
+  padding: calc(9 * var(--pt)) calc(22 * var(--pt)) calc(12 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_title.png') center / 100% 100% no-repeat;
+  color: #b0476f;
+  font-size: calc(14 * var(--pt));
+  text-align: center;
+}
+
+.lp-atl-board {
+  display: flex;
+  justify-content: center;
+  gap: calc(6 * var(--pt));
+  width: calc(313 * var(--pt));
+  min-height: calc(148 * var(--pt));
+  padding: calc(18 * var(--pt)) calc(14 * var(--pt)) calc(10 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_infobox.png') center / 100% 100% no-repeat;
+}
+
+.lp-atl-board figure {
+  flex: 0 1 calc(83 * var(--pt));
+  min-width: 0;
+  margin: 0;
+  text-align: center;
+}
+
+.lp-atl-board img {
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 20%;
+  background: url('/ui_assets/UIImage_hd/craft_material_item_bg.png') center / 100% 100% no-repeat;
+  object-fit: contain;
+}
+
+.lp-atl-board figcaption {
+  color: #6a5a72;
+  font-size: calc(12 * var(--pt));
+  font-weight: 700;
+}
+
+.lp-atl-board [data-short='true'] {
+  color: #e2344b;
+}
+
+.lp-atl-board b {
+  display: block;
+  font-size: calc(10 * var(--pt));
+  overflow-wrap: anywhere;
+}
+
+.lp-atl-make p {
+  color: #8d5a72;
+  font-size: calc(11 * var(--pt));
+}
+
+.lp-atl-craft {
+  width: calc(171 * var(--pt));
+  height: calc(61 * var(--pt));
+  margin-bottom: calc(6 * var(--pt));
+  padding-bottom: calc(6 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_btn_pink_3.png') center / 100% 100% no-repeat;
+  color: #fff;
+  font-size: calc(18 * var(--pt));
+  font-weight: 800;
+}
+
+.lp-atl-craft:disabled {
+  filter: grayscale(0.8);
+  opacity: 0.7;
+}
+
+.lp-bag {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  align-self: stretch;
+}
+
+.lp-screens > .lp-screen-body:has(.lp-bag) {
+  align-items: stretch;
+}
+
+.lp-bag-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, 100%);
+  height: min(calc(361 * var(--pt)), 82%);
+  background:
+    url('/ui_assets/UIImage_hd/craft_bag_list_top.png') top / 100% calc(148 * var(--pt)) no-repeat,
+    linear-gradient(transparent calc(148 * var(--pt)), #fff 0);
+}
+
+.lp-bag-sheet h2 {
+  flex: none;
+  padding: calc(28 * var(--pt)) 0 0;
+  height: calc(86 * var(--pt));
+  color: #d4607f;
+  font-size: calc(17 * var(--pt));
+  text-align: center;
+}
+
+.lp-bag-list {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, 1fr);
+  align-content: start;
+  min-height: 0;
+  padding: calc(4 * var(--pt)) 0 var(--safe-b);
+  overflow-y: auto;
+}
+
+.lp-bag-item {
+  position: relative;
+  height: calc(121 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_bag_item_list.png') center / calc(111 * var(--pt)) 100% no-repeat;
+}
+
+.lp-bag-item > img {
+  position: absolute;
+  top: calc(18 * var(--pt));
+  left: 50%;
+  width: calc(60 * var(--pt));
+  height: calc(60 * var(--pt));
+  object-fit: contain;
+  translate: -50% 0;
+}
+
+.lp-bag-item i {
+  position: absolute;
+  top: calc(64 * var(--pt));
+  left: calc(50% + 14 * var(--pt));
+  display: grid;
+  place-items: center;
+  min-width: calc(22 * var(--pt));
+  height: calc(22 * var(--pt));
+  padding: 0 calc(4 * var(--pt));
+  border-radius: calc(11 * var(--pt));
+  background: #ffc8d8;
+  color: #b0476f;
+  font-size: calc(11 * var(--pt));
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lp-bag-item b {
+  position: absolute;
+  right: calc(12 * var(--pt));
+  bottom: calc(14 * var(--pt));
+  left: calc(12 * var(--pt));
+  overflow: hidden;
+  color: #6a5a72;
+  font-size: calc(10.5 * var(--pt));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-bag-none {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: #d4607f;
+  font-weight: 700;
+}
+
+.lp-bag-none img {
+  width: calc(64 * var(--pt));
+}
+
+/* ---- Gacha (GachaShopMain, GachaShopNew_collection, GachaShopNew_popup) ---- */
+.lp-gm {
+  position: relative;
+  flex: 1;
+  width: min(480px, 100%);
+  min-height: 0;
+  padding-bottom: var(--safe-b);
+  overflow-y: auto;
+  background: #fff;
+}
+
+.lp-gm-x {
+  position: fixed;
+  z-index: 2;
+  top: calc(9 * var(--pt) + var(--safe-t));
+  right: max(calc(8 * var(--pt)), calc(50% - 240px + 8 * var(--pt)));
+  display: grid;
+  place-items: center;
+  width: calc(34 * var(--pt));
+  height: calc(34 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/home_380_btn_topui.png') center / 100% 100% no-repeat;
+}
+
+.lp-gm-x img {
+  width: calc(20 * var(--pt));
+}
+
+.lp-gm-top {
+  display: block;
+  width: 100%;
+  padding-bottom: calc(26 * var(--pt));
+  border-bottom: calc(8 * var(--pt)) solid #f1f1f4;
+  text-align: center;
+}
+
+.lp-gm-top span {
+  display: block;
+  aspect-ratio: 1;
+  background: #ececef;
+}
+
+.lp-gm-top img,
+.lp-gm-row span img,
+.lp-gc-head span img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lp-gm-top h2 {
+  margin-top: calc(16 * var(--pt));
+  font-size: calc(20 * var(--pt));
+}
+
+.lp-gm-top p {
+  margin-top: calc(6 * var(--pt));
+  color: #83848c;
+  font-size: calc(12 * var(--pt));
+}
+
+.lp-gm-row {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: calc(104 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/gacha_list_divide.png') bottom / calc(290 * var(--pt)) 1px no-repeat;
+  text-align: left;
+}
+
+.lp-gm-row span {
+  position: absolute;
+  top: calc(4.5 * var(--pt));
+  left: calc(7 * var(--pt));
+  width: calc(95 * var(--pt));
+  height: calc(95 * var(--pt));
+}
+
+.lp-gm-row :is(b, i) {
+  position: absolute;
+  top: calc(18 * var(--pt));
+  left: calc(113 * var(--pt));
+  width: calc(191 * var(--pt));
+  font-size: calc(16 * var(--pt));
+}
+
+.lp-gm-row i {
+  top: calc(44 * var(--pt));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(13 * var(--pt));
+  font-style: normal;
+}
+
+.lp-gc {
+  background: #fff;
+}
+
+.lp-gc .lp-sheet-head {
+  border-bottom: 1px solid #dfe1e5;
+  background: #fff url('/ui_assets/UIImage_hd/gachashop_new_collection_title_bg.png') center / 100% 100% no-repeat;
+  color: #2d2d2d;
+}
+
+.lp-gc .lp-sheet-head h2 {
+  text-shadow: none;
+}
+
+.lp-gc-head {
+  text-align: center;
+}
+
+.lp-gc-head span {
+  display: block;
+  height: calc(150 * var(--pt));
+  background: #ececef;
+}
+
+.lp-gc-head h3 {
+  margin: calc(16 * var(--pt)) 16px 0;
+  font-size: calc(22 * var(--pt));
+}
+
+.lp-gc-head p {
+  margin: calc(6 * var(--pt)) 16px calc(4 * var(--pt));
+  color: #83848c;
+  font-size: calc(12 * var(--pt));
+}
+
+.lp-gc-play {
+  padding: calc(8 * var(--pt)) 0;
+  text-align: center;
+}
+
+.lp-gc-play p {
+  font-size: calc(13 * var(--pt));
+  font-weight: 700;
+}
+
+.lp-gc-play button,
+.lp-gr-again {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: calc(240 * var(--pt));
+  height: calc(45 * var(--pt));
+  margin-top: calc(5 * var(--pt));
+  border: 0 solid transparent;
+  border-width: 0 calc(15 * var(--pt));
+  border-image: url('/ui_assets/UIImage_hd/gachashop_list_buy_btn1.png') 29 fill / calc(14 * var(--pt)) stretch;
+  color: #fff;
+  font-size: calc(17 * var(--pt));
+  font-weight: 800;
+}
+
+.lp-gc-play + .lp-gc-play button {
+  border-image-source: url('/ui_assets/UIImage_hd/gachashop_list_buy_btn4.png');
+}
+
+:is(.lp-gc-play button, .lp-gr-again) img {
+  width: calc(20 * var(--pt));
+}
+
+:is(.lp-gc-play button, .lp-gr-again):disabled {
+  opacity: 0.55;
+}
+
+.lp-gc h4 {
+  margin: calc(14 * var(--pt)) 0 0;
+  padding: calc(12 * var(--pt)) 0;
+  border-top: calc(8 * var(--pt)) solid #f1f1f4;
+  font-size: calc(13 * var(--pt));
+  text-align: center;
+}
+
+.lp-gc-items {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  padding-bottom: 16px;
+}
+
+.lp-gc-items figure {
+  position: relative;
+  aspect-ratio: 109 / 104;
+  margin: 0;
+}
+
+.lp-gc-items img {
+  width: 100%;
+  height: 100%;
+  padding: 10%;
+  object-fit: contain;
+}
+
+/* Not owned yet: pale, as a collection book shows it. */
+.lp-gc-items [data-own='false'] img {
+  opacity: 0.55;
+}
+
+.lp-gc-items .lp-rare {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 0 6px;
+  background: #a457d6;
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lp-gr {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(8 * var(--pt));
+  align-self: stretch;
+  min-height: 0;
+  padding: var(--safe-t) 0 calc(16 * var(--pt) + var(--safe-b));
+  background: rgba(16, 14, 28, 0.88);
+}
+
+.lp-gr-star {
+  width: calc(46 * var(--pt));
+  margin: 0 auto;
+}
+
+.lp-gr-ok {
+  width: calc(127 * var(--pt));
+  height: calc(39 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/gachashop_new_popup_skip.png') center / 100% 100% no-repeat;
+  color: #fff;
+  font-weight: 700;
+}
+
+/* ---- Style Magazine (Profile_StyleMagazine_list, _setting) ---- */
+.lp-mag {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, calc(151 * var(--pt)));
+  justify-content: center;
+  align-content: start;
+  padding: calc(9 * var(--pt)) 0;
+  overflow-y: auto;
+}
+
+.lp-mag-cell {
+  position: relative;
+  height: calc(199 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/profile_stylemagazine_list_bg.png') center / 100% 100% no-repeat;
+}
+
+.lp-mag-cell canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-mag-cell[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  top: calc(10 * var(--pt));
+  right: calc(10 * var(--pt));
+  width: calc(25 * var(--pt));
+  height: calc(25 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_check.png') center / 100% no-repeat;
+}
+
+.lp-mag-cell b,
+.lp-mag-worn {
+  position: absolute;
+  bottom: calc(14 * var(--pt));
+  left: 50%;
+  max-width: 86%;
+  overflow: hidden;
+  font-size: calc(12 * var(--pt));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.lp-mag-worn {
+  min-height: calc(22 * var(--pt));
+  padding: 0 calc(12 * var(--pt));
+  border: 1px solid #d5d8dd;
+  border-radius: calc(11 * var(--pt));
+  background: #fff;
+  color: #48506e;
+  font-weight: 700;
+}
+
+.lp-mag-foot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 10px 10px calc(14px + var(--safe-b));
 }
 
 /* Phone polish for ScreenHost header height (`50pt` native LINE PLAY bars) */

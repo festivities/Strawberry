@@ -30,6 +30,7 @@ import { gachaShop, interiorShop, petBookScreen, petShop } from './ui/screens/sh
 import { loadQuests } from './net/quests';
 import { nameTiles } from './net/itemNames';
 import { transition } from './ui/transition';
+import { magazineScreen } from './ui/screens/magazine';
 import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens/profile';
 import { sellScreen } from './ui/screens/sell';
 import { CherryIntro } from './ui/intro';
@@ -337,6 +338,7 @@ function initShell(): void {
       if (!garden) throw new Error('Garden not connected');
       return garden.request(msgid, body, replyId);
     },
+    previewGarden: (swap) => garden?.preview(swap),
     reloadGarden: () => garden?.reload(),
     sceneMusic: updateStageBackdropAndFraming,
     chat: (command, payload) => sessionWs!.sendChatCmd(command, payload),
@@ -388,6 +390,7 @@ function initShell(): void {
       void social?.openChatWith(aid);
     },
     onDiary: (aid, name) => screens?.open(diaryScreen(aid, name)),
+    onMagazine: (aid) => screens?.open(magazineScreen(aid)),
     onEditProfile: openEditProfile,
     onWorn: (aid, name) => screens?.open(wornScreen(aid, name)),
     onWishes: (aid, name) => screens?.open(wishScreen(aid, name)),

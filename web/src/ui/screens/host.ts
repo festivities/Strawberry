@@ -13,6 +13,8 @@ export interface GameContext {
   refreshQuestBadge(): void;
   /** Request on the player's own Garden connection; opens the Garden first when needed. */
   garden(msgid: number, body: Uint8Array, replyId: number): Promise<Uint8Array>;
+  /** Shows other parts in the own Garden, by the item code of the part each replaces, without saving them. */
+  previewGarden(swap: ReadonlyMap<string, string>): void;
   reloadGarden(): void;
   /** One command on the live chat session. */
   chat(command: number, payload: Record<string, unknown>): Promise<ChatReplyEnvelope>;
@@ -67,6 +69,12 @@ export class ScreenHost {
     this.top?.hide?.(false, this);
     this.stack.push(screen);
     this.show();
+  }
+
+  /** Puts `screen` in the place of the current one. */
+  replace(screen: Screen): void {
+    this.stack.pop()?.hide?.(true, this);
+    this.open(screen);
   }
 
   back(): void {

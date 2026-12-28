@@ -107,13 +107,21 @@ export class GardenRenderer extends IsoView {
     this.mapSize = GARDEN_GRID_N;
   }
 
+  /** Parts tried on in the editor: placed item code to the one shown instead. */
+  private swap: ReadonlyMap<string, string> = new Map();
+
+  preview(swap: ReadonlyMap<string, string>): void {
+    this.swap = swap;
+    this.npcs = this.npcs.map((o) => (o.npc ? { ...o, code: swap.get(o.npc.hostCode) ?? o.npc.hostCode } : o));
+  }
+
   setContext(isOwner: boolean, mapStem: string, npcs: GardenNpc[]): void {
     this.isOwner = isOwner;
     const fish = (npc: GardenNpc) => classifyGardenNpc(npc).kind === 'fish';
     this.fishSpots = new Map(npcs.filter(fish).map((npc) => [npc.hostIdx, npc]));
     this.npcs = npcs.filter((npc) => !fish(npc)).map((npc) => {
       const t = gardenPxToTile(npc.px, npc.py);
-      return { npc, code: npc.hostCode, tx: Math.round(t.tx), ty: Math.round(t.ty), dir: npc.dir };
+      return { npc, code: this.swap.get(npc.hostCode) ?? npc.hostCode, tx: Math.round(t.tx), ty: Math.round(t.ty), dir: npc.dir };
     });
     if (mapStem) void this.loadMap('garden', mapStem);
   }

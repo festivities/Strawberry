@@ -286,6 +286,10 @@ export class GardenController {
     this.visitGarden(this.selfAid, this.selfName);
   }
 
+  preview(swap: ReadonlyMap<string, string>): void {
+    this.renderer?.preview(swap);
+  }
+
   /** Owner of the Garden currently open (or `selfAid` while entering own Garden). */
   get currentOwnerAid(): string {
     return this.ownerAid || this.selfAid;

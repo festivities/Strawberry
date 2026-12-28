@@ -136,13 +136,13 @@ export const editProfile = (saved: (name: string) => void, pictureTaken: () => v
 });
 
 /** The items a player wears; those on sale can be bought (`NaFollowFashionBaseLayer`). */
-export const wornScreen = (aid: string, name: string): Screen => ({
+export const wornScreen = (aid: string, name: string, load = () => wornItems(aid)): Screen => ({
   title: 'Worn items',
   look: 'lp-theme-wearing',
   async draw(body, host) {
-    const [rows, wishes] = await Promise.all([wornItems(aid), wishList(host.game.aid())]);
+    const [rows, wishes] = await Promise.all([load(), wishList(host.game.aid())]);
     const wished = new Set(wishes.map((w) => w.itemCode));
-    body.innerHTML = `<p class="lp-bar">${esc(name)}</p><div class="lp-shop-grid">${rows
+    body.innerHTML = `${name && `<p class="lp-bar">${esc(name)}</p>`}<div class="lp-shop-grid">${rows
       .map(
         (r, i) => `
       <div class="lp-worn">${r.selling && !r.existInven ? shopTile(r, host.game.cdnHost()) : `<figure class="lp-shop-tile"><span class="lp-shop-art">${itemArt(r.itemCode, host.game.cdnHost())}</span><b>${esc(r.name)}</b><span class="lp-price">${r.existInven ? 'Owned' : 'Not for sale'}</span></figure>`}
