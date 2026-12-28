@@ -45,7 +45,7 @@ func Default() Config {
 		AuthLoopbackPort: 0,
 		ConnsPerIP:       32,
 		APIRate:          20,
-		StaticRate:       80,
+		StaticRate:       400, // a first visit fetches some 300 pictures at once
 		FrameRate:        60,
 	}
 }

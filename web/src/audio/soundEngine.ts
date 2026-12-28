@@ -175,8 +175,7 @@ export function buildSoundCandidateUrls(
   if (cdnHost) {
     urls.push(resolveAssetUrl(cherryPath, cdnHost));
   }
-  urls.push(`/sound_assets/${encodeURIComponent(filename)}`);
-  urls.push(cherryPath);
+  urls.push(cherryPath, `/sound_assets/${encodeURIComponent(filename)}`);
   return urls;
 }
 
@@ -445,6 +444,7 @@ class SoundEngine {
 
     const task = (async (): Promise<AudioBuffer | null> => {
       if (!this.ctx) return null;
+      await this.discoverSoundVersion();
       const urls = buildSoundCandidateUrls(filename, this.soundVer, this.cdnHost);
       for (const url of urls) {
         try {

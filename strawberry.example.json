@@ -16,6 +16,6 @@
   "server.trust-cloudflare": false,
   "limits.conns-per-ip": 32,
   "limits.api-rate": 20,
-  "limits.static-rate": 80,
+  "limits.static-rate": 400,
   "limits.frame-rate": 60
 }

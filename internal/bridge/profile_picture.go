@@ -90,15 +90,24 @@ func (s *Server) handleProfilePicture(w http.ResponseWriter, r *http.Request) {
 
 // drawProfilePicture makes the head and the whole-body file from Cherry's drawing of what the avatar wears now.
 func (s *Server) drawProfilePicture(ctx context.Context, sess *BrowserSession, background int) (head, body []byte, err error) {
-	if s.cfg.UIAssetsDir == "" {
-		return nil, nil, errors.New("no UI assets directory configured")
+	art := func(name string) (image.Image, error) {
+		if s.cfg.UIAssetsDir != "" {
+			if img, err := readPicture(filepath.Join(s.cfg.UIAssetsDir, "UIImage_hd", name)); err == nil {
+				return img, nil
+			}
+		}
+		raw, _, err := s.askCherry(ctx, sess, http.MethodGet, cherryUI+"UIImage_hd/"+name, nil, "")
+		if err != nil {
+			return nil, err
+		}
+		img, _, err := image.Decode(bytes.NewReader(raw))
+		return img, err
 	}
-	art := filepath.Join(s.cfg.UIAssetsDir, "UIImage_hd")
-	back, err := readPicture(filepath.Join(art, fmt.Sprintf("profile_bg_%02d.png", background)))
+	back, err := art(fmt.Sprintf("profile_bg_%02d.png", background))
 	if err != nil {
 		return nil, nil, err
 	}
-	cover, err := readPicture(filepath.Join(art, "profile_avatar_cover_150.png"))
+	cover, err := art("profile_avatar_cover_150.png")
 	if err != nil {
 		return nil, nil, err
 	}

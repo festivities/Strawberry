@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"path"
 	"strings"
 )
 
@@ -176,6 +178,12 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 
 	if resp.StatusCode == http.StatusOK && isImmutableAssetPath(r.URL.Path) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		if strings.HasPrefix(r.URL.Path, cherryUI) {
+			w.Header().Set("Cache-Control", uiMaxAge)
+			if kind := mime.TypeByExtension(path.Ext(r.URL.Path)); kind != "" {
+				w.Header().Set("Content-Type", kind)
+			}
+		}
 	}
 
 	// Inspect /v4/create/avatar 200 to keep BrowserSession's aid/name/sessionKey synchronized immediately.

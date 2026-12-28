@@ -11,15 +11,15 @@ describe('soundEngine', () => {
     expect(GAME_SFX_TRACKS.gather[0]).toBe('fx_gd_essence.ogg');
   });
 
-  it('builds CDN-first then local /sound_assets candidate URLs', () => {
+  it('asks the CDN, then Cherry, then a local folder', () => {
     expect(buildSoundCandidateUrls('BGM_main_garden.ogg', '530', 'cdn.example.org')).toEqual([
       'https://cdn.example.org/arts_sound_en_00530/BGM_main_garden.ogg',
-      '/sound_assets/BGM_main_garden.ogg',
       '/arts_sound_en_00530/BGM_main_garden.ogg',
+      '/sound_assets/BGM_main_garden.ogg',
     ]);
     expect(buildSoundCandidateUrls('FX_click_st.ogg', '530', '')).toEqual([
-      '/sound_assets/FX_click_st.ogg',
       '/arts_sound_en_00530/FX_click_st.ogg',
+      '/sound_assets/FX_click_st.ogg',
     ]);
   });
 });

@@ -200,6 +200,15 @@ func (s *Server) handleAvatarData(w http.ResponseWriter, r *http.Request) {
 	s.handleCherryProxy(w, r)
 }
 
+// cherryUI is where Cherry serves the interface pictures, as the app's patcher asks for them. Cherry answers any version
+// with the file it has now, so the bridge need not know the current one; browsers ask again after uiMaxAge instead.
+const (
+	cherryUI = "/arts_ui_en_00000/"
+	uiMaxAge = "public, max-age=86400"
+)
+
+// handleUIAssets serves the operator's own folder first (what the app carries inside itself and no server has: sign-in,
+// tutorial, loading), then Cherry's files.
 func (s *Server) handleUIAssets(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -214,16 +223,13 @@ func (s *Server) handleUIAssets(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.UIAssetsDir != "" {
 		full := filepath.Join(s.cfg.UIAssetsDir, clean)
 		if info, err := os.Stat(full); err == nil && !info.IsDir() {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			w.Header().Set("Cache-Control", uiMaxAge)
 			http.ServeFile(w, r, full)
 			return
 		}
-		http.NotFound(w, r)
-		return
 	}
-	// Fallback to Cherry/CDN /ui/* path when no local ui-assets-dir is set.
 	r2 := r.Clone(r.Context())
-	r2.URL.Path = "/ui/" + rel
+	r2.URL.Path = cherryUI + filepath.ToSlash(clean)
 	r2.URL.RawPath = ""
 	s.handleCherryProxy(w, r2)
 }
@@ -311,20 +317,18 @@ func (s *Server) withPreview(page []byte, r *http.Request) []byte {
 	meta("property", "og:site_name", s.cfg.BrandName)
 	meta("property", "og:title", s.cfg.BrandName+" - Our Avatar World")
 	meta("property", "og:description", previewText)
-	if s.cfg.UIAssetsDir != "" {
-		scheme := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-			scheme = "https"
-		}
-		picture := "UIImage_hd/login_new_loading_default.png"
-		if info, err := os.Stat(filepath.Join(s.cfg.UIAssetsDir, "preview.jpg")); err == nil {
-			picture = "preview.jpg?v=" + strconv.FormatInt(info.ModTime().Unix(), 10)
-			meta("name", "twitter:card", "summary_large_image")
-			meta("property", "og:image:width", "1200")
-			meta("property", "og:image:height", "630")
-		}
-		meta("property", "og:image", scheme+"://"+r.Host+"/ui_assets/"+picture)
-		meta("property", "og:image:alt", s.cfg.BrandName)
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
 	}
+	picture := "UIImage_hd/login_new_loading_default.png"
+	if info, err := os.Stat(filepath.Join(s.cfg.UIAssetsDir, "preview.jpg")); s.cfg.UIAssetsDir != "" && err == nil {
+		picture = "preview.jpg?v=" + strconv.FormatInt(info.ModTime().Unix(), 10)
+		meta("name", "twitter:card", "summary_large_image")
+		meta("property", "og:image:width", "1200")
+		meta("property", "og:image:height", "630")
+	}
+	meta("property", "og:image", scheme+"://"+r.Host+"/ui_assets/"+picture)
+	meta("property", "og:image:alt", s.cfg.BrandName)
 	return bytes.Replace(page, []byte(pageTitle), []byte(head), 1)
 }
