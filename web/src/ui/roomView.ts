@@ -38,6 +38,7 @@ import { resolveAssetUrl } from '../net/urls';
 import { ChatBar } from './chatBar';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, badge, choose, errorText, esc, icon, keepFocus, tell } from './dom';
 import { petAdopted, petInfo, petWaiting } from './petPopups';
+import { shareLink } from './screens/shareLink';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
 import { RoomRenderer } from '../world/roomRenderer';
@@ -1003,6 +1004,7 @@ export class RoomController {
                  <button type="button" data-rm-act="interior">${art('/ui_assets/UIImage_hd/myroom_ic_interior.png')}<span>Interior</span></button>
                  <button type="button" data-rm-act="gacha">${art('/ui_assets/UIImage_hd/myroom_ic_gacha.png')}<span>Gacha</span></button>
                </div>
+               ${owner ? `<button class="lp-myroom-share" type="button" data-rm-act="share">${art('/ui_assets/UIImage_hd/myroom_img_copy_url_icon.png')}<span>Share Your Room</span></button>` : '' /* [S] `InitForRoomType` 0x221e1a8 */}
                <button class="lp-myroom-visit" type="button" data-rm-act="visit">VISIT</button>
              </div>
            </div>`
@@ -1055,6 +1057,7 @@ export class RoomController {
           }
           ${owner && !this.editMode ? `<button id="room-btn-edit" class="lp-top" type="button">${icon('myroom_ic_roomdeco')}Room Deco</button>` : ''}
           ${!this.editMode && !isLive ? `<button id="room-btn-party" class="lp-top" type="button">${icon('myroom_ic_roomparty')}Room Party</button>` : ''}
+          ${owner && !this.editMode && !isLive ? `<button id="room-btn-share" class="lp-top" type="button">${icon('fashion_quest_btn_stroke_share')}Share Your Room</button>` : ''}
           ${
             isLive && owner
               ? `<button id="room-btn-invite" class="lp-top" type="button">${icon('home_380_icon_add')}INVITE</button>
@@ -1198,6 +1201,7 @@ export class RoomController {
         else if (act === 'face') this.deps.onStudio('faceshop');
         else if (act === 'interior') this.deps.onScreen('interior');
         else if (act === 'gacha') this.deps.onScreen('gacha');
+        else if (act === 'share') void shareLink('room', this.selfAid);
         else if (act === 'visit') void this.openFriendsModal('visit');
       });
     });
@@ -1215,6 +1219,9 @@ export class RoomController {
     });
     host.querySelector('#room-btn-party')?.addEventListener('click', () => {
       this.startOrJoinParty();
+    });
+    host.querySelector('#room-btn-share')?.addEventListener('click', () => {
+      void shareLink('room', this.selfAid);
     });
     host.querySelector('#room-btn-invite')?.addEventListener('click', () => {
       void this.openFriendsModal('invite');

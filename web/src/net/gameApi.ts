@@ -533,8 +533,8 @@ export const likeDiary = (p: DiaryPost, me: string, likeType: number) => likeEnt
 export const likeEntry = (aid: string, no: string, me: string, likeType: number) =>
   api(`/v4/diary2/like/save/${aid}`, { diaryNo: Number(no), likeAvatarId: me, likeType });
 export const diaryEntry = (aid: string, no: string) => api<DiaryDetail>(`/v4/diary2/ext/look/${aid}/${no}`);
-/** The link of Share Diary; the server makes one for the player's own Diary only, and none where its operator has not set one up. */
-export const diaryLink = (aid: string) => api<string>(`/v4/avatar/generatelink/PROFILE/${aid}`);
+/** The address of a shared link; the server makes one for the player's own Diary and room only, and none where its operator has not set one up. */
+export const shareAddress = (to: 'diary' | 'room', aid: string) => api<string>(`/v4/avatar/generatelink/${to === 'diary' ? 'PROFILE' : 'ROOM'}/${aid}`);
 /** Fails with the reason when an entry cannot be shown; `no` 0 asks for the Diary itself. */
 export const diaryExists = (aid: string, no: string) => api(`/v4/diary2/ext/checkExist/${aid}/${no}/`);
 /** Whether a guestbook message, or an answer to one, has been deleted. */

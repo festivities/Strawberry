@@ -15,12 +15,13 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 All of `.agents/` read; `main` = `origin/main`, clean at `d035830`; Cherry and Raspberry untouched. Cherry's agent answered the three questions; built and tried in the lab against Cherry's commit `af03cc3` (REFERENCE, "Shared links, profile pictures"):
 - **Links** `/?diary=<aid>` and `/?room=<aid>`, kept through the sign-in, with a warning on the start screen. Cherry's setting for them is `links.web-url`; Strawberry is live with it (`3ddab2c`), Cherry's deploy follows.
 - **Share Diary** copies the link; while Cherry has no such route it says "This feature is not offered." as before.
+- After `3ddab2c`, **not deployed yet:** **Share Your Room** in My Room, and for both the original's tip, note, share sheet and `#<site name>` in the text (REFERENCE, "Shared links").
 - **Write Back** opens the Guestbook of who wrote the message, for visitors too. For the owner it used to answer the message, which is what "Reply" does.
 - **Profile tab:** square pictures; the Heart count beside them is gone, for the original hides it.
 - **Footprint Pad:** its bubble stands before or behind avatars by depth (owner's report).
 
-Not tried: a link through the real Discord; a new player who comes by a link and makes an avatar first; copying on a real iPhone. Offer: "Share Your Room" in My Room, which the original has and we lack; sending the link on with the phone's share sheet.
-Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data (`data-links`); `tools\examples\sl1` to `sl4` (links, sharing), `pad2` to `pad4` (bubble).
+Not tried: a link through the real Discord; a new player who comes by a link and makes an avatar first; copying and the share sheet on a real phone (a browser may refuse the sheet after the note, for lack of a fresh tap; the link is copied by then).
+Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data (`data-links`); `tools\examples\sl1` to `sl4` (links, sharing), `sr1` to `sr3` (Share Your Room), `pad2` to `pad4` (bubble).
 
 ### HANDOFF INITIATED — 2026-12-29, 15:45 (accessories, Diary, News, Recycle and the Footprint Pad live: wait for the owner)
 
