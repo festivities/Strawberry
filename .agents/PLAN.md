@@ -18,7 +18,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `0848fa4` (since 2026-12-29 15:15); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `583ede7` (since 2026-12-29 15:31); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - The gate is green: Go race tests, 129 Vitest tests. Nothing runs in the lab, and no IDA copy is left.
 - New in that build: Face Shop tickets, the Face Shop's three steps (`ui/faceShop.ts`), Room Deco as in the original, room floors, What's NEW with feed and bell. How the original does each is in REFERENCE, "Room Deco, Face Shop tickets, What's NEW".
 - **The owner wants the original's behaviour: ask BEFORE deviating, never decide it alone.** They noticed, and asked why.
@@ -39,7 +39,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - **What's NEW and Today's Best** cell by cell: shared card, sizes, whole pictures, stickers, event times, the bell's number; the list shown last comes back. Today's Best opens the entry, not the whole Diary, and has its banner.
 - **Diary tabs** (`diary.ts`, `guestbook.ts`, `diaryProfile.ts`): head that the page slides over, sheet of the head, unread number, New Message and Reply pages, Profile tab with pictures, buttons and wish list, album, empty pages, Diary Intro Settings, Design, Received Hearts. Lists load on by themselves.
 - **Recycle:** the category bars, four or three to a row, what is in use shown with its flag. Build `0848fa4` also had "Organize" for furniture, which the original has not; removed after it.
-- After `0848fa4`: the bubble over the Footprint Pad, "Reply" in one's own Guestbook only, wish lists of others only while something on them is on sale.
+- Live as `583ede7`: the bubble over the Footprint Pad, "Reply" in one's own Guestbook only, wish lists of others only while something on them is on sale.
 - Not tried: the share sheet and the camera of a real phone; pictures on the Profile tab (nobody in the lab has any).
 - Left out: "Share Diary" answers "This feature is not offered." (Cherry makes no links to a Diary); Hearts for profile pictures (Cherry keeps none); pinch zoom steps and LINE Camera (owner, 2026-12-29: ignore).
 
@@ -125,6 +125,8 @@ Measured: 150 walking players = at most 92 MB and about 12 % of one core for the
 ---
 
 ## Open and Impossible
+
+**Asked of Cherry (2026-12-29, by the owner's hand):** links for "Share Diary" (`avatar/generatelink/PROFILE/<aid>`), Hearts for profile pictures (TLUP event 106/15), and whether visitors may Write Back in a Guestbook. Follow what Cherry answers.
 
 **Cherry has nothing to show yet:** the Event list (read from `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; the owner will fill it; rows `title`, `description`, `image`, `eventPeriodTxt`, `linkType` = `goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`), story gacha, gacha banners, friend invitation missions, GM list, Fashionista contests, Circle notices, achievements and buffs.
 
