@@ -170,7 +170,10 @@ export function buildSoundCandidateUrls(
   soundVer: string,
   cdnHost: string,
 ): string[] {
-  if (filename.startsWith('/')) return [resolveAssetUrl(filename, cdnHost)]; // an item's own record
+  if (filename.startsWith('/')) {
+    const primary = resolveAssetUrl(filename, cdnHost);
+    return primary !== filename ? [primary, filename] : [filename];
+  } // an item's own record
   const padded = soundVer.replace(/\D/g, '').padStart(5, '0') || '00530';
   const cherryPath = `/arts_sound_en_${padded}/${encodeURIComponent(filename)}`;
   const urls: string[] = [];
@@ -179,6 +182,20 @@ export function buildSoundCandidateUrls(
   }
   urls.push(cherryPath, `/sound_assets/${encodeURIComponent(filename)}`);
   return urls;
+}
+
+export function resolveSceneBgmTracks(
+  scene: SceneBgm,
+  gardenRecord: string,
+  roomRecord: string,
+): readonly string[] {
+  if (scene === 'garden' && gardenRecord) {
+    return [gardenRecord, ...SCENE_BGM_TRACKS[scene]];
+  }
+  if ((scene === 'myroom' || scene === 'friendroom') && roomRecord) {
+    return [roomRecord, ...SCENE_BGM_TRACKS[scene]];
+  }
+  return SCENE_BGM_TRACKS[scene];
 }
 
 class SoundEngine {
@@ -191,6 +208,7 @@ class SoundEngine {
   private desiredBgmScene: SceneBgm | null = null;
   private bgmLoadSeq = 0;
   private gardenRecord = '';
+  private roomRecord = '';
 
   private readonly cache = new AssetCache(64);
   private readonly decoded = new Map<string, AudioBuffer | null>();
@@ -299,7 +317,19 @@ class SoundEngine {
   setGardenRecord(path: string): void {
     if (path === this.gardenRecord) return;
     this.gardenRecord = path;
-    if (this.currentBgmScene === 'garden' && !this.muted) void this.startSceneBgm('garden');
+    if (this.desiredBgmScene === 'garden' && !this.muted && this.unlocked) {
+      void this.startSceneBgm('garden');
+    }
+  }
+
+  /** The custom BGM of a placed Room Music Player (`RUMP*`, cat 34), or '' for default room BGM. */
+  setRoomRecord(path: string): void {
+    if (path === this.roomRecord) return;
+    this.roomRecord = path;
+    const active = this.desiredBgmScene;
+    if ((active === 'myroom' || active === 'friendroom') && !this.muted && this.unlocked) {
+      void this.startSceneBgm(active);
+    }
   }
 
   private applyBgmGain(): void {
@@ -337,7 +367,7 @@ class SoundEngine {
     }
   }
 
-  /** Plays a butler's voice line; a new line cuts the one before it. */
+  /** Plays a butler's voice line or Room Voice item (`RUVO*` `INTER_SOUND.ogg`); a new line cuts the one before it. */
   async playVoice(ogg: ArrayBuffer): Promise<void> {
     this.ensureUnlocked();
     const buf = await this.decodeOggBuffer(ogg);
@@ -347,6 +377,23 @@ class SoundEngine {
     this.voice.buffer = buf;
     this.voice.connect(this.sfxGain);
     this.voice.start();
+  }
+
+  /** Fetches and plays an item's interaction voice clip (e.g., `/arts_item_interior_1235xxxxx/INTER_SOUND.ogg`). */
+  async playVoiceUrl(path: string): Promise<void> {
+    if (!path || this.muted) return;
+    this.ensureUnlocked();
+    const primary = resolveAssetUrl(path, this.cdnHost);
+    const urls = primary !== path ? [primary, path] : [path];
+    for (const url of urls) {
+      try {
+        const raw = await this.cache.fetchBuffer(url);
+        await this.playVoice(raw);
+        return;
+      } catch {
+        // Try next candidate URL
+      }
+    }
   }
 
   private async discoverSoundVersion(): Promise<void> {
@@ -404,7 +451,7 @@ class SoundEngine {
 
   private async startSceneBgm(scene: SceneBgm): Promise<void> {
     const seq = ++this.bgmLoadSeq;
-    const tracks = scene === 'garden' && this.gardenRecord ? [this.gardenRecord, ...SCENE_BGM_TRACKS[scene]] : SCENE_BGM_TRACKS[scene];
+    const tracks = resolveSceneBgmTracks(scene, this.gardenRecord, this.roomRecord);
     const own = scene === 'square_map' ? this.mapTrack?.ogg : null;
     // A copy: decoding takes the bytes away, and they are needed again after muting.
     const buf = (own && (await this.decodeOggBuffer(own.slice().buffer).catch(() => null))) || (await this.loadFirstAvailable(tracks));

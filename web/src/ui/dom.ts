@@ -171,6 +171,43 @@ export function showMaintenance({ reason, duration }: { reason: string; duration
 
 export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);
 
+/** Single-line text prompt popup (`Closet_StyleName_Popup.plist` etc.); resolves to trimmed text or null on cancel. */
+export function promptText(
+  title: string,
+  placeholder: string,
+  initial = '',
+  ok = 'Save',
+  maxLength = 40,
+): Promise<string | null> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-popup lp-ask';
+  box.innerHTML = `
+    <form method="dialog" class="lp-popup-body">
+      <p>${esc(title)}</p>
+      <input class="sb-input" type="text" maxlength="${maxLength}" value="${esc(initial)}" placeholder="${esc(placeholder)}" autofocus />
+      <div class="sb-btn-row">
+        <button class="lp-btn lp-btn-white" value="">CANCEL</button>
+        <button class="lp-btn lp-btn-green" value="ok">${esc(ok)}</button>
+      </div>
+    </form>`;
+  document.body.append(box);
+  box.showModal();
+  const input = box.querySelector('input')!;
+  input.select();
+  return new Promise((resolve) => {
+    const done = (e: Event) => {
+      e.preventDefault();
+      const by = (e as SubmitEvent).submitter;
+      const val = by instanceof HTMLButtonElement && by.value === 'ok' ? input.value.trim() : null;
+      box.close();
+      box.remove();
+      resolve(val);
+    };
+    box.addEventListener('submit', done);
+    box.addEventListener('cancel', done);
+  });
+}
+
 /** Runs an action from a button; a refusal shows the original's message. */
 export const attempt = async (run: () => Promise<unknown>): Promise<boolean> => {
   try {

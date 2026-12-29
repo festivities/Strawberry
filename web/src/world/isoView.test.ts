@@ -125,4 +125,14 @@ describe('item animations', () => {
     expect(item(3, '0;0;0;0;')).toBeNull();
     expect(item(0, spot)).toBeNull(); // older files end before it
   });
+
+  it('reads wallpaper strip count from field 17 and clamps invalid values to 1', () => {
+    const wall = (n: number) =>
+      parseInteriorInfo(Array.from({ length: 44 }, (_, i) => ({ 4: '2', 5: '7', 17: String(n), 18: '65' })[i] ?? '0').join(';'), 14)!.wallStrips;
+    expect(wall(1)).toBe(1);
+    expect(wall(2)).toBe(2);
+    expect(wall(3)).toBe(3);
+    expect(wall(0)).toBe(1);
+    expect(wall(4)).toBe(1);
+  });
 });

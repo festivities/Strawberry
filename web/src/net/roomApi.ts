@@ -3,6 +3,8 @@
  * Static-confirmed [S] against Cherry internal/room/roomdecor.go & internal/lpn/roomparty.go.
  */
 
+import { codeToId, itemAssetBasePath, itemCategoryFromId } from '../avatar/itemcode';
+
 export type RoomDir = 'FR' | 'BR' | 'BL' | 'FL';
 
 export interface RoomSurfaceRef {
@@ -165,6 +167,41 @@ function normalizeRoomInfo(raw: Record<string, unknown>, fallbackLevel: string):
 
 export function allPlacedItems(layout: RoomLayoutData): RoomPlacedItem[] {
   return [...layout.floorItem, ...layout.wallItem, ...layout.item];
+}
+
+/** Room Music Player items (`RUMP*`, attr 1 cat 34) [S] `NaMyRoomBaseScene::PlayInteriorBGM` 0x2283208. */
+export function isRoomMusicItem(cd: string): boolean {
+  const id = codeToId(cd);
+  return id !== null && Math.floor(id / 100_000_000) === 1 && itemCategoryFromId(id) === 34;
+}
+
+/** Room Voice items (`RUVO*`, attr 1 cat 35) [S] `ArtsIn::CInObject::StartInteractionSound` 0x29f78ec. */
+export function isRoomVoiceItem(cd: string): boolean {
+  const id = codeToId(cd);
+  return id !== null && Math.floor(id / 100_000_000) === 1 && itemCategoryFromId(id) === 35;
+}
+
+/**
+ * Resolves the custom room BGM path (`<itemFolder>/BGM.ogg`) for placed category-34 items
+ * (`NaMyRoomBaseScene::PlayInteriorBGM` 0x2283208 [S]). Keeps `currentPath` when it is still placed
+ * so editing unrelated furniture does not restart the music.
+ */
+export function pickRoomMusicPath(
+  layout: RoomLayoutData | null,
+  currentPath = '',
+  rng: () => number = Math.random,
+): string {
+  if (!layout) return '';
+  const paths: string[] = [];
+  for (const p of allPlacedItems(layout)) {
+    if (!isRoomMusicItem(p.cd)) continue;
+    const base = itemAssetBasePath(p.cd);
+    if (base) paths.push(`${base}/BGM.ogg`);
+  }
+  if (paths.length === 0) return '';
+  if (currentPath && paths.includes(currentPath)) return currentPath;
+  const idx = Math.max(0, Math.min(paths.length - 1, Math.floor(rng() * paths.length)));
+  return paths[idx];
 }
 
 /** One row as the original sends it [S] `AddJsonItemFromMapInObject` 0x1aeb30c. Without `superpose` the server would forget what stands on it. */

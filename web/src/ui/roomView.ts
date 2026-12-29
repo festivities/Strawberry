@@ -19,6 +19,7 @@ import {
   itemRoomLayer,
   loadRoomPreset,
   maxFloorNumber,
+  pickRoomMusicPath,
   removeRoomPreset,
   saveRoomLayout,
   saveRoomPreset,
@@ -33,11 +34,10 @@ import {
   type PartyMemberInfo,
 } from '../net/roomPartyWs';
 import { REL_FRIENDS, fetchFriendsSync, fetchProfile, sendHeart, type BuddyEntry } from '../net/socialApi';
-import { itemAssetBasePath } from '../avatar/itemcode';
-import { resolveAssetUrl } from '../net/urls';
 import { ChatBar } from './chatBar';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, badge, choose, errorText, esc, icon, keepFocus, tell } from './dom';
 import { petAdopted, petInfo, petWaiting } from './petPopups';
+import { itemArt } from './screens/shop';
 import { shareLink } from './screens/shareLink';
 import { transition } from './transition';
 import type { IsoActor } from '../world/isoView';
@@ -150,6 +150,7 @@ export class RoomController {
   private readonly waiting = new Set<string>();
   /** The owner of this room, if they can be given a heart. */
   private heartFor = '';
+  private roomMusicPath = '';
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
   constructor(deps: RoomControllerDeps) {
@@ -217,6 +218,8 @@ export class RoomController {
 
   unmount(): void {
     delete document.body.dataset.roomMode;
+    this.roomMusicPath = '';
+    soundEngine.setRoomRecord('');
     this.phoneMenuOpen = false;
     this.partyMenuOpen = false;
     this.rejoin = false;
@@ -224,6 +227,12 @@ export class RoomController {
     this.renderer?.destroy();
     this.renderer = null;
     this.container = null;
+  }
+
+  /** Syncs placed Room Music Player (`RUMP*`, cat 34) custom BGM (`NaMyRoomBaseScene::PlayInteriorBGM` 0x2283208 [S]). */
+  private syncRoomMusic(layout: RoomLayoutData | null): void {
+    this.roomMusicPath = pickRoomMusicPath(layout, this.roomMusicPath);
+    soundEngine.setRoomRecord(this.roomMusicPath);
   }
 
   updateBadges(): void {
@@ -295,6 +304,7 @@ export class RoomController {
       this.savedLayout = cloneLayout(res.roomInfo);
       this.draftLayout = cloneLayout(res.roomInfo);
 
+      this.syncRoomMusic(this.draftLayout);
       soundEngine.setSceneBgm(this.isOwner() ? 'myroom' : 'friendroom');
       this.renderer?.setEditMode(false, null);
       this.renderer?.setLayout(this.draftLayout, true);
@@ -375,6 +385,7 @@ export class RoomController {
     if (discard && this.savedLayout) {
       this.draftLayout = cloneLayout(this.savedLayout);
       this.renderer?.setLayout(this.draftLayout);
+      this.syncRoomMusic(this.draftLayout);
     }
     this.editMode = false;
     this.selectedSeq = null;
@@ -386,6 +397,7 @@ export class RoomController {
   /** Shows the room as it is now, with the selected thing in hand. */
   private showDraft(): void {
     if (!this.draftLayout) return;
+    this.syncRoomMusic(this.draftLayout);
     this.renderer?.setLayout(this.draftLayout);
     this.renderer?.setEditMode(true, this.selectedSeq);
     this.renderOverlay();
@@ -870,6 +882,7 @@ export class RoomController {
       this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
       this.savedLayout = cloneLayout(res.roomInfo);
       this.draftLayout = cloneLayout(res.roomInfo);
+      this.syncRoomMusic(this.draftLayout);
       soundEngine.setSceneBgm('friendroom');
       this.renderer?.setLayout(this.draftLayout, true);
       this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance);
@@ -896,10 +909,7 @@ export class RoomController {
       const inUse = new Set([...allPlacedItems(l).map((p) => p.seq), l.floor.seq, l.wall.seq, ...this.usedOtherFloors]);
       const rows = this.boxItems();
       const shown = rows.slice(0, this.editShown);
-      const picture = (cd: string) => {
-        const base = resolveAssetUrl(itemAssetBasePath(cd) ?? '', this.deps.cdnHost());
-        return art(`${base}/dp.png`, '', `${base}/fl_l0_a00.png`);
-      };
+      const picture = (cd: string) => itemArt(cd, this.deps.cdnHost());
       panel = `
         <nav class="lp-edit-cats" data-keep="edit-cats">
           ${

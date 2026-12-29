@@ -201,6 +201,13 @@ export async function deleteStyleSlot(slotId: number): Promise<void> {
   });
 }
 
+export async function bookmarkStyleSlot(slotId: number): Promise<void> {
+  await cherryJson(`/v4/style/slot/bookmark/${slotId}`, {
+    method: 'POST',
+    body: 'null',
+  });
+}
+
 export async function fetchFaceShop(): Promise<FaceShopData> {
   return cherryJson<FaceShopData>('/v4/faceshop/v2/shop/1?shopLocation=HOME', { method: 'GET' });
 }

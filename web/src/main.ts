@@ -221,6 +221,8 @@ function initShell(): void {
     onPurchase: () => void refreshBalances(),
     onSaved: () => void offerPicture(),
     onRecycle: () => screens?.open(sellScreen('closet', () => void dressup?.refreshCloset())),
+    onOpenGacha: () => screens?.open(gachaShop),
+    onOpenFaceShop: () => openStudio('faceshop'),
     onAvatarCreated: (aid, name) => {
       if (state.account) {
         state.account = { ...state.account, aid, name, hasAvatar: true };

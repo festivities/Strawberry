@@ -2,11 +2,11 @@ import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { EffectSet } from '../avatar/effects';
 import { itemAssetBasePath } from '../avatar/itemcode';
 import type { RoomPet } from '../net/gameApi';
-import type { RoomLayoutData, RoomPlacedItem } from '../net/roomApi';
+import { isRoomVoiceItem, type RoomLayoutData, type RoomPlacedItem } from '../net/roomApi';
 import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo, type PartyPetMove } from '../net/roomPartyWs';
 import type { PetLook, PetScene } from './petPack';
 import { resolveAssetUrl } from '../net/urls';
-import { decodePng, type InteriorSprite } from './interior';
+import { decodePng, parseInteriorInfo, type InteriorSprite } from './interior';
 import { WALL_ROW, WALL_ROWS, anchor, canTurn, dirIndex, fit, moveTo, onRight, placed, ringSize, roomCorner, spot, wallCell, type InfoOf } from './roomEdit';
 import { soundEngine } from '../audio/soundEngine';
 import { IsoView, nineSlice, opaqueNear, uiImage, type DrawnLayer, type Hold, type IsoActor, type PlacedObject } from './isoView';
@@ -91,6 +91,7 @@ export class RoomRenderer extends IsoView {
   private selectedSeq: string | null = null;
   private openDoor: RoomObject | null = null;
   private readonly surfaces = new Map<string, HTMLImageElement | null>();
+  private readonly wallCounts = new Map<string, number>();
 
   constructor(canvas: HTMLCanvasElement, cb: RoomRendererCallbacks) {
     super(canvas);
@@ -409,7 +410,16 @@ export class RoomRenderer extends IsoView {
   }
 
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
-    return this.editMode ? undefined : super.objectTap(o);
+    if (this.editMode) return undefined;
+    const baseTap = super.objectTap(o);
+    if (isRoomVoiceItem(o.code)) {
+      const base = itemAssetBasePath(o.code);
+      return () => {
+        if (base) void soundEngine.playVoiceUrl(`${base}/INTER_SOUND.ogg`);
+        baseTap?.();
+      };
+    }
+    return baseTap;
   }
 
   protected override objects(): Iterable<PlacedObject> {
@@ -585,14 +595,36 @@ export class RoomRenderer extends IsoView {
     return roomCorner(this.mapSize);
   }
 
+  /** Repeating strip count (1..3) of a wallpaper item [S] `CInObjectWallComposite::AddInSprite` 0x29e2700. */
+  private wallStripCount(cd: string): number {
+    const base = itemAssetBasePath(cd);
+    if (!base) return 1;
+    const url = resolveAssetUrl(`${base}/1409_iteminfo.artsitem`, this.cdnHost);
+    const hit = this.wallCounts.get(url);
+    if (hit === undefined) {
+      this.wallCounts.set(url, 1);
+      void this.cache
+        .fetchBuffer(url)
+        .then((buf) => {
+          const info = parseInteriorInfo(new TextDecoder().decode(buf), 14);
+          if (info) this.wallCounts.set(url, info.wallStrips);
+        })
+        .catch(() => undefined);
+    }
+    return hit ?? 1;
+  }
+
   protected drawBackdrop(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#f3ece4';
     ctx.fillRect(0, 0, this.width, this.height);
     if (!this.layout) return;
     const v = this.corner();
     const run = 40 * this.mapSize;
+    const count = this.wallStripCount(this.layout.wall.cd);
     for (const side of [-1, 1] as const) {
-      const img = this.surface(this.layout.wall.cd, side < 0 ? 'wall_l_1.png' : 'wall_r_1.png');
+      const prefix = side < 0 ? 'wall_l' : 'wall_r';
+      const imgs = Array.from({ length: count }, (_, i) => this.surface(this.layout!.wall.cd, `${prefix}_${i + 1}.png`));
+      const first = imgs[0];
       const a = this.toScreen(v.px, v.py);
       const b = this.toScreen(v.px + side * run, v.py - run / 2);
       const h = WALL_HEIGHT * this.scale;
@@ -605,14 +637,15 @@ export class RoomRenderer extends IsoView {
       ctx.closePath();
       ctx.fillStyle = side < 0 ? '#ffeef2' : '#fff5f8';
       ctx.fill();
-      if (img) {
-        // One strip per `naturalWidth` px along the wall, dropping half as far (`CInObjectWallComposite`).
-        const w = img.naturalWidth;
+      if (first && first.naturalWidth > 0) {
+        // Strips cycle 1..count outward from the back corner (`CInObjectWallCompositeVer15::AddInSprite` 0x29ff4c0).
+        const w = first.naturalWidth;
         ctx.clip();
         for (let k = 0; k * w < run; k++) {
+          const strip = imgs[k % count] ?? first;
           const p = this.toScreen(side < 0 ? v.px - w * (k + 1) : v.px + w * k, v.py - (w / 2) * (k + 1));
-          const dh = img.naturalHeight * this.scale;
-          ctx.drawImage(img, p.x - 0.5, p.y - dh, w * this.scale + 1, dh);
+          const dh = strip.naturalHeight * this.scale;
+          ctx.drawImage(strip, p.x - 0.5, p.y - dh, w * this.scale + 1, dh);
         }
       }
       ctx.restore();

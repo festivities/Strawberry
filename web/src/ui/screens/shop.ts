@@ -36,10 +36,18 @@ const UI = '/ui_assets/UIImage_hd/';
 export const coin = (type: string): string =>
   `<img class="lp-coin" src="${UI}${type === 'CASH' ? 'home_380_icon_cash' : 'home_380_icon_gem'}.png" alt="${type === 'CASH' ? 'Cash' : 'Gems'}" />`;
 
+/** Fallback sprite filename if an item folder lacks `dp.png`. */
+export function itemArtFallback(code: string): string {
+  if (/^R.WA/.test(code)) return 'wall_l_1.png';
+  if (/^R.TI/.test(code)) return 'tile_1.png';
+  if (/^G.BP/.test(code)) return 'pattern_1.png';
+  return /^[RG]/.test(code) ? 'fl_l0_a00.png' : '0_0.png';
+}
+
 /** An item's shop picture; an item without one shows its first part. */
 export function itemArt(code: string, cdnHost: string): string {
   const base = resolveAssetUrl(itemAssetBasePath(code) ?? '', cdnHost);
-  return art(`${base}/dp.png`, '', `${base}/${/^[RG]/.test(code) ? 'fl_l0_a00' : '0_0'}.png`);
+  return art(`${base}/dp.png`, '', `${base}/${itemArtFallback(code)}`);
 }
 
 /** One shop tile: picture, sale mark, price and an owned tick. */

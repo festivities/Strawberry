@@ -34,6 +34,8 @@ export interface InteriorInfo {
   small: boolean;
   /** 4: turns through all directions, 2: between the two front ones, else not at all [S] `RotateNext` 0x29eebcc. */
   turns: number;
+  /** Number of repeating wall strip textures (1..3) for category 14 wallpapers [S] `CInObjectWallComposite::AddInSprite` 0x29e2700. */
+  wallStrips: number;
 }
 
 /** `CInObjectStatic::st_fHeight` 0x3007840. */
@@ -98,7 +100,8 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
   const anis = list();
   const plays = list();
   const icon = f[2] >= 1 && f[at] ? [0, 1, 2, 3].map((d) => ({ x: f[at + 1 + 2 * d] || 0, y: f[at + 2 + 2 * d] || 0 })) : null;
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: rest(f[35], f[9] !== 0, f[36], f[37]), icon, height: HEIGHTS[f[6]] ?? 0, tall: f[6], top: HEIGHTS[f[7]] ?? 0, small: f[8] !== 0, turns: f[11] };
+  const wallStrips = f[17] >= 1 && f[17] <= 3 ? f[17] : 1;
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: rest(f[35], f[9] !== 0, f[36], f[37]), icon, height: HEIGHTS[f[6]] ?? 0, tall: f[6], top: HEIGHTS[f[7]] ?? 0, small: f[8] !== 0, turns: f[11], wallStrips };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */

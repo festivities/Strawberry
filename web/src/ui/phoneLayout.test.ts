@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gachaCost, gardenButtons, type GachaRow } from '../net/gameApi';
 import { REL_BLOCKED, REL_FRIENDS, REL_RECEIVED, REL_SENT } from '../net/socialApi';
 import { PHONE_QUERY, backButton } from './dom';
+import { itemArtFallback } from './screens/shop';
 import { ROTATIONS, formatBirthdayGmt9, formatProfileCount, planetIconName, profileBottomTabs, profileRefusal } from './profilePopup';
 
 describe('1:1 phone layout helpers', () => {
@@ -106,5 +107,13 @@ describe('1:1 phone layout helpers', () => {
     expect(profileRefusal('gift', p, false)).toBe('');
     expect(profileRefusal('visit', { ...p, friendStatus: REL_FRIENDS }, false)).toBe('');
     expect(profileRefusal('diary', p, true)).toBe('');
+  });
+
+  it('chooses the right fallback sprite filename when dp.png is absent', () => {
+    expect(itemArtFallback('RUWA00067')).toBe('wall_l_1.png');
+    expect(itemArtFallback('RUTI000EW')).toBe('tile_1.png');
+    expect(itemArtFallback('GUBP00001')).toBe('pattern_1.png');
+    expect(itemArtFallback('RUCH0011X')).toBe('fl_l0_a00.png');
+    expect(itemArtFallback('CUHA0003L')).toBe('0_0.png');
   });
 });
