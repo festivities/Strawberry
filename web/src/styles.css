@@ -4380,24 +4380,6 @@ button.lp-row {
   font-size: calc(14 * var(--pt));
 }
 
-.lp-dp-big > i {
-  position: absolute;
-  bottom: calc(11 * var(--pt));
-  left: calc(7 * var(--pt));
-  display: grid;
-  justify-items: center;
-  width: calc(65 * var(--pt));
-  color: #fff;
-  font-size: calc(12 * var(--pt));
-  font-style: normal;
-  font-weight: 700;
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
-}
-
-.lp-dp-big > i img {
-  width: calc(55 * var(--pt));
-}
-
 .lp-dp-thumbs {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -5952,6 +5934,14 @@ button:disabled {
   text-align: center;
 }
 
+.lp-login-link small {
+  display: block;
+  margin-top: 6px;
+  color: #4d4d4d;
+  font-size: 13px;
+  font-weight: 400;
+}
+
 .lp-login-card {
   display: flex;
   flex-direction: column;
@@ -6007,7 +5997,7 @@ button:disabled {
     margin-top: -16px;
   }
 
-  .lp-login-sub {
+  .lp-login-sub:not(.lp-login-link) {
     display: none;
   }
 }

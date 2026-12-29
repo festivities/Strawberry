@@ -533,7 +533,9 @@ export const likeDiary = (p: DiaryPost, me: string, likeType: number) => likeEnt
 export const likeEntry = (aid: string, no: string, me: string, likeType: number) =>
   api(`/v4/diary2/like/save/${aid}`, { diaryNo: Number(no), likeAvatarId: me, likeType });
 export const diaryEntry = (aid: string, no: string) => api<DiaryDetail>(`/v4/diary2/ext/look/${aid}/${no}`);
-/** Fails with the reason when an entry cannot be shown. */
+/** The link of Share Diary; the server makes one for the player's own Diary only, and none where its operator has not set one up. */
+export const diaryLink = (aid: string) => api<string>(`/v4/avatar/generatelink/PROFILE/${aid}`);
+/** Fails with the reason when an entry cannot be shown; `no` 0 asks for the Diary itself. */
 export const diaryExists = (aid: string, no: string) => api(`/v4/diary2/ext/checkExist/${aid}/${no}/`);
 /** Whether a guestbook message, or an answer to one, has been deleted. */
 export const guestbookGone = (owner: string, no: string, answer: boolean) => api<boolean>(`/v4/${answer ? 'guestbookreply' : 'guestbook'}/isErased/${owner}/${no}`);
@@ -745,8 +747,9 @@ export interface ProfileShot {
   imageUrl: string;
   mainImage: boolean;
   blind: boolean;
-  heartCount: number;
 }
+/** The square the server cuts from it: 640 large, 150 small [S] `ReqObsProfileAsyncImageDownload`. */
+export const shotUrl = (s: ProfileShot, side: 640 | 150): string => `${s.imageUrl}&tid=f${side}x${side}`;
 export const profileShots = async (aid: string): Promise<ProfileShot[]> => (await api<{ imageList: ProfileShot[] }>(`/v4/diary/profile/image/${aid}`)).imageList ?? [];
 export const saveAbout = (a: About) => api('/v4/profile/intro/', a);
 

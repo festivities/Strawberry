@@ -2,16 +2,16 @@
 import { eraseGuestbook, eraseReply, guestbook, guestbookRead, replyGuestbook, writeGuestbook, type GuestbookReply, type GuestbookRow } from '../../net/gameApi';
 import { fetchProfile } from '../../net/socialApi';
 import { art, ask, attempt, choose, esc } from '../dom';
-import { copyText, emptyList, onEnd, paint, report, RING, uiArt } from './diary';
+import { copyText, emptyList, onEnd, paint, report, RING, uiArt, visitDiary } from './diary';
 import { donePage, NOT_SAVED } from './diaryWrite';
 import type { Screen, ScreenHost } from './host';
 import { when } from './shareCard';
 
-/** What the menu of a message offers [S] `ShowDiaryGuestBookMenu` 0x1ea9964. The original
- * offers Write Back to everyone but the writer; the server refuses it from others than the owner, so they do not see it. */
+/** What the menu of a message offers [S] `ShowDiaryGuestBookMenu` 0x1ea9964. Write Back does not answer the message (that is
+ * "Reply"): it opens the Guestbook of who wrote it, so everyone but the writer has it. */
 export function guestMenu(writer: string, owner: string, me: string): string[] {
   if (writer === me) return ['Copy Text', 'Delete Message'];
-  return owner === me ? ['Copy Text', 'Report Message', 'Delete Message', 'Write Back'] : ['Copy Text', 'Report Message'];
+  return ['Copy Text', 'Report Message', ...(owner === me ? ['Delete Message'] : []), 'Write Back'];
 }
 /** And of an answer [S] `ShowDiaryGuestBookReplyMenu` 0x1ea2c4c. */
 export const answerMenu = (writer: string, me: string): string[] => ['Copy Text', writer === me ? 'Delete Message' : 'Report Message'];
@@ -119,7 +119,7 @@ export async function guests(page: HTMLElement, host: ScreenHost, owner: string,
       const can = reply ? answerMenu(reply.replyAvtNo, me) : guestMenu(g.guestAvtNo, owner, me);
       const pick = can[await choose('', can)];
       if (pick === 'Copy Text') copyText((reply ?? g).content);
-      else if (pick === 'Write Back') host.open(answerScreen(owner, g));
+      else if (pick === 'Write Back') await visitDiary(host, g.guestAvtNo, 'guestbook');
       else if (pick === 'Report Message') {
         if (reply) await report(reply.replyAvtNo, reply.replyNickname, { kind: 'guestbookreply', ref: reply.replyHistNo, host: owner, parent: g.guestHistNo });
         else await report(g.guestAvtNo, g.guestNickname, { kind: 'guestbook', ref: g.guestHistNo, host: owner });

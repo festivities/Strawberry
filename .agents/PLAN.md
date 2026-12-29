@@ -2,13 +2,25 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29, 15:45 (accessories, Diary, What's NEW, Recycle and the Footprint Pad live; handoff).
+Last revision: 2026-12-29, 16:10 (shared links, Write Back, Profile tab pictures, depth of the pad's bubble).
 
 ---
 
 ## Handoff Protocol
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
+
+### HANDOFF ACCEPTED — 2026-12-29, 16:10
+
+All of `.agents/` read; `main` = `origin/main`, clean at `d035830`; Cherry and Raspberry untouched. Cherry's agent answered the three questions; built and tried in the lab against Cherry's commit `af03cc3` (REFERENCE, "Shared links, profile pictures"):
+- **Links** `/?diary=<aid>` and `/?room=<aid>`, kept through the sign-in, with a warning on the start screen. Cherry's setting for them is `links.web-url`; Strawberry goes first, Cherry's deploy follows.
+- **Share Diary** copies the link; while Cherry has no such route it says "This feature is not offered." as before.
+- **Write Back** opens the Guestbook of who wrote the message, for visitors too. For the owner it used to answer the message, which is what "Reply" does.
+- **Profile tab:** square pictures; the Heart count beside them is gone, for the original hides it.
+- **Footprint Pad:** its bubble stands before or behind avatars by depth (owner's report).
+
+Not tried: a link through the real Discord; a new player who comes by a link and makes an avatar first; copying on a real iPhone. Offer: "Share Your Room" in My Room, which the original has and we lack; sending the link on with the phone's share sheet.
+Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data (`data-links`); `tools\examples\sl1` to `sl4` (links, sharing), `pad2` to `pad4` (bubble).
 
 ### HANDOFF INITIATED — 2026-12-29, 15:45 (accessories, Diary, News, Recycle and the Footprint Pad live: wait for the owner)
 
@@ -20,7 +32,6 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 **Where things stand.**
 - **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `583ede7` (since 2026-12-29 15:31); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - The gate is green: Go race tests, 150 Vitest tests. Nothing runs in the lab, and no IDA copy is left (only an old crash file of 2026-12-27 in `ida\`, not looked into). No work is half done.
-- **Three questions are with Cherry's agent** (the owner carries them; facts in REFERENCE, "Asked of Cherry"). When the owner brings an answer, follow Cherry's format.
 - **Players who reported faults** and the texts drafted for them are in the private memory (`player-reports`); the owner writes to them.
 
 **Done on 2026-12-29 in this session** (each tried in the lab; how the original does it is in REFERENCE under the names given):
@@ -49,7 +60,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - Android, iPad, Mac, Firefox and Edge on real devices; landscape phones, which get the wide layout.
 - Search in the Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
 
-**Known differences, on purpose:** "Share Diary" and LINE Camera answer "This feature is not offered."; no Hearts for profile pictures; no Write Back for visitors in a Guestbook (all but LINE Camera are with Cherry); pinch zoom of the photo page follows the fingers instead of going in steps (owner: ignore); the original's pull-down to refresh in lists is not there; the Footprints List shows its Heart button always, the original only while a Heart can be given. The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
+**Known differences, on purpose:** LINE Camera answers "This feature is not offered."; pinch zoom of the photo page follows the fingers instead of going in steps (owner: ignore); the original's pull-down to refresh in lists is not there; the Footprints List shows its Heart button always, the original only while a Heart can be given. The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
 
 **Seen on the way, not asked for. Offer, do not just do:**
 - Live, nine hours of web traffic on 2026-12-28/29 had 63 answers 400 on `purchase/gacha/multi` that nobody has looked into. The Face Shop's 1,189 and the Recycle ones were the same kind and turned out to be real faults. Cherry's log needs the owner's permission again; the last one was for one session.
@@ -122,8 +133,6 @@ Measured: 150 walking players = at most 92 MB and about 12 % of one core for the
 ---
 
 ## Open and Impossible
-
-**Asked of Cherry (2026-12-29, by the owner's hand):** links for "Share Diary" (`avatar/generatelink/PROFILE/<aid>`), Hearts for profile pictures (TLUP event 106/15), and whether visitors may Write Back in a Guestbook. Facts in REFERENCE, "Asked of Cherry"; follow what Cherry answers.
 
 **Cherry has nothing to show yet:** the Event list (read from `GET /v4/noti/event/en/10.1.0.0/Android.nhn`; the owner will fill it; rows `title`, `description`, `image`, `eventPeriodTxt`, `linkType` = `goSomewhere(<name>)`, mapped in `ui/screens/menu.ts` `linkTarget`), story gacha, gacha banners, friend invitation missions, GM list, Fashionista contests, Circle notices, achievements and buffs.
 

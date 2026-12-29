@@ -316,6 +316,8 @@ export abstract class IsoView {
   protected onObjectDrawn(_o: PlacedObject, _x: number, _y: number, _w: number, _h: number, _solid: HitBox['solid']): void {}
   /** Draws what stands on an object, right over it. */
   protected drawOnTop(_ctx: CanvasRenderingContext2D, _o: PlacedObject, _s: InteriorSprite): void {}
+  /** What hangs over a thing that lies on the ground: people walk over the thing, but before and behind this. */
+  protected drawAbove(_ctx: CanvasRenderingContext2D, _o: PlacedObject, _now: number): void {}
   /** Since when the object plays its second animation, if it does; `once` stays on the last frame. */
   protected inUse(_o: PlacedObject): { start: number; once: boolean } | null {
     return null;
@@ -1180,9 +1182,10 @@ export abstract class IsoView {
     const was = this.depth;
     const key = [...this.objects()].map((o) => `${o.tx},${o.ty},${o.dir}`).join(';');
     if (was && was.key === key && was.of.length === all.length && all.every((e, i) => e.o === was.of[i].o && e.s === was.of[i].s)) return was;
-    const lies = ({ o, s }: SceneObject) => FLOOR_CATEGORIES.has(s.info.category) || !this.isSolid(o);
+    const floor = ({ s }: SceneObject) => FLOOR_CATEGORIES.has(s.info.category);
     const box = ({ o, s }: SceneObject) => tileBox(o, s);
-    this.depth = { of: all, key, flat: depthSort(all.filter(lies), box), solid: depthSort(all.filter((e) => !lies(e)), box) };
+    // What people step on is in both: its picture lies under them, what hangs over it (`drawAbove`) has its place among them.
+    this.depth = { of: all, key, flat: depthSort(all.filter((e) => floor(e) || !this.isSolid(e.o)), box), solid: depthSort(all.filter((e) => !floor(e)), box) };
     return this.depth;
   }
 
@@ -1226,6 +1229,10 @@ export abstract class IsoView {
         const behind = x <= b.x1 && y <= b.y1 && ((x < b.x0 && y < b.y0) || front < actors[i].py);
         if (behind && !actors[i].on) actors.splice(i, 1)[0].draw();
         else i++;
+      }
+      if (!this.isSolid(o)) {
+        this.drawAbove(ctx, o, now);
+        continue;
       }
       const sitter = actors.findIndex((a) => sameThing(a.on, o));
       const boxes: HitBox[] = [];

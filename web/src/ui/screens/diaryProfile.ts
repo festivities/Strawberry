@@ -1,5 +1,5 @@
 /** The Profile tab of a Diary [S] `NaDiaryMainView::InitTableViewData` 0x1e5bae8, case 3: pictures, buttons, who it is, wish list. */
-import { loadAbout, pinList, profileShots, setPin, wishList, type ProfileShot } from '../../net/gameApi';
+import { loadAbout, pinList, profileShots, setPin, shotUrl, wishList, type ProfileShot } from '../../net/gameApi';
 import { REL_FRIENDS, type AvatarProfile } from '../../net/socialApi';
 import { art, attempt, esc, icon } from '../dom';
 import { RING, uiArt } from './diary';
@@ -40,7 +40,7 @@ export async function profileTab(page: HTMLElement, host: ScreenHost, aid: strin
     page.innerHTML = `
       <div class="lp-dp">
         <button class="lp-dp-big" type="button" data-act="big" aria-label="Photo"></button>
-        <div class="lp-dp-thumbs">${Array.from({ length: 6 }, (_, i) => (thumbs[i] ? `<button type="button" data-act="thumb" data-i="${i}" aria-label="Photo ${i + 1}">${art(photo(thumbs[i].imageUrl))}</button>` : `<span>${uiArt('diary_profile_default_small')}</span>`)).join('')}</div>
+        <div class="lp-dp-thumbs">${Array.from({ length: 6 }, (_, i) => (thumbs[i] ? `<button type="button" data-act="thumb" data-i="${i}" aria-label="Photo ${i + 1}">${art(photo(shotUrl(thumbs[i], 150)))}</button>` : `<span>${uiArt('diary_profile_default_small')}</span>`)).join('')}</div>
         <div class="lp-dp-buttons">${profileButtons(own, player.friendStatus === REL_FRIENDS, pins.some((p) => p.avatarNo === aid))
           .map((id) => `<button type="button" data-act="${id}" ${id === 'pinned' ? 'disabled' : ''}>${uiArt(`diary_profile_btn_${id}`)}${LABELS[id]}</button>`)
           .join('')}</div>
@@ -65,7 +65,7 @@ export async function profileTab(page: HTMLElement, host: ScreenHost, aid: strin
         ? uiArt('diary_profile_default')
         : s.blind
           ? '<span>This picture has been hidden as it is in violation of the Terms of Use.</span>'
-          : `${art(photo(s.imageUrl), 'lp-dp-shot')}${own ? '' : `<i>${uiArt('diary2_profile_heart')}${s.heartCount.toLocaleString()}</i>`}`;
+          : art(photo(shotUrl(s, 640)), 'lp-dp-shot'); // its Heart and count stay hidden in the original [S] `SetImage` 0x1d70b14
       page.querySelectorAll('[data-act="thumb"]').forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
     };
     show();

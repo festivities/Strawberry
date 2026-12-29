@@ -244,6 +244,7 @@ The sandbox has no art, so most pictures are missing and the shops are empty. Wi
 
    New sign-ins of the app pass through your site too from then on and are handed to Cherry unchanged. To undo it, put Cherry's old redirect back.
 4. **Keep players signed in** over a restart with `sessions.file`.
+5. **Shared links.** Set Cherry's `links.web-url` to `https://<your site>`: Share Diary and Share Your Room then make links to `/?diary=<avatar id>` and `/?room=<avatar id>`, which open that Diary or room here after signing in.
 
 <details>
 <summary>An example <code>strawberry.json</code> for one host with Cherry (every value is a placeholder)</summary>
@@ -398,7 +399,6 @@ Phones in portrait get the app's own layout; tablets and computers get a wider o
 - **Stickers** in Lounge Chat and Circles show as the word "Sticker", since the originals were not found.
 - **Square parades and fireworks:** their music is not played.
 - **The souvenir photo** after a Boss Raid is missing.
-- **Diary:** no share links to a whole Diary and no Hearts for profile pictures, since Cherry has neither yet.
 - **English only.** Other languages show where the server sends them.
 - **Paid features** of the original (Charge, VIP, season passes) are left out on purpose.
 

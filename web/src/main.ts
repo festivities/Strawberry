@@ -22,10 +22,10 @@ import {
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController, type StudioMode } from './ui/dressupView';
 import { FaceShop } from './ui/faceShop';
-import { PHONE_QUERY, ask, choose, errorText, esc, icon, isPhone, showMaintenance } from './ui/dom';
+import { PHONE_QUERY, ask, attempt, choose, errorText, esc, icon, isPhone, showMaintenance, tell } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { picToDiary } from './ui/screens/avatarPic';
-import { diaryScreen } from './ui/screens/diary';
+import { diaryScreen, visitDiary } from './ui/screens/diary';
 import { circleInfo } from './ui/screens/circle';
 import { chiefScreen } from './ui/screens/butler';
 import { mailbox, mainMenu, hearts } from './ui/screens/menu';
@@ -39,10 +39,12 @@ import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens
 import { sellScreen } from './ui/screens/sell';
 import { CherryIntro } from './ui/intro';
 import { openLink, showPopups } from './ui/screens/menu';
+import { diaryExists } from './net/gameApi';
 import { loadVersions } from './net/versions';
+import { keepLink, keptLink, linkIn, type SharedLink } from './net/sharedLink';
 import { attendanceScreen, attendToday, neighborCall, questScreen } from './ui/screens/quest';
 import { GardenController } from './ui/gardenView';
-import { ProfilePopup } from './ui/profilePopup';
+import { ProfilePopup, profileRefusal } from './ui/profilePopup';
 import { RoomController } from './ui/roomView';
 import { SocialController } from './ui/socialView';
 import { SquareController } from './ui/squareView';
@@ -108,6 +110,8 @@ let screens: ScreenHost | null = null;
 let profilePopup: ProfilePopup | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let pendingRoomTarget: { aid: string; name?: string } | null = null;
+/** The shared link this page was opened with, until its Diary or room stands open. */
+let sharedLink: SharedLink | null = null;
 /** The chat session dropped and has not come back yet. */
 let sceneTimer: ReturnType<typeof setTimeout> | undefined;
 let sceneTries = 0;
@@ -222,6 +226,7 @@ function initShell(): void {
       void refreshBadges();
       void refreshPhoto();
       render();
+      void followLink();
     },
   });
 
@@ -471,6 +476,30 @@ async function greet(): Promise<void> {
   await transition.done();
   await showPopups(screens!).catch(() => undefined);
   if ((await attendToday().catch(() => false)) && !screens?.isOpen) screens?.open(attendanceScreen);
+}
+
+/** After signing in: greetings first, then where a shared link leads. */
+async function arrive(): Promise<void> {
+  await greet();
+  void refreshQuestBadge();
+  await followLink();
+}
+
+/** Opens what a shared link names, as the player's profile would; a new player makes an avatar first. */
+async function followLink(): Promise<void> {
+  if (!sharedLink || !state.account?.hasAvatar || !screens) return;
+  const { to, aid } = sharedLink;
+  sharedLink = null;
+  keepLink(null);
+  window.history.replaceState({}, '', '/');
+  if (to === 'diary') return visitDiary(screens, aid);
+  await attempt(async () => {
+    await diaryExists(aid, '0'); // whether there is such a player: neither the profile nor the room says so
+    const refusal = profileRefusal('visit', await fetchProfile(aid), aid === state.account?.aid);
+    if (refusal) return void (await tell(refusal));
+    pendingRoomTarget = { aid };
+    go('room');
+  });
 }
 
 /** The original's question after a save (`NaProfileSaveAndDiarySharePopup`). */
@@ -777,7 +806,12 @@ function render(): void {
           <h1 class="lp-login-brand">${esc(brandName())}</h1>
         </div>
         <div class="lp-login-card">
-          ${errHtml || '<p class="lp-login-sub">Dress up, hang out, make friends.</p>'}
+          ${errHtml || (sharedLink ? '' : '<p class="lp-login-sub">Dress up, hang out, make friends.</p>')}
+          ${
+            sharedLink
+              ? `<p class="lp-login-sub lp-login-link">Log in to ${sharedLink.to === 'diary' ? 'see this Diary' : 'visit this room'}.<small>You can only be logged in on one device. If you are playing in the app, you will be logged out there.</small></p>`
+              : ''
+          }
           ${
             isDevFake
               ? `<label class="sb-field">Test account
@@ -869,6 +903,7 @@ async function loadBootstrap(): Promise<void> {
     } else if (params.get('auth') === 'ok') {
       window.history.replaceState({}, '', '/');
     }
+    sharedLink = linkIn(window.location.search) ?? keptLink();
 
     const boot = await fetchBootstrap();
     state.bootstrap = boot;
@@ -887,7 +922,7 @@ async function loadBootstrap(): Promise<void> {
       void refreshBalances();
       void refreshBadges();
       void refreshPhoto();
-      void greet().then(() => refreshQuestBadge());
+      void arrive();
     }
   } catch {
     state.error = 'Cannot connect to server. Please check your network.';
@@ -898,6 +933,7 @@ async function loadBootstrap(): Promise<void> {
 async function handleSignIn(): Promise<void> {
   state.busy = true;
   state.error = null;
+  if (sharedLink) keepLink(sharedLink);
   render();
   try {
     const res = await startAuth(state.devName.trim() || 'strawberry');
@@ -919,7 +955,7 @@ async function handleSignIn(): Promise<void> {
   state.busy = false;
   if (state.account?.hasAvatar) transition.run('mygarden', render, () => garden?.ready ?? true);
   else render();
-  void greet().then(() => refreshQuestBadge());
+  void arrive();
 }
 
 async function handleLogout(): Promise<void> {

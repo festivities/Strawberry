@@ -6,6 +6,7 @@ import {
   diaryEntry,
   diaryExists,
   diaryIntro,
+  diaryLink,
   diaryLikes,
   diarySkin,
   diarySkins,
@@ -13,6 +14,7 @@ import {
   diaryShares,
   eraseComment,
   eraseDiary,
+  ApiError,
   guestbookUnread,
   likeDiary,
   saveDiaryIntro,
@@ -25,7 +27,8 @@ import {
 } from '../../net/gameApi';
 import { fetchProfile, resolveProfilePhotoUrl } from '../../net/socialApi';
 import { sendReport, type Subject } from '../../net/safety';
-import { art, ask, attempt, choose, esc, face, icon, tell } from '../dom';
+import { art, ask, attempt, choose, errorText, esc, face, icon, tell } from '../dom';
+import { profileRefusal } from '../profilePopup';
 import { askBlock, reportAvatar } from '../report';
 import { type Screen, type ScreenHost } from './host';
 import { profileTab } from './diaryProfile';
@@ -204,6 +207,31 @@ function paintSkin(el: HTMLElement, skin: Record<number, string>): void {
   }
 }
 
+/** Another player's Diary from outside their profile, refused as there: a shared link, or Write Back in a Guestbook. */
+export async function visitDiary(host: ScreenHost, aid: string, tab?: string): Promise<void> {
+  await attempt(async () => {
+    await diaryExists(aid, '0');
+    const player = await fetchProfile(aid);
+    const refusal = profileRefusal('diary', player, aid === host.game.aid());
+    if (refusal) await tell(refusal);
+    else host.open(diaryScreen(aid, player.name, tab));
+  });
+}
+
+/** Share Diary [S] `NaDiaryMainView::OnCommonBtnPopup` 0x1e596a0: the link goes to the clipboard in string 3238, then 3232 (its spelling is the original's) and 3233. */
+async function shareDiary(aid: string): Promise<void> {
+  const text = diaryLink(aid).then((link) => `Check out my diary for the latest news about my avatar!\n${link}`);
+  // Handed over before the answer is there: Safari lets a page copy only straight after a tap.
+  const copy = async () => navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+  const copied = copy().then(() => true, () => false);
+  try {
+    const words = await text;
+    await tell((await copied) ? 'TIP! Sharing Your Dairy\n\nThe URL for your Diary has been copied. Paste the copied URL and share it by sending it your friends on other social networks.' : words);
+  } catch (err) {
+    await tell(err instanceof ApiError && err.code === '404' ? 'This feature is not offered.' : errorText(err));
+  }
+}
+
 /** A player's Diary: picture, title, introduction and counters over the four tabs (`Diary2Main_profile`, `Diary2Main_cell2_tab`). */
 export function diaryScreen(aid: string, name: string, tab: string = DIARY_TABS[0][0]): Screen {
   /** Read entries and the place in them, for the way back from one of them. */
@@ -251,7 +279,7 @@ export function diaryScreen(aid: string, name: string, tab: string = DIARY_TABS[
       head.addEventListener('click', async () => {
         if (!own) return host.game.profile(aid);
         const pick = await choose('', ['Share Diary', 'Change Diary Design', 'Diary Intro Settings']);
-        if (pick === 0) await tell('This feature is not offered.'); // the server makes no links to a Diary
+        if (pick === 0) await shareDiary(aid);
         else if (pick === 1) host.open(designScreen(aid, intro.skinId || 'default'));
         else if (pick === 2) host.open(introScreen(aid, intro));
       });

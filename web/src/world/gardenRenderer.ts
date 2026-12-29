@@ -115,6 +115,8 @@ export class GardenRenderer extends IsoView {
   /** Whose picture the owner's bubble holds; without one it keeps its blank face. */
   private photo = '';
   private padTouchedAt = -Infinity;
+  /** Where the bubble's foot stands on the screen in this frame. */
+  private padAt: { x: number; y: number; npc: GardenNpc } | null = null;
   private stamp: { owner: string; start: number } | null = null;
   private readonly count = new Map<string, HTMLImageElement>();
   private readonly buttonArt = new Map<string, EffectSet>();
@@ -252,11 +254,14 @@ export class GardenRenderer extends IsoView {
     return img;
   }
 
-  /** 40 points wide whatever the zoom, its foot on the spot the pad names [S] `CreateAnimationButton` 0x18759c8. */
-  private drawPad(ctx: CanvasRenderingContext2D, now: number): void {
-    const o = this.pad && this.npcs.find((n) => n.npc.npcIndex === NPC_FOOTPRINTS);
-    const info = o && this.sprites.get(o.code, o.dir)?.info;
-    if (!this.pad || !o || !info) return;
+  /**
+   * 40 points wide whatever the zoom, its foot on the spot the pad names. It is a child of the pad's own object, so it has the
+   * pad's depth among the avatars [S] `CreateAnimationButton` 0x18759c8, `CInObject::AddChild` 0x29e1150.
+   */
+  protected override drawAbove(ctx: CanvasRenderingContext2D, o: PlacedObject, now: number): void {
+    const { npc } = o as Partial<NpcObject>;
+    const info = this.sprites.get(o.code, o.dir)?.info;
+    if (!this.pad || this.game || npc?.npcIndex !== NPC_FOOTPRINTS || !info) return;
     const c = this.tilePx(o.tx, o.ty);
     const corner = interiorCorner(info, c.px, c.py);
     const tiles = info.sizeX + info.sizeY;
@@ -277,9 +282,17 @@ export class GardenRenderer extends IsoView {
     ctx.restore();
     if (this.pad.count) this.drawCount(ctx, this.pad.count);
     ctx.restore();
-    this.addHitBox(p.x - 20 * pt, p.y - 40 * pt, 40 * pt, 40 * pt, () => {
+    this.padAt = { ...p, npc };
+  }
+
+  /** A touch reaches the bubble also through whoever stands before it: `NaAniButton` is a touch layer of its own [S] 0x20c3ca0. */
+  private touchPad(): void {
+    const { padAt, pt } = this;
+    this.padAt = null;
+    if (!padAt) return;
+    this.addHitBox(padAt.x - 20 * pt, padAt.y - 40 * pt, 40 * pt, 40 * pt, () => {
       this.padTouchedAt = performance.now();
-      this.use(o.npc);
+      this.use(padAt.npc);
     });
   }
 
@@ -516,7 +529,7 @@ export class GardenRenderer extends IsoView {
       if (float) this.drawLine(ctx, this.actors.get(this.localAid), float);
       game.play.draw(ctx, this.width, this.height, now, { ...p, top: this.toScreen(0, game.at.top).y }, this.scale);
     } else {
-      this.drawPad(ctx, now);
+      this.touchPad();
       this.drawButtons(ctx, now);
     }
     const owner = this.stamp && this.actors.get(this.stamp.owner);
