@@ -22,6 +22,7 @@ import {
 import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController, type StudioMode } from './ui/dressupView';
 import { FaceShop } from './ui/faceShop';
+import { installGlobalHorizontalWheel } from './ui/hscroll';
 import { PHONE_QUERY, ask, attempt, choose, errorText, esc, icon, isPhone, showMaintenance, tell } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { picToDiary } from './ui/screens/avatarPic';
@@ -1014,6 +1015,7 @@ async function handleLogout(): Promise<void> {
 
 installVisualViewportTracking();
 installPhoneTracking();
+installGlobalHorizontalWheel();
 soundEngine.installGlobalHooks();
 initShell();
 render();

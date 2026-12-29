@@ -144,6 +144,7 @@ export function pagedGrid<T>(
   tile: (row: T) => string,
   onTap: (row: T, el: HTMLElement) => void,
   empty = 'Empty',
+  onMore?: () => void,
 ): void {
   const PAGE = 48;
   if (rows.length === 0) {
@@ -153,6 +154,14 @@ export function pagedGrid<T>(
   const end = document.createElement('i');
   end.className = 'lp-page-end';
   let shown = 0;
+  let scrollRoot: HTMLElement | null = null;
+  for (let el: HTMLElement | null = grid; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (/(auto|scroll)/.test(`${cs.overflowX} ${cs.overflowY}`)) {
+      scrollRoot = el;
+      break;
+    }
+  }
   const more = () => {
     const html = rows.slice(shown, shown + PAGE).map(tile).join('');
     const at = grid.children.length;
@@ -167,13 +176,17 @@ export function pagedGrid<T>(
       grid.append(end);
       watch.observe(end);
     } else watch.disconnect();
+    onMore?.();
   };
-  const watch = new IntersectionObserver((es) => {
-    if (es.some((e) => e.isIntersecting)) {
-      watch.unobserve(end);
-      more();
-    }
-  });
+  const watch = new IntersectionObserver(
+    (es) => {
+      if (es.some((e) => e.isIntersecting)) {
+        watch.unobserve(end);
+        more();
+      }
+    },
+    { root: scrollRoot, rootMargin: '200px' },
+  );
   grid.replaceChildren();
   more();
 }
@@ -185,6 +198,7 @@ export function tabs(host: HTMLElement, list: ReadonlyArray<readonly [string, st
     .join('');
   const pick = (btn: Element) => {
     host.querySelectorAll('button').forEach((b) => (b.dataset.active = String(b === btn)));
+    if (host.scrollWidth > host.clientWidth + 1) btn.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     onPick((btn as HTMLElement).dataset.id ?? '');
   };
   host.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => pick(b)));

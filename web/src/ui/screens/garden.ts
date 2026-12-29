@@ -29,6 +29,7 @@ import { unzipStored } from '../../net/zip';
 import { resolveAssetUrl } from '../../net/urls';
 import { itemName, loadItemNames } from '../../net/itemNames';
 import { art, ask, backButton, errorText, esc, tell } from '../dom';
+import { bindHScrollStrip, hscrollChromeHtml } from '../hscroll';
 import { tabs, type Screen, type ScreenHost } from './host';
 import { butlerChat } from './butler';
 import { coin, itemArt } from './shop';
@@ -99,11 +100,19 @@ export const atelierScreen: Screen = {
         <div class="lp-atl">
           ${craftTop(state)}
           <button class="lp-atl-mode" type="button" aria-label="${themesAsRows ? 'Show cards' : 'Show list'}">${art(`${UI}craft_btn_menu_${themesAsRows ? 2 : 1}.png`)}</button>
-          <div class="${themesAsRows ? 'lp-atl-rows' : 'lp-atl-cards'}">${themes
-            .map(
-              (t, i) => `<button type="button" data-i="${i}"><span>${pic((!themesAsRows && t.banner) || t.icon || t.banner, host)}</span><b>${esc(t.name)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ''}</button>`,
-            )
-            .join('')}</div>
+          ${
+            themesAsRows
+              ? `<div class="lp-atl-rows">${themes
+                  .map(
+                    (t, i) => `<button type="button" data-i="${i}"><span>${pic(t.icon || t.banner, host)}</span><b>${esc(t.name)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ''}</button>`,
+                  )
+                  .join('')}</div>`
+              : `<div class="lp-atl-cards-wrap"><div class="lp-atl-cards">${themes
+                  .map(
+                    (t, i) => `<button type="button" data-i="${i}"><span>${pic(t.banner || t.icon, host)}</span><b>${esc(t.name)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ''}</button>`,
+                  )
+                  .join('')}</div>${hscrollChromeHtml('Atelier themes')}</div>`
+          }
           <nav class="lp-atl-nav">
             <button type="button" data-go="material" aria-label="Materials">${art(`${UI}craft_btn_material.png`)}</button>
             <button type="button" data-go="bag" aria-label="Bag">${art(`${UI}craft_btn_bag.png`)}</button>
@@ -126,6 +135,17 @@ export const atelierScreen: Screen = {
         draw();
       });
       body.querySelectorAll<HTMLElement>('[data-i]').forEach((b) => b.addEventListener('click', () => host.open(themeScreen(themes[Number(b.dataset.i)]))));
+      const cardsWrap = body.querySelector<HTMLElement>('.lp-atl-cards-wrap');
+      const cards = body.querySelector<HTMLElement>('.lp-atl-cards');
+      if (cardsWrap && cards) {
+        bindHScrollStrip(cardsWrap, cards, {
+          pagedWheel: true,
+          stepPx: () => {
+            const c = cards.querySelector<HTMLElement>('button');
+            return c ? c.offsetWidth + 12 : cards.clientWidth;
+          },
+        });
+      }
     };
     draw();
   },
@@ -230,7 +250,7 @@ export const gardenEditScreen: Screen = {
       <div class="lp-ge">
         <header>${backButton('ge-back')}<h2>Edit</h2></header>
         <div class="lp-ge-drawer">
-          <div class="lp-ge-menu"><div class="sb-subtabs"></div><div class="lp-ge-items"></div></div>
+          <div class="lp-ge-menu"><div class="sb-subtabs"></div><div class="lp-ge-items-wrap"><div class="lp-ge-items"></div>${hscrollChromeHtml('Garden parts')}</div></div>
           <footer>
             <button type="button" data-reset aria-label="Reset">${art(`${UI}garden_edit_reset_btn.png`)}</button>
             <button class="lp-ge-save" type="button" disabled>SAVE</button>
@@ -238,7 +258,9 @@ export const gardenEditScreen: Screen = {
           </footer>
         </div>
       </div>`;
+    const gridWrap = body.querySelector<HTMLElement>('.lp-ge-items-wrap')!;
     const grid = body.querySelector<HTMLElement>('.lp-ge-items')!;
+    const syncGrid = bindHScrollStrip(gridWrap, grid);
     const save = body.querySelector<HTMLButtonElement>('.lp-ge-save')!;
     const changed = () => [...chosen].flatMap(([k, p]) => (using.get(k) && using.get(k) !== p ? [{ before: using.get(k)!, after: p }] : []));
     const show = () => {
@@ -255,6 +277,7 @@ export const gardenEditScreen: Screen = {
           update();
         }),
       );
+      syncGrid();
     };
     const update = () => {
       const at = grid.scrollLeft;
@@ -286,6 +309,7 @@ export const gardenEditScreen: Screen = {
       b.setAttribute('aria-label', open ? 'Hide items' : 'Show items');
       b.innerHTML = art(`${UI}garden_edit_${open ? 'close' : 'open'}_btn.png`);
       body.querySelector<HTMLElement>('.lp-ge-menu')!.hidden = !open;
+      if (open) requestAnimationFrame(syncGrid);
     });
     save.addEventListener('click', guard(async () => {
       if (!(await ask('Save and move to Garden?'))) return;
@@ -422,10 +446,14 @@ function skinScreen(b: Butler): Screen {
       let picked = skins.find((s) => s.worn) ?? skins[0];
       body.innerHTML = `
         <div class="lp-skin-stage lp-grow"></div>
-        <div class="lp-skin-row">${skins
-          .map((s, i) => `<button type="button" data-i="${i}">${pic(s.image, host)}<b>${s.worn ? 'Applied' : s.owned ? 'Owned' : `${coin('CASH')}${s.cash}`}</b></button>`)
-          .join('')}</div>
+        <div class="lp-skin-row-wrap">
+          <div class="lp-skin-row">${skins
+            .map((s, i) => `<button type="button" data-i="${i}">${pic(s.image, host)}<b>${s.worn ? 'Applied' : s.owned ? 'Owned' : `${coin('CASH')}${s.cash}`}</b></button>`)
+            .join('')}</div>
+          ${hscrollChromeHtml('Butler skins')}
+        </div>
         <div class="sb-panel-footer"><button class="lp-btn lp-btn-coral" type="button"></button></div>`;
+      bindHScrollStrip(body.querySelector<HTMLElement>('.lp-skin-row-wrap')!, body.querySelector<HTMLElement>('.lp-skin-row')!);
       const stage = body.querySelector<HTMLElement>('.lp-skin-stage')!;
       const go = body.querySelector<HTMLButtonElement>('.sb-panel-footer button')!;
       const show = () => {

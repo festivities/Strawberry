@@ -8,6 +8,7 @@ import { loadComicShop, uploadDiaryPhoto, writeDiary } from '../../net/gameApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { decodePng } from '../../world/interior';
 import { art, ask, errorText, tell } from '../dom';
+import { bindHScrollStrip, hscrollChromeHtml } from '../hscroll';
 import { guard } from './garden';
 import { pagedGrid, type Screen, type ScreenHost } from './host';
 
@@ -51,8 +52,8 @@ export function avatarPicScreen(done: (picture: Blob, host: ScreenHost) => Promi
         <section class="lp-comic" role="dialog" aria-label="Avatar Pic">
           <header><button type="button" data-x aria-label="Close">${art(`${UI}btn_close01_black.png`)}</button><h2>Avatar Pic</h2><button type="button" data-done disabled>Done</button></header>
           <div class="lp-comic-view"><canvas width="${SIDE}" height="${SIDE}"></canvas></div>
-          <div class="lp-comic-list" data-list="scene"></div>
-          <div class="lp-comic-list" data-list="pose" hidden></div>
+          <div class="lp-comic-list-wrap" data-list-wrap="scene"><div class="lp-comic-list" data-list="scene"></div>${hscrollChromeHtml('Scenery')}</div>
+          <div class="lp-comic-list-wrap" data-list-wrap="pose" hidden><div class="lp-comic-list" data-list="pose"></div>${hscrollChromeHtml('Actions')}</div>
           <nav><button type="button" data-tab="scene" aria-pressed="true"><i style="--ic:url('${UI}comic_ic_bg.png');--on:url('${UI}comic_ic_bg_selected.png')"></i>Scenery</button><button type="button" data-tab="pose" aria-pressed="false"><i style="--ic:url('${UI}comic_ic_action.png');--on:url('${UI}comic_ic_action_selected.png')"></i>Action</button></nav>
         </section>`;
       const canvas = body.querySelector('canvas')!;
@@ -96,7 +97,11 @@ export function avatarPicScreen(done: (picture: Blob, host: ScreenHost) => Promi
         const pictures = new Map(await Promise.all([...names].map(async (n) => [n, await decodePng(await file(path, n))] as const)));
         if (at === wanted) scene = { symbols, pictures }; // the last one tapped, not the last one loaded
       });
+      const [scenesWrap, posesWrap] = ['scene', 'pose'].map((n) => body.querySelector<HTMLElement>(`[data-list-wrap="${n}"]`)!);
       const [scenes, poses] = ['scene', 'pose'].map((n) => body.querySelector<HTMLElement>(`[data-list="${n}"]`)!);
+      // [S] `NaDiaryComicView::InitBGSceneTable` 0x1da5408 & `InitAvatarActionTable` 0x1da5240: `SetVisibleScrollBar(true)`.
+      const syncScenes = bindHScrollStrip(scenesWrap, scenes);
+      const syncPoses = bindHScrollStrip(posesWrap, poses);
       pagedGrid(
         scenes,
         shop.frames,
@@ -106,6 +111,8 @@ export function avatarPicScreen(done: (picture: Blob, host: ScreenHost) => Promi
           mark('scene', el);
           chooseScene();
         },
+        'Empty',
+        syncScenes,
       );
       const sex = animal ? 'a' : me.gender === 'MALE' ? 'm' : 'f';
       const strike = (id: number) => {
@@ -120,6 +127,8 @@ export function avatarPicScreen(done: (picture: Blob, host: ScreenHost) => Promi
           strike(id);
           mark('pose', el);
         },
+        'Empty',
+        syncPoses,
       );
       if (shop.frames.length) chooseScene();
       if (shop.poses.length) strike(shop.poses[0]);
@@ -128,8 +137,10 @@ export function avatarPicScreen(done: (picture: Blob, host: ScreenHost) => Promi
       body.querySelectorAll<HTMLElement>('[data-tab]').forEach((tab) =>
         tab.addEventListener('click', () => {
           body.querySelectorAll<HTMLElement>('[data-tab]').forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
-          scenes.hidden = tab.dataset.tab !== 'scene';
-          poses.hidden = tab.dataset.tab !== 'pose';
+          const onScene = tab.dataset.tab === 'scene';
+          scenesWrap.hidden = !onScene;
+          posesWrap.hidden = onScene;
+          requestAnimationFrame(onScene ? syncScenes : syncPoses);
         }),
       );
       body.querySelector('[data-x]')!.addEventListener('click', async () => {

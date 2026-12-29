@@ -9,6 +9,7 @@ import { AssetCache } from '../net/cache';
 import { uiImage } from '../world/isoView';
 import { ask, errorText, tell } from './dom';
 import { openTicketShop } from './faceTickets';
+import { bindHScrollStrip, hscrollChromeHtml } from './hscroll';
 import { ROTATIONS } from './profilePopup';
 import { itemArt } from './screens/shop';
 import { beginStage, fitStage } from './stage';
@@ -92,6 +93,7 @@ export class FaceShop {
   private closed = false;
   private scale = 1;
   private frame = 0;
+  private syncScroll: () => void = () => undefined;
   private readonly loaded: Promise<void>;
   private readonly fit = () => (this.scale = fitStage(this.canvas, this.stage));
 
@@ -111,7 +113,10 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
         <section class="lp-face-2">
           <button class="lp-face-reset" type="button">${pic('common_btn_ico_new_reset')}RESET</button>
           <div class="lp-face-tabs" role="tablist"></div>
-          <div class="lp-face-items" tabindex="-1"></div>
+          <div class="lp-face-items-wrap">
+            <div class="lp-face-items" tabindex="-1"></div>
+            ${hscrollChromeHtml('Face items')}
+          </div>
         </section>
         <section class="lp-face-3"><h2>Keep this face?<p>Your avatar's original face will be restored. Nothing will be added to your closet's makeup inventory.<button class="lp-face-prev" type="button">Previous</button><button class="lp-face-buy" type="button">Use tickets</button></p></h2></section>
         <button class="lp-face-back" type="button" aria-label="Back">${pic('home_380_btn_back')}</button>
@@ -157,8 +162,17 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
 
     // A page past the last one leads to the next tab, one before the first to the last page of the tab before
     // [S] `PagingTableViewWithDir` 0x1b73f68; a tenth of the width turns a page (`PagingSchedule`).
+    const listWrap = this.root.querySelector<HTMLElement>('.lp-face-items-wrap')!;
     const list = this.$('.lp-face-items');
     const past = (by: number) => (by > 0 ? list.scrollLeft + list.clientWidth >= list.scrollWidth - 2 : list.scrollLeft <= 2);
+    // [S] `NaFaceShop::InitPlist` 0x1b00d68: `SetVisibleScrollBar(true)` + `SetScrollBarAdjustPos(+10, 0)`.
+    this.syncScroll = bindHScrollStrip(listWrap, list, {
+      stepPx: () => list.clientWidth,
+      onStep: (dir) => {
+        if (past(dir)) this.nextTab(dir);
+        else list.scrollBy({ left: dir * list.clientWidth, behavior: 'smooth' });
+      },
+    });
     let from: { x: number; left: boolean; right: boolean } | null = null;
     list.addEventListener('touchstart', (e) => (from = { x: e.touches[0].clientX, left: past(-1), right: past(1) }), { passive: true });
     // Where the list ends, the swipe is ours: the browser would leave the game by its back gesture.
@@ -258,6 +272,7 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
     this.since = performance.now();
     this.dir = 0;
     this.show();
+    if (step === 2) requestAnimationFrame(() => this.syncScroll());
   }
 
   private get walking(): boolean {
@@ -272,6 +287,7 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
     this.picks.clear();
     this.skin = skinNumber(this.avatar?.skin);
     this.mark();
+    this.syncScroll();
   }
 
   private get tabs(): ReadonlyArray<readonly [string, string, string]> {
@@ -283,6 +299,7 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
     this.tab += by;
     this.drawTabs();
     if (by < 0) this.$('.lp-face-items').scrollLeft = this.$('.lp-face-items').scrollWidth;
+    this.syncScroll();
   }
 
   private drawTabs(): void {
@@ -315,6 +332,7 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
       }),
     );
     this.mark();
+    this.syncScroll();
   }
 
   private pick(code: string | undefined, skin: number): void {
@@ -325,6 +343,7 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
       this.picks.set(slot, again ? PLAIN_FUR : code);
     }
     this.mark();
+    this.syncScroll();
   }
 
   private mark(): void {

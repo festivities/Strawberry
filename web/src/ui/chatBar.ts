@@ -1,5 +1,6 @@
 import { resolveAssetUrl } from '../net/urls';
 import { art, esc } from './dom';
+import { bindHScrollStrip, hscrollArrowsOnlyHtml } from './hscroll';
 
 const UI = '/ui_assets/UIImage_hd/';
 
@@ -57,6 +58,7 @@ export class ChatBar {
   readonly root = document.createElement('div');
   private readonly field: HTMLInputElement;
   private readonly abort = new AbortController();
+  private readonly syncEmotes: () => void;
 
   constructor(o: ChatBarOptions) {
     const pages = Array.from({ length: Math.ceil(EMOTES.length / PER_PAGE) }, (_, p) => EMOTES.slice(p * PER_PAGE, (p + 1) * PER_PAGE));
@@ -75,15 +77,18 @@ export class ChatBar {
         <button class="lp-chat-send" type="submit">Send</button>
       </form>
       <div class="lp-chat-emotes">
-        <div class="lp-chat-pages">${pages
-          .map(
-            (page) =>
-              `<div>${page
-                .map(([file, action, name]) => `<button type="button" data-emote="${action}" aria-label="${name}"><img src="${esc(resolveAssetUrl(`/arts_chatting_00005/action_hd/chatting_deco_action_${file}.png`, o.cdn))}" alt="${name}" loading="lazy" draggable="false" /></button>`)
-                .join('')}</div>`,
-          )
-          .join('')}</div>
-        <div class="lp-chat-dots" aria-hidden="true">${pages.map((_, i) => `<i ${i ? '' : 'data-on'}></i>`).join('')}</div>
+        <div class="lp-chat-pages-wrap">
+          <div class="lp-chat-pages">${pages
+            .map(
+              (page) =>
+                `<div>${page
+                  .map(([file, action, name]) => `<button type="button" data-emote="${action}" aria-label="${name}"><img src="${esc(resolveAssetUrl(`/arts_chatting_00005/action_hd/chatting_deco_action_${file}.png`, o.cdn))}" alt="${name}" loading="lazy" draggable="false" /></button>`)
+                  .join('')}</div>`,
+            )
+            .join('')}</div>
+          ${hscrollArrowsOnlyHtml()}
+        </div>
+        <div class="lp-chat-dots" role="tablist" aria-label="Emote pages">${pages.map((_, i) => `<button type="button" role="tab" data-page="${i}" aria-label="Page ${i + 1}" aria-selected="${i === 0}" ${i ? '' : 'data-on'}></button>`).join('')}</div>
       </div>`;
     const $ = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
     this.field = $<HTMLInputElement>('input');
@@ -106,10 +111,21 @@ export class ChatBar {
       if (text && o.send(text) !== false) this.field.value = '';
     });
     this.root.querySelectorAll<HTMLElement>('[data-emote]').forEach((b) => b.addEventListener('click', () => o.emote(Number(b.dataset.emote))));
+    const stripWrap = $('.lp-chat-pages-wrap');
     const strip = $('.lp-chat-pages');
+    this.syncEmotes = bindHScrollStrip(stripWrap, strip, { pagedWheel: true, stepPx: () => strip.clientWidth });
+    const dots = [...this.root.querySelectorAll<HTMLButtonElement>('.lp-chat-dots button')];
+    dots.forEach((dot, i) =>
+      dot.addEventListener('click', () => {
+        strip.scrollTo({ left: i * strip.clientWidth, behavior: 'smooth' });
+      }),
+    );
     strip.addEventListener('scroll', () => {
       const at = Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth));
-      this.root.querySelectorAll('.lp-chat-dots i').forEach((d, i) => d.toggleAttribute('data-on', i === at));
+      dots.forEach((d, i) => {
+        d.toggleAttribute('data-on', i === at);
+        d.setAttribute('aria-selected', String(i === at));
+      });
     });
     // A tap on the scene puts the chat away.
     document.addEventListener('pointerdown', (e) => {
@@ -125,6 +141,7 @@ export class ChatBar {
     this.root.querySelector('.lp-chat-swap')!.setAttribute('aria-pressed', String(mode === 'emotes'));
     if (mode === 'keys') this.field.focus();
     else this.field.blur();
+    if (mode === 'emotes') requestAnimationFrame(() => this.syncEmotes());
   }
 
   private toEnd(): void {

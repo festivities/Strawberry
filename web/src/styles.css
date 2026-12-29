@@ -1044,16 +1044,18 @@ p {
   align-items: center;
   gap: 6px;
   height: 44px;
-  padding: 0 4px;
+  padding: 0;
   overflow-x: auto;
   background: rgb(33, 51, 72);
   scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lp-edit-cats button {
   flex: none;
   min-width: 44px;
-  height: 44px;
+  height: 100%;
   padding: 0 8px;
   color: rgba(255, 255, 255, 0.72);
   font-size: 13px;
@@ -1062,6 +1064,13 @@ p {
 
 .lp-edit-cats button[aria-pressed='true'] {
   color: #fff;
+}
+
+.lp-edit-cats .lp-edit-up {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: rgb(33, 51, 72);
 }
 
 .lp-edit-cats .lp-edit-cat {
@@ -1080,7 +1089,26 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   text-align: center;
 }
 
-/* Three tiles to a phone's width, turned over sideways. */
+/* Three tiles to a phone's width, turned over sideways (`RoomEdit.plist` `TBV_ITEM`, `CTableViewScrollBar` 0x20e66b8). */
+.lp-edit-strip-wrap,
+.lp-ge-items-wrap,
+.lp-face-items-wrap,
+.lp-chat-pages-wrap {
+  position: relative;
+}
+
+.lp-atl-cards-wrap,
+.lp-comic-list-wrap,
+.lp-skin-row-wrap {
+  position: relative;
+  flex: none;
+  width: 100%;
+}
+
+.lp-comic-list-wrap[hidden] {
+  display: none;
+}
+
 .lp-edit-strip {
   display: flex;
   height: 168px;
@@ -1088,7 +1116,20 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   overscroll-behavior: contain;
   background: #fff;
   scrollbar-width: none;
-  scroll-snap-type: x proximity;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lp-edit-strip[data-dragging='true'],
+.lp-ge-items[data-dragging='true'],
+.lp-face-items[data-dragging='true'],
+.lp-atl-cards[data-dragging='true'],
+.lp-comic-list[data-dragging='true'],
+.lp-skin-row[data-dragging='true'],
+.lp-chat-pages[data-dragging='true'] {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
 }
 
 .lp-edit-tile {
@@ -1097,15 +1138,108 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   width: calc(100% / 3);
   max-width: 128px;
   border-right: 1px solid #e4e4e4;
-  scroll-snap-align: start;
 }
 
 .lp-edit-tile > img {
   position: absolute;
-  inset: 12% 10%;
+  inset: 8% 10% 18%;
   width: 80%;
-  height: 76%;
+  height: 74%;
   object-fit: contain;
+  pointer-events: none;
+}
+
+.lp-edit-blank {
+  display: grid;
+  place-items: center;
+  background: #fff;
+}
+
+.lp-edit-blank > img {
+  position: static;
+  width: 44%;
+  height: 44%;
+  opacity: 0.9;
+}
+
+/* 1:1 `arts::CTableViewScrollBar` (`common_deco_scroll_hd.png` at y = 9pt from bottom of TBV_ITEM). */
+.lp-hscroll-bar {
+  position: absolute;
+  right: 8px;
+  bottom: 2px;
+  left: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 14px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.lp-hscroll-bar[data-hidden='true'] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lp-hscroll-bar::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(33, 51, 72, 0.1);
+}
+
+.lp-hscroll-thumb {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(33, 51, 72, 0.34);
+  transition: background-color 0.15s ease;
+  will-change: transform, width;
+}
+
+.lp-hscroll-bar:hover .lp-hscroll-thumb,
+.lp-hscroll-bar[data-dragging='true'] .lp-hscroll-thumb {
+  background: rgba(33, 51, 72, 0.58);
+}
+
+.lp-hscroll-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(33, 51, 72, 0.72);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  transform: translateY(-50%);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+.lp-hscroll-arrow[hidden] {
+  display: none;
+}
+
+.lp-hscroll-arrow:hover {
+  background: rgba(33, 51, 72, 0.92);
+}
+
+.lp-hscroll-prev {
+  left: 4px;
+}
+
+.lp-hscroll-next {
+  right: 4px;
 }
 
 .lp-edit-tile[aria-pressed='true'] {
@@ -1117,6 +1251,7 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   inset: 32% 0 auto;
   display: grid;
   place-items: center;
+  pointer-events: none;
 }
 
 .lp-edit-tile i img {
@@ -1226,6 +1361,8 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   overflow-x: auto;
   background: var(--brown);
   scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .sb-subtab {
@@ -1368,6 +1505,8 @@ body[data-room-mode='edit'] .sb-room-overlay .lp-title {
   overflow-x: auto;
   border-bottom: 1px solid var(--line);
   scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .sb-cat-btn {
@@ -2860,7 +2999,12 @@ button.lp-row {
 .lp-skin-row {
   display: flex;
   flex: none;
+  padding-bottom: 10px;
   overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lp-skin-row button {
@@ -2880,6 +3024,7 @@ button.lp-row {
   width: 100%;
   height: 120px;
   object-fit: contain;
+  pointer-events: none;
 }
 
 .lp-voice-top {
@@ -5485,8 +5630,49 @@ button:disabled {
     border-radius: 0;
   }
 
+  .lp-edit-cats {
+    gap: 0;
+    height: calc(44 * var(--pt));
+    padding: 0;
+  }
+
+  .lp-edit-cats .lp-edit-cat {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .lp-edit-cats img {
+    width: 100%;
+    max-width: calc(38 * var(--pt));
+    height: calc(31 * var(--pt));
+    object-fit: contain;
+  }
+
+  /* 1:1 `RoomEdit.plist` `TBV_ITEM` (`320x149 pt`, 3 cells of `107x149 pt`) & `CTableViewScrollBar` (`y = 9pt`). */
   .lp-edit-strip {
-    height: calc(145 * var(--pt));
+    height: calc(149 * var(--pt));
+  }
+
+  .lp-edit-tile {
+    width: calc(100% / 3);
+    max-width: none;
+  }
+
+  .lp-hscroll-bar {
+    right: calc(8 * var(--pt));
+    bottom: calc(3 * var(--pt));
+    left: calc(8 * var(--pt));
+    height: calc(12 * var(--pt));
+  }
+
+  .lp-hscroll-bar::before {
+    height: calc(3 * var(--pt));
+    background: rgba(0, 0, 0, 0.06);
+  }
+
+  .lp-hscroll-thumb {
+    height: calc(4 * var(--pt));
+    background: rgba(0, 0, 0, 0.22);
   }
 
   .lp-edit-shop {
@@ -7670,8 +7856,11 @@ button:disabled {
   display: flex;
   height: calc(156 * var(--pt));
   overflow-x: auto;
+  overscroll-behavior: contain;
   background: url('/ui_assets/UIImage_hd/garden_edit_bg1.png') center / 100% 100%;
   scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lp-ge-items button {
@@ -7697,6 +7886,7 @@ button:disabled {
   width: calc(75 * var(--pt));
   height: calc(75 * var(--pt));
   object-fit: contain;
+  pointer-events: none;
 }
 
 .lp-ge-items em {
@@ -7705,6 +7895,7 @@ button:disabled {
   left: 50%;
   width: calc(46 * var(--pt));
   translate: -50% 0;
+  pointer-events: none;
 }
 
 .lp-ge-items em img {
@@ -7892,10 +8083,13 @@ button:disabled {
   flex: none;
   gap: calc(10 * var(--pt));
   width: 100%;
-  padding: 0 calc(18 * var(--pt));
+  padding: 0 calc(18 * var(--pt)) calc(14 * var(--pt));
   overflow-x: auto;
+  overscroll-behavior: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lp-atl-cards button {
@@ -7912,6 +8106,7 @@ button:disabled {
   z-index: 1;
   inset: 0;
   background: url('/ui_assets/UIImage_hd/craft_home_frame.png') center / 100% 100%;
+  pointer-events: none;
 }
 
 .lp-atl-cards span {
@@ -7928,6 +8123,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  pointer-events: none;
 }
 
 .lp-atl-cards :is(b, small) {
@@ -11297,7 +11493,11 @@ button:disabled {
   align-items: center;
   height: calc(109 * var(--pt));
   overflow: auto hidden;
+  overscroll-behavior: contain;
   border-top: 1px solid #dfe1e5;
+  scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lp-comic-list[hidden] {
@@ -11317,6 +11517,7 @@ button:disabled {
   position: absolute;
   inset: 0;
   background: url('/ui_assets/UIImage_hd/comic_img_cover.png') center / 100% 100%;
+  pointer-events: none;
 }
 
 .lp-comic-list button[aria-pressed='true']::after {
@@ -11327,6 +11528,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  pointer-events: none;
 }
 
 .lp-comic-list .lp-page-end {
@@ -11600,8 +11802,11 @@ button:disabled {
   height: calc(196 * var(--pt));
   margin: 0 auto;
   overflow-x: auto;
+  overscroll-behavior: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
 }
 
 .lp-chat-pages > div {
@@ -11627,18 +11832,24 @@ button:disabled {
 
 .lp-chat-pages img {
   object-fit: contain;
+  pointer-events: none;
 }
 
 .lp-chat-dots {
   display: flex;
   justify-content: center;
-  gap: calc(6 * var(--pt));
+  align-items: center;
+  gap: calc(2 * var(--pt));
+  height: calc(18 * var(--pt));
 }
 
-.lp-chat-dots i {
-  width: calc(7 * var(--pt));
-  height: calc(7 * var(--pt));
-  background: url('/ui_assets/UIImage_hd/world_deco_navi_off.png') center / contain no-repeat;
+.lp-chat-dots button {
+  width: calc(16 * var(--pt));
+  height: calc(16 * var(--pt));
+  padding: 0;
+  border: 0;
+  background: url('/ui_assets/UIImage_hd/world_deco_navi_off.png') center / calc(7 * var(--pt)) calc(7 * var(--pt)) no-repeat;
+  cursor: pointer;
 }
 
 .lp-chat-dots [data-on] {
@@ -14105,6 +14316,32 @@ button:disabled {
   scrollbar-width: none;
   background: #f5f5f4;
   touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* [S] `NaFaceShop::InitPlist` 0x1b00d68 (`SetVisibleScrollBar(true)`, `SetScrollBarAdjustPos(+10, 0)` on 320pt stage). */
+.lp-face-items-wrap .lp-hscroll-bar {
+  right: 10px;
+  bottom: 2px;
+  left: 10px;
+  height: 10px;
+}
+
+.lp-face-items-wrap .lp-hscroll-bar::before {
+  height: 3px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.lp-face-items-wrap .lp-hscroll-thumb {
+  height: 4px;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.lp-face-items-wrap .lp-hscroll-arrow {
+  width: 18px;
+  height: 30px;
+  border-radius: 6px;
+  font-size: 16px;
 }
 
 .lp-face-items > div {
@@ -14132,6 +14369,7 @@ button:disabled {
 .lp-face-items img {
   max-width: 65px;
   max-height: 50px;
+  pointer-events: none;
 }
 
 .lp-face-items i {

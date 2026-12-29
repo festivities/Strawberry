@@ -36,6 +36,7 @@ import {
 import { REL_FRIENDS, fetchFriendsSync, fetchProfile, sendHeart, type BuddyEntry } from '../net/socialApi';
 import { ChatBar } from './chatBar';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, badge, choose, errorText, esc, icon, keepFocus, tell } from './dom';
+import { bindHScrollStrip, hscrollChromeHtml, roomEditFillerCount } from './hscroll';
 import { petAdopted, petInfo, petWaiting } from './petPopups';
 import { itemArt } from './screens/shop';
 import { shareLink } from './screens/shareLink';
@@ -894,7 +895,10 @@ export class RoomController {
 
   private boxItems(): InteriorInventoryItem[] {
     const kinds = this.editKind ? [this.editKind] : EDIT_GROUPS[this.editGroup].kinds.map(([id]) => id);
-    return kinds.length ? this.inventory.filter((it) => kinds.includes(it.categoryCode)) : this.inventory;
+    if (!kinds.length) return this.inventory;
+    // Cherry maps room music players (`RUMP*`) to `UENVI`, so show them under Audio (`UPLAYER`) too.
+    const expanded = kinds.includes('UPLAYER') ? [...kinds, 'UENVI'] : kinds;
+    return this.inventory.filter((it) => expanded.includes(it.categoryCode));
   }
 
   /** `RoomEdit.plist`: the bottom bar with the drawer of things or the slots above it. */
@@ -910,6 +914,7 @@ export class RoomController {
       const rows = this.boxItems();
       const shown = rows.slice(0, this.editShown);
       const picture = (cd: string) => itemArt(cd, this.deps.cdnHost());
+      const fillers = shown.length >= rows.length ? roomEditFillerCount(rows.length) : 0;
       panel = `
         <nav class="lp-edit-cats" data-keep="edit-cats">
           ${
@@ -919,14 +924,21 @@ export class RoomController {
               : EDIT_GROUPS.map((g, i) => `<button class="lp-edit-cat" type="button" data-group="${i}" aria-pressed="${i === this.editGroup}" aria-label="${g.label}">${ui(`interior_deco_${g.icon}${i === this.editGroup ? '_on' : ''}`)}</button>`).join('')
           }
         </nav>
-        <div class="lp-edit-strip" data-keep="edit-items-${this.editGroup}-${this.editKind}">
-          ${shown
-            .map(
-              (it) => `<button class="lp-edit-tile" type="button" data-place-seq="${esc(it.seq)}" data-item="${esc(it.cd)}" aria-pressed="${inUse.has(it.seq)}" aria-label="${esc(it.cd)}">
-                ${picture(it.cd)}${inUse.has(it.seq) ? `<i>${ui('common_flag_inuse_interior')}</i>` : ''}</button>`,
-            )
-            .join('') || '<p class="sb-empty">Empty</p>'}
-          ${shown.length < rows.length ? '<i class="lp-edit-more"></i>' : ''}
+        <div class="lp-edit-strip-wrap">
+          <div class="lp-edit-strip" data-keep="edit-items-${this.editGroup}-${this.editKind}">
+            ${shown
+              .map(
+                (it) => `<button class="lp-edit-tile" type="button" data-place-seq="${esc(it.seq)}" data-item="${esc(it.cd)}" aria-pressed="${inUse.has(it.seq)}" aria-label="${esc(it.cd)}">
+                  ${picture(it.cd)}${inUse.has(it.seq) ? `<i>${ui('common_flag_inuse_interior')}</i>` : ''}</button>`,
+              )
+              .join('')}
+            ${Array.from(
+              { length: fillers },
+              () => `<button class="lp-edit-tile lp-edit-blank" type="button" data-edit-shop-blank aria-label="SHOP">${ui('common_deco_blank')}</button>`,
+            ).join('')}
+            ${shown.length < rows.length ? '<i class="lp-edit-more"></i>' : ''}
+          </div>
+          ${hscrollChromeHtml('Room items')}
         </div>`;
     } else if (this.editPanel) {
       // Which text belongs to which [S] `NaMyRoomPresetLayer::SetUI` 0x1eeea20.
@@ -1275,16 +1287,23 @@ export class RoomController {
       const found = this.inventory.find((x) => x.seq === b.dataset.placeSeq);
       if (found) void this.placeInventoryItem(found);
     });
+    click('[data-edit-shop-blank]', () => void this.goShopping());
     click('[data-preset]', (b) => void this.usePreset(Number(b.dataset.preset)));
     click('[data-preset-x]', (b) => void this.deletePreset(Number(b.dataset.presetX)));
+    const stripWrap = host.querySelector<HTMLElement>('.lp-edit-strip-wrap');
+    const strip = host.querySelector<HTMLElement>('.lp-edit-strip');
+    if (stripWrap && strip) bindHScrollStrip(stripWrap, strip);
     const end = host.querySelector('.lp-edit-more');
     if (end) {
-      const watch = new IntersectionObserver((es) => {
-        if (!es.some((e) => e.isIntersecting)) return;
-        watch.disconnect();
-        this.editShown += EDIT_PAGE;
-        this.renderOverlay();
-      });
+      const watch = new IntersectionObserver(
+        (es) => {
+          if (!es.some((e) => e.isIntersecting)) return;
+          watch.disconnect();
+          this.editShown += EDIT_PAGE;
+          this.renderOverlay();
+        },
+        { root: strip, rootMargin: '0px 140px 0px 0px' },
+      );
       watch.observe(end);
     }
 
