@@ -73,6 +73,8 @@ export interface GatherStatusInfo {
 export interface FootprintPadState {
   viewIcon: boolean;
   newCount: number;
+  /** The newest visitor's picture, for the owner. */
+  photo?: string;
   resetUnix: number;
 }
 
@@ -248,6 +250,7 @@ export function decodeFootprintIcon(buf: Uint8Array | null): FootprintPadState {
   return {
     viewIcon: pbFirstNumber(buf, 1, 0) !== 0,
     newCount: pbFirstNumber(buf, 2, 0),
+    photo: pbFirstString(pbFirstBytes(buf, 3) ?? new Uint8Array(), 4, ''),
     resetUnix: pbFirstNumber(buf, 4, 0),
   };
 }

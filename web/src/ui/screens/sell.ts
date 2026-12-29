@@ -16,7 +16,6 @@ interface Sale {
   price: number;
   /** Worn, or standing in a room: shown, but the server refuses the whole sale over one such piece. */
   inUse?: boolean;
-  dyed?: boolean;
   /** Its category: the slot of clothes, the server's code of furniture. */
   type?: string;
 }
@@ -28,7 +27,7 @@ const load = {
     const worn = new Set(me.items.map((i) => i.cd));
     return (
       all.inventoryList
-        .map((i) => ({ code: i.itemCode, seq: i.invenSeq, price: i.price, dyed: i.dyeType > 0, type: itemSlot(i.itemCode) }))
+        .map((i) => ({ code: i.itemCode, seq: i.invenSeq, price: i.price, type: itemSlot(i.itemCode) }))
         // Parts of the face are not offered [S] `CNaClosetDelLayer::SetItemList` 0x20434ec.
         .filter((r) => !['HE', 'EB', 'EY', 'NO', 'MO'].includes(r.type))
         .map((r) => ({ ...r, inUse: worn.has(r.code) }))
@@ -53,19 +52,6 @@ const CLOTHES = [
 ] as const;
 const inClothes = (type: string, at: number): boolean => at === 0 || (at === 1 ? !CLOTHES.some(([, , slots]) => slots.split(' ').includes(type)) : CLOTHES[at][2].split(' ').includes(type));
 
-/**
- * All but one of each thing, for "Organize" [S] `CDressInvenV15::GetOverlapInvenSortList` 0x196c550. What is in use or was
- * dyed is never picked by itself.
- */
-export function excess<T extends Sale>(rows: readonly T[]): T[] {
-  const byCode = new Map<string, T[]>();
-  for (const r of rows) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
-  return [...byCode.values()].flatMap((same) => {
-    const spare = same.filter((r) => !r.inUse && !r.dyed);
-    return spare.length === same.length ? spare.slice(1) : spare;
-  });
-}
-
 /** In hundreds, one after the other [S] `ReqDeleteAndRecyclingSelectItems` 0x2042fb0: the server refuses a longer list whole. */
 export async function sell(kind: Kind, rows: Sale[]): Promise<void> {
   for (let i = 0; i < rows.length; i += 100) {
@@ -77,12 +63,11 @@ export async function sell(kind: Kind, rows: Sale[]): Promise<void> {
   }
 }
 
-const TIP = 'strawberry.recycle-tip';
-
 /**
  * Sells owned things back for Gems [S] `ClosetEdit.plist`, `InteriorItemDelete.plist`, `CNaClosetDelLayer::CButtonHandler`
  * 0x204442c: the button first opens the list of what was chosen (`NaRecycleListLayer`, `RecycleList.plist`), and sells once it
- * is open. With nothing chosen and more than one of something, "Organize" chooses the rest (`CheckBtnState` 0x1fe8f0c).
+ * is open. The Closet's "Organize" for things owned twice is not built: Cherry's Closet has each thing once, and Room Deco has no
+ * such button in the original.
  */
 export const sellScreen = (kind: Kind, sold: () => void): Screen => ({
   title: 'RECYCLE',
@@ -90,7 +75,7 @@ export const sellScreen = (kind: Kind, sold: () => void): Screen => ({
   async draw(body, host) {
     body.innerHTML = `
       <nav class="lp-edit-cats"></nav><div class="lp-shop-grid lp-grow"></div>
-      <div class="lp-recycle-footer"><span></span><button class="lp-closet-save" type="button" disabled><i></i><b></b></button></div>`;
+      <div class="lp-recycle-footer"><span></span><button class="lp-closet-save" type="button" disabled>RECYCLE<b></b></button></div>`;
     const sheet = body.closest<HTMLElement>('.lp-screen')!;
     const bar = body.querySelector<HTMLElement>('.lp-edit-cats')!;
     const grid = body.querySelector<HTMLElement>('.lp-shop-grid')!;
@@ -99,18 +84,14 @@ export const sellScreen = (kind: Kind, sold: () => void): Screen => ({
     const picked = new Set<Sale>();
     let rows: Sale[] = [];
     let shown: Sale[] = [];
-    let extra: Sale[] = [];
     let list: HTMLElement | null = null;
     let group = 0;
     let type = '';
     let animal = false;
 
     const count = () => {
-      const organize = !list && !picked.size && extra.length > 0;
-      const sum = [...(organize ? extra : picked)].reduce((n, r) => n + r.price, 0);
-      total.innerHTML = `${art('/ui_assets/UIImage_hd/gachaplay_deco_gem.png')}${sum.toLocaleString()}`;
-      button.disabled = !organize && !picked.size;
-      button.querySelector('i')!.textContent = organize ? 'Organize' : 'RECYCLE';
+      total.innerHTML = `${art('/ui_assets/UIImage_hd/gachaplay_deco_gem.png')}${[...picked].reduce((n, r) => n + r.price, 0).toLocaleString()}`;
+      button.disabled = !picked.size;
       button.querySelector('b')!.textContent = picked.size ? String(picked.size) : '';
     };
     const mark = (r: Sale, el: Element) => {
@@ -197,16 +178,12 @@ export const sellScreen = (kind: Kind, sold: () => void): Screen => ({
     });
     const read = async () => {
       rows = await load[kind](host.game.aid());
-      extra = excess(rows);
       picked.clear();
       count();
       showGrid();
     };
     button.addEventListener('click', guard(async () => {
-      if (!list) {
-        if (!picked.size) extra.forEach((r) => picked.add(r));
-        return openList();
-      }
+      if (!list) return openList();
       try {
         await whileBusy(() => sell(kind, [...picked]));
         toast('Recycle \ncomplete.');
@@ -223,22 +200,5 @@ export const sellScreen = (kind: Kind, sold: () => void): Screen => ({
     await read();
     animal = kind === 'closet' && rows.some((r) => r.inUse && isAnimalOnly(r.code));
     showBar();
-    if (extra.length) showTip(sheet);
   },
 });
-
-/** Once, how Organize works (`RecycleOverlapTooltip.plist`, strings 1286 and 1287). */
-function showTip(sheet: HTMLElement): void {
-  try {
-    if (localStorage.getItem(TIP)) return;
-    localStorage.setItem(TIP, '1');
-  } catch {
-    return;
-  }
-  const tip = document.createElement('button');
-  tip.type = 'button';
-  tip.className = 'lp-sell-tip';
-  tip.innerHTML = `<span>${art('/ui_assets/UIImage_hd/recycle_tooltip_img01.png')}You can select items and recycle them individually.</span><span>If you have more than 1 of any item, all excess items will be automatically selected.${art('/ui_assets/UIImage_hd/recycle_tooltip_img02.png')}</span>`;
-  tip.addEventListener('click', () => tip.remove());
-  sheet.append(tip);
-}

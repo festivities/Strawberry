@@ -18,7 +18,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `3151496` (since 2026-12-29 14:00); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `0848fa4` (since 2026-12-29 15:15); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - The gate is green: Go race tests, 129 Vitest tests. Nothing runs in the lab, and no IDA copy is left.
 - New in that build: Face Shop tickets, the Face Shop's three steps (`ui/faceShop.ts`), Room Deco as in the original, room floors, What's NEW with feed and bell. How the original does each is in REFERENCE, "Room Deco, Face Shop tickets, What's NEW".
 - **The owner wants the original's behaviour: ask BEFORE deviating, never decide it alone.** They noticed, and asked why.
@@ -26,7 +26,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 
 **Fixed 2026-12-29, live in `3151496`, not tried in a browser by us; pages opened before need a reload:** Recycle with more than 100 things sold nothing: Cherry refuses such a list whole (`maxShopBatch`), and the player only saw the general error. It now goes in hundreds, as the app's do (REFERENCE, "Recycle"), and the button rests during a sale (`ui/screens/sell.ts`). Nobody lost anything by it: a refused list takes no item.
 
-**Built 2026-12-29, not live yet** (tried in the lab as two players, phone and desktop):
+**Built 2026-12-29, live as `0848fa4`** (tried in the lab as two players, phone and desktop):
 - **Comments of the Diary** had never opened once there was one (wrong field names), and **deleting one's own entry** never worked, though it said so (wrong address). Now one page for an entry as in the original, with stickers, comments and their menus. Three players reported this and the Reset button.
 - **Closet Reset** asks as in the original; before, it only went back to the last save, so it seemed dead right after one.
 - **Recycle** shows the list of what was chosen, the loading ring and the toast; its bar stays in place while the things scroll.
@@ -38,7 +38,8 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - **Several accessories at once** (`avatar/equip.ts`): the Closet took off everything of the same kind; now the place on the body decides, as in the original. Worn clothes come off with a second tap.
 - **What's NEW and Today's Best** cell by cell: shared card, sizes, whole pictures, stickers, event times, the bell's number; the list shown last comes back. Today's Best opens the entry, not the whole Diary, and has its banner.
 - **Diary tabs** (`diary.ts`, `guestbook.ts`, `diaryProfile.ts`): head that the page slides over, sheet of the head, unread number, New Message and Reply pages, Profile tab with pictures, buttons and wish list, album, empty pages, Diary Intro Settings, Design, Received Hearts. Lists load on by themselves.
-- **Recycle:** the category bars, four or three to a row, what is in use shown with its flag, Organize.
+- **Recycle:** the category bars, four or three to a row, what is in use shown with its flag. Build `0848fa4` also had "Organize" for furniture, which the original has not; removed after it.
+- After `0848fa4`: the bubble over the Footprint Pad, "Reply" in one's own Guestbook only, wish lists of others only while something on them is on sale.
 - Not tried: the share sheet and the camera of a real phone; pictures on the Profile tab (nobody in the lab has any).
 - Left out: "Share Diary" answers "This feature is not offered." (Cherry makes no links to a Diary); Hearts for profile pictures (Cherry keeps none); pinch zoom steps and LINE Camera (owner, 2026-12-29: ignore).
 

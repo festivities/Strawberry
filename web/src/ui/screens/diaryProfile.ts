@@ -48,7 +48,7 @@ export async function profileTab(page: HTMLElement, host: ScreenHost, aid: strin
           .map(([key, label, value]) => `<div title="${label}">${icon(`diary_profile_icon_${key}`)}<span>${esc(value)}</span></div>`)
           .join('')}</div>
         ${
-          own || wishes.length
+          own || wishes.some((w) => w.selling) // another player's list shows while something on it is on sale [S] `NaWishListCell::setMode` 0x1d645a4
             ? `<section class="lp-dp-wishes"><header><h3>WISH LIST</h3>${own ? '<button type="button" data-act="wishes">Edit</button>' : ''}</header>${
                 wishes.length
                   ? `<div>${wishes.map((w) => `<figure><span>${itemArt(w.itemCode, host.game.cdnHost())}${w.selling ? '' : uiArt('diary_wishlist_img_soldout')}</span>${own || !w.selling ? '' : `<button type="button" data-act="gift">${uiArt('diary_wishlist_icon_gift')}Gift</button>`}</figure>`).join('')}</div>`

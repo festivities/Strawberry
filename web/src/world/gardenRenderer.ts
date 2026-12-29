@@ -110,6 +110,13 @@ export class GardenRenderer extends IsoView {
   private readonly gathering = new EffectSet(this.cache, () => this.cdnHost, 'ncraft_effect.aniproj', 'ncraft_effect/');
   private readonly wallpaper = new Wallpaper(this.cache, () => this.cdnHost);
   private buttons: GardenButton[] = [];
+  private readonly icons = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
+  private pad: { count: number; photo: string } | null = null;
+  /** Whose picture the owner's bubble holds; without one it keeps its blank face. */
+  private photo = '';
+  private padTouchedAt = -Infinity;
+  private stamp: { owner: string; start: number } | null = null;
+  private readonly count = new Map<string, HTMLImageElement>();
   private readonly buttonArt = new Map<string, EffectSet>();
 
   constructor(canvas: HTMLCanvasElement, cb: GardenRendererCallbacks) {
@@ -214,6 +221,87 @@ export class GardenRenderer extends IsoView {
       ctx.restore();
       this.addHitBox(x - 28 * pt, y - 28 * pt, 56 * pt, 56 * pt, () => this.cb.onButton(b));
     }
+  }
+
+  /**
+   * What stands over the Footprint Pad [S] `NaGardenInNpcFootSteps::ShowAnimationButton` 0x1f4961c: a foot for a visitor
+   * (`count` 0), the newest visitor's picture and the number of new Footprints for the owner, or nothing.
+   */
+  setPad(pad: { count: number; photo: string } | null): void {
+    if (pad?.count && pad.photo !== this.photo) {
+      this.photo = pad.photo;
+      if (pad.photo) this.icons.replace('foot_stamp_node.png', pad.photo, 90);
+      else this.icons.replace('foot_stamp_node.png', animationUrl('icon_effect/foot_stamp_node.png'));
+    }
+    this.pad = pad;
+  }
+
+  /** Footprints were left [S] `PlayFootStampSuccessAction` 0x1f488a0: a mark over the owner, and the player jumps. */
+  stamped(owner: string): void {
+    this.stamp = { owner, start: performance.now() };
+    this.playAction(this.localAid, 16);
+    this.notice('glad');
+  }
+
+  private countArt(name: string): HTMLImageElement {
+    let img = this.count.get(name);
+    if (!img) {
+      this.count.set(name, (img = new Image()));
+      img.src = `/ui_assets/UIImage_hd/homenew_visiterballoon_${name}.png`;
+    }
+    return img;
+  }
+
+  /** 40 points wide whatever the zoom, its foot on the spot the pad names [S] `CreateAnimationButton` 0x18759c8. */
+  private drawPad(ctx: CanvasRenderingContext2D, now: number): void {
+    const o = this.pad && this.npcs.find((n) => n.npc.npcIndex === NPC_FOOTPRINTS);
+    const info = o && this.sprites.get(o.code, o.dir)?.info;
+    if (!this.pad || !o || !info) return;
+    const c = this.tilePx(o.tx, o.ty);
+    const corner = interiorCorner(info, c.px, c.py);
+    const tiles = info.sizeX + info.sizeY;
+    const at = info.icon?.[o.dir] ?? { x: tiles * 20 + 10, y: tiles * 20 + 10 + info.height };
+    const p = this.toScreen(corner.left + at.x, corner.bottom + at.y);
+    const { pt } = this;
+    // A touch squeezes it: 0.8, 1.1, 0.94 and back [S] `NaAniButton::ccTouchBegan` 0x20c3ca0.
+    const steps = [[0, 1], [150, 0.8], [300, 1.1], [400, 0.94], [500, 1]];
+    const t = now - this.padTouchedAt;
+    const i = steps.findIndex(([ms]) => t < ms);
+    const squeeze = i < 1 ? 1 : steps[i - 1][1] + ((steps[i][1] - steps[i - 1][1]) * (t - steps[i - 1][0])) / (steps[i][0] - steps[i - 1][0]);
+    ctx.save();
+    ctx.translate(p.x, p.y - 20 * pt);
+    ctx.scale(pt / 2, pt / 2);
+    ctx.save();
+    ctx.scale(squeeze, squeeze);
+    this.icons.draw(ctx, this.pad.count ? '61_footstamp_visitor_r' : '60_footstamp_r', now);
+    ctx.restore();
+    if (this.pad.count) this.drawCount(ctx, this.pad.count);
+    ctx.restore();
+    this.addHitBox(p.x - 20 * pt, p.y - 40 * pt, 40 * pt, 40 * pt, () => {
+      this.padTouchedAt = performance.now();
+      this.use(o.npc);
+    });
+  }
+
+  /** `HomeNew_VisiterBalloon_count.plist`, up to 99+; at least 19 points wide [S] `AttachUnknownCount` 0x20c33bc. */
+  private drawCount(ctx: CanvasRenderingContext2D, count: number): void {
+    const [bg, digits, plus] = ['numbg', 'num', 'numplus'].map((n) => this.countArt(n));
+    if (!bg.naturalWidth || !digits.naturalWidth) return;
+    const text = String(Math.min(count, 99));
+    const one = digits.naturalWidth / 10;
+    const long = text.length * one + (count > 99 ? plus.naturalWidth : 0);
+    const w = Math.max(38, long + 20);
+    const [left, top] = [10, -10 - 32];
+    // Its two halves stay round while the middle grows.
+    ctx.drawImage(bg, 0, 0, 19, 32, left, top, 19, 32);
+    ctx.drawImage(bg, 18, 0, 2, 32, left + 19, top, w - 38, 32);
+    ctx.drawImage(bg, 19, 0, 19, 32, left + w - 19, top, 19, 32);
+    let x = left + (w - long) / 2;
+    for (const d of text) {
+      ctx.drawImage(digits, Number(d) * one, 0, one, 32, x, top, one, 32);
+      x += one;
+    }
+    if (count > 99 && plus.naturalWidth) ctx.drawImage(plus, x, top);
   }
 
   setLocalActor(aid: string, name: string, appearance: AvatarAppearance, tx: number, ty: number): void {
@@ -427,7 +515,19 @@ export class GardenRenderer extends IsoView {
       const p = this.toScreen(float?.px ?? game.at.px, float?.py ?? game.at.py);
       if (float) this.drawLine(ctx, this.actors.get(this.localAid), float);
       game.play.draw(ctx, this.width, this.height, now, { ...p, top: this.toScreen(0, game.at.top).y }, this.scale);
-    } else this.drawButtons(ctx, now);
+    } else {
+      this.drawPad(ctx, now);
+      this.drawButtons(ctx, now);
+    }
+    const owner = this.stamp && this.actors.get(this.stamp.owner);
+    if (this.stamp && owner) {
+      const p = this.toScreen(owner.px, owner.py + 190);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      this.icons.draw(ctx, '62_foot_stamp_get_quest', now - this.stamp.start, false);
+      ctx.restore();
+    }
     this.moveFish(now);
   }
 

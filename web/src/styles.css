@@ -6756,45 +6756,6 @@ button:disabled {
   width: calc(46 * var(--pt));
 }
 
-/* RecycleOverlapTooltip.plist */
-.lp-sell-tip {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: calc(110 * var(--pt)) 0 0;
-  background: rgba(0, 0, 0, 0.78);
-  color: #fff;
-  font-size: calc(14 * var(--pt));
-  text-align: left;
-}
-
-.lp-sell-tip span {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--pt));
-  padding-right: calc(18 * var(--pt));
-}
-
-.lp-sell-tip span:last-child {
-  align-items: flex-start;
-  padding: 0 0 0 calc(18 * var(--pt));
-}
-
-.lp-sell-tip img {
-  width: calc(115 * var(--pt));
-}
-
-.lp-sell-tip span:last-child img {
-  width: calc(100 * var(--pt));
-}
-
-.lp-recycle-footer .lp-closet-save i {
-  font-style: normal;
-}
-
 /* ClosetEdit.plist L_RECYCLE; RecycleList.plist, RecycleListCell.plist */
 .lp-screen-body:has(> .lp-recycle-footer) {
   overflow: hidden;

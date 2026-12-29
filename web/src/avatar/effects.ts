@@ -19,6 +19,19 @@ export function paintPiece(ctx: CanvasRenderingContext2D, d: AnDrawCmd, img: HTM
   ctx.restore();
 }
 
+async function cutDisc(img: HTMLImageElement, size: number): Promise<HTMLImageElement> {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.arc(size / 2, size / 2, size / 2, 0, 2 * Math.PI);
+  ctx.clip();
+  ctx.drawImage(img, 0, 0, size, size);
+  const out = new Image();
+  out.src = canvas.toDataURL();
+  await out.decode();
+  return out;
+}
+
 export function listedPictures(xml: string, file: string): Map<string, string> {
   const folder = file.slice(0, file.lastIndexOf('/') + 1);
   const found = new Map<string, string>();
@@ -81,9 +94,13 @@ export class EffectSet {
     return null;
   }
 
-  /** Shows the picture at `path` in place of the one the symbols name. */
-  replace(name: string, path: string): void {
-    void this.cache.fetchBuffer(resolveAssetUrl(path, this.cdn())).then((b) => decodePng(new Uint8Array(b))).then((img) => this.images.set(name, img), () => undefined);
+  /** Shows the picture at `path` in place of the one the symbols name; as a disc of `disc` pixels when given. */
+  replace(name: string, path: string, disc = 0): void {
+    void this.cache
+      .fetchBuffer(resolveAssetUrl(path, this.cdn()))
+      .then((b) => decodePng(new Uint8Array(b)))
+      .then((img) => (disc ? cutDisc(img, disc) : img))
+      .then((img) => this.images.set(name, img), () => undefined);
   }
 
   /** Whether these symbols can be drawn whole; starts loading what is missing. A picture that is not served counts as there. */

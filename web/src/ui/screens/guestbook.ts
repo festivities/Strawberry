@@ -7,7 +7,8 @@ import { donePage, NOT_SAVED } from './diaryWrite';
 import type { Screen, ScreenHost } from './host';
 import { when } from './shareCard';
 
-/** What the menu of a message offers [S] `ShowDiaryGuestBookMenu` 0x1ea9964. The server takes answers from the owner and the writer only. */
+/** What the menu of a message offers [S] `ShowDiaryGuestBookMenu` 0x1ea9964. The original
+ * offers Write Back to everyone but the writer; the server refuses it from others than the owner, so they do not see it. */
 export function guestMenu(writer: string, owner: string, me: string): string[] {
   if (writer === me) return ['Copy Text', 'Delete Message'];
   return owner === me ? ['Copy Text', 'Report Message', 'Delete Message', 'Write Back'] : ['Copy Text', 'Report Message'];
@@ -22,11 +23,12 @@ const answer = (r: GuestbookReply, menu: boolean): string => `
     ${menu ? `<button class="lp-guest-more" type="button" data-act="more" aria-label="More: ${esc(r.replyNickname)}">${uiArt('diary_guestbook_replybtn_more')}</button>` : ''}</section>`;
 
 /** `Diary2Guestbook_cell2.plist`, `_cell3` for a secret message, `_cell_reply` for the answers. */
-const row = (g: GuestbookRow, canAnswer: boolean, menu = true): string => `
+/** "Reply" stands under a message in one's own Guestbook until it has an answer [S] `NaDiaryGuestBookCell::InitReplyUI` 0x1d7fbd4. */
+const row = (g: GuestbookRow, own: boolean, menu = true): string => `
   <article class="lp-guest" data-no="${esc(g.guestHistNo)}">
     <button class="lp-guest-body" type="button" data-act="who" aria-label="${esc(g.guestNickname)}">${whole(g.guestWholeProfile)}</button>
     <div><b>${g.secret ? uiArt('diary_guestbook_ic_secret') : ''}${esc(g.guestNickname)}</b><time>${esc(when(g.regYmdt))}</time>${g.secret ? '<small>Secret Message</small>' : ''}<p>${esc(g.content)}</p>
-      ${canAnswer ? `<button class="lp-guest-reply" type="button" data-act="answer">${uiArt('diary_guestbook_ic_reply')}Reply</button>` : ''}</div>
+      ${own && !g.reply?.length ? `<button class="lp-guest-reply" type="button" data-act="answer">${uiArt('diary_guestbook_ic_reply')}Reply</button>` : ''}</div>
     ${menu ? `<button class="lp-guest-more" type="button" data-act="more" aria-label="More: ${esc(g.guestNickname)}">${uiArt('diary_guestbook_more')}</button>` : ''}
     ${(g.reply ?? []).map((r) => answer(r, menu)).join('')}
   </article>`;
@@ -92,7 +94,7 @@ export async function guests(page: HTMLElement, host: ScreenHost, owner: string,
     const [first, mine] = await Promise.all([guestbook(owner), fetchProfile(me)]);
     let { items, lastData } = first;
     if (owner === me) void guestbookRead(owner).then(seen, () => undefined);
-    const rows = (list: readonly GuestbookRow[]) => `${list.map((g) => row(g, owner === me || g.guestAvtNo === me)).join('')}${lastData ? '' : RING}`;
+    const rows = (list: readonly GuestbookRow[]) => `${list.map((g) => row(g, owner === me)).join('')}${lastData ? '' : RING}`;
     page.innerHTML = `
       <div class="lp-guest lp-guest-write"><span class="lp-guest-body">${whole(mine.wholeBody)}</span><div><b>${esc(mine.name)}</b><button type="button" data-act="write">Write your message here.</button></div></div>
       ${items.length ? rows(items) : emptyList('diary_no_contents_guestbook', `There are no messages \nin this guestbook yet.${owner === me ? '' : ' \nBe the first to write one!'}`)}`;

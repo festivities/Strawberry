@@ -117,4 +117,12 @@ describe('item animations', () => {
       { dir: 3, depth: 0, x: 57.5, y: 101, symbol: 'IA_13' },
     ]);
   });
+
+  it('reads where a button over an item stands', () => {
+    const spot = '1;90;100;90;69;91;68;90;101;0;0;0;';
+    const item = (version: number, rest: string) => parseInteriorInfo(`0;1;${version};128;2;2;${'0;'.repeat(35)}0;0;0;${rest}`)!.icon;
+    expect(item(3, spot)).toEqual([{ x: 90, y: 100 }, { x: 90, y: 69 }, { x: 91, y: 68 }, { x: 90, y: 101 }]);
+    expect(item(3, '0;0;0;0;')).toBeNull();
+    expect(item(0, spot)).toBeNull(); // older files end before it
+  });
 });

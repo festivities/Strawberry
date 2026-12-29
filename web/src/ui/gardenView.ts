@@ -16,6 +16,7 @@ import {
   type GatherStatusInfo,
 } from '../net/gardenWs';
 import { itemAssetBasePath } from '../avatar/itemcode';
+import { when } from './screens/shareCard';
 import { fetchProfile, resolveProfilePhotoUrl, sendHeart, type BadgeInfos } from '../net/socialApi';
 import { resolveAssetUrl } from '../net/urls';
 import { art, backButton, errorText, esc, icon, keepFocus } from './dom';
@@ -48,11 +49,6 @@ export interface GardenControllerDeps {
   onNeighborCall: () => void;
   badges: () => BadgeInfos;
   questBadge: () => boolean;
-}
-
-function formatElapsed(sec: number): string {
-  const days = Math.floor(sec / 86400);
-  return days < 1 ? 'Today' : days === 1 ? '1 day ago' : `${days} days ago`;
 }
 
 function footprintWait(resetUnix: number): string {
@@ -167,6 +163,7 @@ export class GardenController {
           const spawnY = isOwner ? 39 : 36;
           this.arrived = true;
           this.renderer?.dropHost();
+          this.renderer?.setPad(null);
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
           if (!isOwner) this.renderer?.playAction(this.selfAid, 68); // a visitor says hello (`SetAvatarDefaultSpawn` 0x1f47704)
@@ -188,6 +185,7 @@ export class GardenController {
           this.gatherInfos = relay.gatherInfos;
           this.showFish();
           this.footprintPad = relay.footprint;
+          this.showPad();
           const isOwner = this.ownerAid === this.selfAid;
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.syncRemoteActors(
@@ -221,6 +219,7 @@ export class GardenController {
         },
         onFootprintUpdate: (pad) => {
           this.footprintPad = pad;
+          this.showPad();
           this.renderOverlay();
         },
         onBalanceRefresh: () => {
@@ -415,20 +414,30 @@ export class GardenController {
     soundEngine.setGardenRecord(base ? `${base}/BGM.ogg` : '');
   }
 
+  /** The bubble over the Footprint Pad: for a visitor until they left theirs, for the owner while there are new ones. */
+  private showPad(): void {
+    const { viewIcon, newCount, photo = '' } = this.footprintPad;
+    const own = this.ownerAid === this.selfAid;
+    this.renderer?.setPad(viewIcon && (!own || newCount > 0) ? { count: own ? newCount : 0, photo: own && photo ? `/${photo.replace(/^\//, '')}` : '' } : null);
+  }
+
   private async handleFootprintAction(): Promise<void> {
     if (!this.client || !this.ownerAid) return;
     try {
       const res = await this.client.interactFootprints(this.ownerAid);
-      this.footprintPad = res.pad;
-      if (this.ownerAid === this.selfAid) {
+      const own = this.ownerAid === this.selfAid;
+      // The list shows them all, so none is new any more [S] `NaGardenInNpcFootSteps::MsgProc` 0x1fbc824.
+      this.footprintPad = own ? { ...res.pad, viewIcon: false, newCount: 0 } : res.pad;
+      this.showPad();
+      if (own) {
         this.footprintModalRows = res.list;
         void this.loadVisitorPhotos(res.list);
         this.renderOverlay();
         return;
       }
       if (res.result === 0) {
-        this.setNotice('ok', `${this.selfName} has left Footprints!`);
-        this.renderer?.notice('glad');
+        this.renderer?.stamped(this.ownerAid);
+        this.renderOverlay();
       } else if (res.result === FOOTPRINT_ALREADY_LEFT) {
         this.setNotice('err', footprintWait(res.pad.resetUnix));
       } else {
@@ -634,7 +643,7 @@ export class GardenController {
                         <button class="lp-visit-heart" type="button" aria-label="Give Hearts" data-fp-heart="${esc(row.aid)}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button>
                         <div class="lp-visit-info">
                           <strong>${esc(row.name)}</strong>
-                          <small>${esc(formatElapsed(row.elapsedSec))}</small>
+                          <small>${esc(when(String(Date.now() - row.elapsedSec * 1000)))}</small>
                         </div>
                         <button class="lp-visit-go" type="button" aria-label="Visit ${esc(row.name)}" data-visit-aid="${esc(row.aid)}" data-visit-name="${esc(row.name)}">${art('/ui_assets/UIImage_hd/homenew_visiterpopup_btn_visit01.png')}</button>
                       </div>
