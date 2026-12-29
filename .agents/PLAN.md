@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30, 03:30 (`2662106` live; handoff initiated).
+Last revision: 2026-12-30, 03:44 (`470585b` live; handoff initiated).
 
 ---
 
@@ -10,7 +10,7 @@ Last revision: 2026-12-30, 03:30 (`2662106` live; handoff initiated).
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
 
-### HANDOFF INITIATED — 2026-12-30, 03:30 (`2662106` live: Closet 1:1, Room Music/Wallpapers, Scrollbars, ChatBar, Square Spawn Fix — wait for the owner)
+### HANDOFF INITIATED — 2026-12-30, 03:44 (`470585b` live: Closet 1:1, Room Music/Wallpapers, Scrollbars, ChatBar, Square Spawn & Entry Fixes — wait for the owner)
 
 **Resume here.**
 1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
@@ -18,13 +18,13 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Note: read-only Cherry DB/log authorization was granted per-session only — ask again if a new question needs Cherry logs/DB.)
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `2662106` (deployed 2026-12-30 03:27, externally verified `200` on `/`, `index-C6zCvE_-.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`); this handoff commit touches only `.agents/{PLAN,HISTORY}.md`. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `470585b` (deployed 2026-12-30 03:43, externally verified `200` on `/`, `index-CQJ465_8.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`); this handoff commit touches only `.agents/PLAN.md`. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - **Asset minimalism verified live:** production serves only the APK-bundled `avatar-data` (~8.7 MB) and APK-only `ui` subset (~4.7 MB, 335 files + `preview.jpg`, no `sound-dir`); everything else (patcher UI, sounds, items, animations, maps, `/cherry/*`, `/lineplay/*`) is served by Cherry. Zero assets were added to the server or repo in this session.
-- **Gate green:** `scripts/gate.ps1` passes (`check-repo`, `gofmt`, `go vet`, Go race tests, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`, `tsc --noEmit`, 52 files / 181 Vitest tests, Vite build). Nothing runs in the lab, no background tasks are active, and no IDA `.i64` copy is left (only the old 2026-12-27 crash folder in `ida\`, untouched). Charlotte has only the owner's live `tab-1` open — never touch, click, or reload it without explicit approval.
-- **Cherry's half of the shared links** (`af03cc3`, setting `links.web-url`) was not checked this session; until Cherry deploys it, Share Diary and Share Your Room say "This feature is not offered." while incoming links already work in Strawberry. No question to Cherry is open.
+- **Gate green:** `scripts/gate.ps1` passes (`check-repo`, `gofmt`, `go vet`, Go race tests, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`, `tsc --noEmit`, 52 files / 182 Vitest tests, Vite build). Nothing runs in the lab, no background tasks are active, and no IDA `.i64` copy is left (only the old 2026-12-27 crash folder in `ida\`, untouched). Charlotte has only the owner's live `tab-1` open — never touch, click, or reload it without explicit approval.
+- **Cherry's half of the shared links** (`af03cc3`, setting `links.web-url`) was not checked this session; until Cherry deploys it, Share Diary and Share Your Room say "This feature is not offered." while incoming links already work in Strawberry. For Cherry's staff Geography "Unknown" country issue on web players, the owner was given a prompt for Cherry's agent (Cherry records raw loopback `127.77.0.x` in `player_ips` instead of reading Strawberry's `X-Strawberry` `ip=` on loopback HTTP sessions). Strawberry needs no changes there unless Cherry asks for a different header.
 - **Players who reported faults** and drafted texts live in private memory (`player-reports`); the owner writes to them.
 
-**Done in this session (`7a0ec35`, `e01fedc`, `2662106` — all verified `[S]` in `libgame.so` + Cherry and `[V]` in isolated local lab via Charlotte; details in REFERENCE):**
+**Done in this session (`7a0ec35`, `e01fedc`, `2662106`, `470585b` — all verified `[S]` in `libgame.so` + Cherry and `[V]` in isolated local lab via Charlotte; details in REFERENCE):**
 - **Multi-strip Room Wallpapers & Shop/Gacha thumbnails (`7a0ec35`):**
   - Reconstructed multi-strip wallpaper rendering (`wall_l_1..3` / `wall_r_1..3` driven by `1409_iteminfo.artsitem` field 17, `wallStrips`) in `web/src/world/{interior,roomRenderer,wallpaper}.ts` (fixes wallpapers like Soft Blue Dot rendering stretched/weirdly) and fixed Shop/Gacha thumbnail blowout.
 - **1:1 Closet (`Closet.plist` / `ClosetCell.plist` / `NaClosetLayer`) & Custom Room Music/Voice (`7a0ec35`):**
@@ -39,7 +39,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - **Square-to-Square & Leave-to-Square Out-of-Bounds Spawn Fix (`2662106`):**
   - Confirmed in Cherry's live logs for a player report that switching directly or via `Leave` from LINE Park (`180×180`, `(8120, 3920)`) into LINE Café (`160×160`, `(6480, 2940)`) kept LINE Park's coordinates (tile `(83, 40)`, deep inside LINE Café's blocked perimeter) because `SquareRenderer.setRoster()` called `putActor(..., teleport = false)` without clearing actors.
   - Matched `NaWorldManager::ClearWorldMapSquareToSquare` (`0x1879cb0`) + `AddHeroToWorld_2_0` (`0x18fe9cc`): added `SquareRenderer.clearWorld()`, cleared actors/pets/marks on `setRoster()` / `leaveCurrentSquare()` / `handleEnterResult()`, teleported on `upsertPlayer()` and `RoomRenderer.setLocalActor()`, cleared `seat`/`pose`/`action`/`onArrive`/`speed` on teleport in `IsoView.putActor()`, and guarded `IsoView.walkTo()` while `mapLoading` is in flight.
-- **Square Entry 1:1 Always Opens Square List (2026-12-30):**
+- **Square Entry 1:1 Always Opens Square List (`470585b`):**
   - Verified `[S]` in `libgame.so` (`NaGardenInNpcSummonStone::DoInteriorInteraction` `0x1edc080` → `CSceneChange::SceneChangeDirectByType(18)` `0x1ceb5a0` → `ReqPlayDetailWithGameID("lp_sq")`; `ClearWorldMapSquareToHome` `0x1879cb4`; `SCProcess::LoginProcess::ResponseProcess` `0x1fe5dc4` + `NaSquareConnector::OnPopupButton` `0x20525e0` resuming only after an unexpected disconnect `131074`).
   - Removed `this.returnTo = this.activeEnter` from `SquareController.unmount()` (`web/src/ui/squareView.ts`) and reset entry state (`returnTo = null`, `entering = false`, `inSquare = false`, `activeEnter = null`, `activeTheme = null`, `pickerOpen = true`) on intentional unmount so MENU → Square, Garden Warp Stone (Square Gem), and the dock Square tab always open the Square list (`NaWorldEnterThemeLayer`), while keeping dropped-connection recovery (`onStatus('disconnected')` while mounted) intact; added `SquareController.openList()` and routed `go('square')` while already on `'square'` (`web/src/main.ts`) to `openList()` (with `FaceShop.onClose` calling `render()` directly). Verified `[V]` in isolated local lab via Charlotte and unit test in `web/src/world/square.test.ts`.
 
