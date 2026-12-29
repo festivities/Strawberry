@@ -78,7 +78,7 @@ What a feature offers in detail (shops, prices, quests, Squares, events) depends
 <summary><b>Avatar</b></summary>
 
 - **Avatar creation** with the original tutorial, for new players without the app.
-- **Closet:** equip, save, styling slots, dyes, Recycle, and the avatar drawn live with its original animations, faces and item effects.
+- **Closet:** equip, several accessories at once, save, styling slots, dyes, Recycle, and the avatar drawn live with its original animations, faces and item effects.
 - **Face Shop, Colorant and Fashion shops**, with everything tried on before you buy.
 - **Avatar Pic** and **Style Magazine**.
 
@@ -398,6 +398,7 @@ Phones in portrait get the app's own layout; tablets and computers get a wider o
 - **Stickers** in Lounge Chat and Circles show as the word "Sticker", since the originals were not found.
 - **Square parades and fireworks:** their music is not played.
 - **The souvenir photo** after a Boss Raid is missing.
+- **Diary:** no share links to a whole Diary and no Hearts for profile pictures, since Cherry has neither yet.
 - **English only.** Other languages show where the server sends them.
 - **Paid features** of the original (Charge, VIP, season passes) are left out on purpose.
 

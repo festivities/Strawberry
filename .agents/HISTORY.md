@@ -514,3 +514,78 @@ Goal: Seamless real-time interaction and 100% shared progression with `.apk` / `
 
 #### Phase 7+ — Post-MVP Feature Parity (Incremental)
 - Shops (Fashion, Interior, Minipet, Gift, Gacha, Remodeling, Model House), Lounge Chat, Diary & Guestbook, Mailbox, Quests, Daily Calendar, Atelier & Butlers, Square Fishing & Boss Raids, Riding Pet Racing, Circle, Treasure World.
+
+---
+
+## Archived Handoff — 2026-12-29 (Room Deco, Face Shop and News live)
+
+Taken up the same day by the session that closed with the handoff "accessories, Diary, News, Recycle and the Footprint Pad live"; it verified Git but wrote no separate ACCEPTED block, and kept this one up to date while it worked (builds `3151496`, `0848fa4`, `583ede7`).
+
+### HANDOFF INITIATED — 2026-12-29 (Room Deco, Face Shop and News live: wait for the owner)
+
+**Resume here.**
+1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
+2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are read-only; Cherry's worktree may hold uncommitted work of its own agent.
+3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
+
+**Where things stand.**
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `583ede7` (since 2026-12-29 15:31); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- The gate is green: Go race tests, 129 Vitest tests. Nothing runs in the lab, and no IDA copy is left.
+- New in that build: Face Shop tickets, the Face Shop's three steps (`ui/faceShop.ts`), Room Deco as in the original, room floors, What's NEW with feed and bell. How the original does each is in REFERENCE, "Room Deco, Face Shop tickets, What's NEW".
+- **The owner wants the original's behaviour: ask BEFORE deviating, never decide it alone.** They noticed, and asked why.
+- The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
+
+**Fixed 2026-12-29, live in `3151496`, not tried in a browser by us; pages opened before need a reload:** Recycle with more than 100 things sold nothing: Cherry refuses such a list whole (`maxShopBatch`), and the player only saw the general error. It now goes in hundreds, as the app's do (REFERENCE, "Recycle"), and the button rests during a sale (`ui/screens/sell.ts`). Nobody lost anything by it: a refused list takes no item.
+
+**Built 2026-12-29, live as `0848fa4`** (tried in the lab as two players, phone and desktop):
+- **Comments of the Diary** had never opened once there was one (wrong field names), and **deleting one's own entry** never worked, though it said so (wrong address). Now one page for an entry as in the original, with stickers, comments and their menus. Three players reported this and the Reset button.
+- **Closet Reset** asks as in the original; before, it only went back to the last save, so it seemed dead right after one.
+- **Recycle** shows the list of what was chosen, the loading ring and the toast; its bar stays in place while the things scroll.
+- A fault of the program never reaches a player as text (`errorText`).
+- **Sharing another player's entry** and the card of a shared one, as in the original.
+- **Diary, the rest of it:** Edit Entry and the write page as in the original, the photo page with zoom and saving, Share on one's own entry, the list of those who shared.
+- "Only I can see this" is gone (owner, 2026-12-29: 1:1). An entry made private before stays hidden from others until its player edits it; then it is public.
+- LINE Camera answers "This feature is not offered.": that app cannot give its picture to a page.
+- **Several accessories at once** (`avatar/equip.ts`): the Closet took off everything of the same kind; now the place on the body decides, as in the original. Worn clothes come off with a second tap.
+- **What's NEW and Today's Best** cell by cell: shared card, sizes, whole pictures, stickers, event times, the bell's number; the list shown last comes back. Today's Best opens the entry, not the whole Diary, and has its banner.
+- **Diary tabs** (`diary.ts`, `guestbook.ts`, `diaryProfile.ts`): head that the page slides over, sheet of the head, unread number, New Message and Reply pages, Profile tab with pictures, buttons and wish list, album, empty pages, Diary Intro Settings, Design, Received Hearts. Lists load on by themselves.
+- **Recycle:** the category bars, four or three to a row, what is in use shown with its flag. Build `0848fa4` also had "Organize" for furniture, which the original has not; removed after it.
+- Live as `583ede7`: the bubble over the Footprint Pad, "Reply" in one's own Guestbook only, wish lists of others only while something on them is on sale.
+- Not tried: the share sheet and the camera of a real phone; pictures on the Profile tab (nobody in the lab has any).
+- Left out: "Share Diary" answers "This feature is not offered." (Cherry makes no links to a Diary); Hearts for profile pictures (Cherry keeps none); pinch zoom steps and LINE Camera (owner, 2026-12-29: ignore).
+
+**Waiting for an answer from outside:**
+- The owner looks at Room Deco, the Face Shop and the News taps on a real phone. So far only emulated touch has tried them.
+- The two players who asked for these: one could not find where to buy face tickets, the other got an error with every face. Both causes are fixed live; neither has confirmed.
+- The player who reported wings, a cut-off crescent moon and decorations floating outside the Garden: fixed in `0a1f6ec`, `57bfba6`; not confirmed yet. The decorations are their weather item, drawn whole as in the original.
+- A browser player and an app player in one Square, Garden or Room Party: never watched by us. Both speak the same protocol to the same Cherry; a high five between the two would settle it.
+
+**Not tested:**
+- An app player looking at a room with things stacked on the web; sounds by ear; the friend request button in the bell list; hot posts and shared entries in the feed; the update script's way back to the version before.
+- The high five's QUEST COMPLETE at 20, the owner's or butler's company at the pond and the tree, and the owner's reaction to petting and Footprints (their logic is covered by `npcBrain.test.ts`).
+- Android, iPad, Mac, Firefox and Edge on real devices; landscape phones, which get the wide layout.
+- Search in the Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
+
+**Seen on the way, not asked for. Offer, do not just do:**
+- Live, nine hours of web traffic on 2026-12-28/29 had 63 answers 400 on `purchase/gacha/multi` that nobody has looked into. The Face Shop's 1,189 and the Recycle ones were the same kind and turned out to be real faults. Cherry's log needs the owner's permission again; the last one was for one session.
+- A sideways swipe where a list ends can set off the browser's back gesture and leave the game; `overscroll-behavior` does not stop it. The Face Shop cancels it in `touchmove` (`ui/faceShop.ts`). Other sideways lists, such as Room Deco's drawer, are not checked.
+- `npm audit` names three packages of the test runner (`vitest`, `tinypool`); nothing of them reaches players. A newer Vitest fixes it.
+- `web/public/manifest.webmanifest` says "Strawberry" whatever `brand.name` is, and has no icon ("Add to Home Screen" on Android).
+- GitHub: no CI workflow runs the gate, private vulnerability reporting is off, and the README has no logo (Cherry's and Raspberry's have one).
+- While Cherry is away, the answer of `/api/bootstrap` (`detail`) tells the browser the address Strawberry tried. A fixed text would do.
+- `go.mod` calls the WebSocket module "indirect" though it is used directly (`go mod tidy`).
+- The parade and firework music of Squares is not played.
+
+**Deploying (only when the owner asks).**
+1. Commit and push first (ask; approval counts for one round).
+2. Run the update script on the server with the commit's number, detached, with its output in a log file. The server fetches the public `main`, builds that commit as a user without rights and at low priority, and swaps it in. Settings, art and the preview picture stay on the server; the version before stays, too, and comes back by itself when the new one does not answer. No package, nothing for the owner to copy.
+3. Check from outside: page, script, `/api/health`, the preview picture.
+4. Only Strawberry restarts, for about a second. Never change or restart Cherry.
+
+**Lab.** In `%TEMP%\opencode\strawberry\`, each in its own background shell: `pwsh -NoProfile -File lab.ps1` (Cherry), then `bridge.ps1` (page at `127.0.0.1:18088`). `npm --prefix web run build` updates the page at once; for Go changes stop the bridge and rebuild `strawberry.exe` there. `bridge-wifi.ps1 -Address <Wi-Fi address>` is for the owner's phone, only when they ask.
+- Players: `strawberry` = Berry 10, `peach` = Peach 11, `mint` = Mint 12. One login per account.
+- `tools\README.txt` there: two scripted browsers side by side, scenes without a server, screenshots. A high five counts once a day for each pair (06:00 JST).
+- `node layout.mjs bucket/static/ui/<File>.plist` prints a layout as names, anchors, positions and pictures.
+- Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
+- `tools\tree.mjs <File>` prints a layout with tags, texts and picture sizes; `str.py <id or words>` the original's strings (`PYTHONIOENCODING=utf-8 python -I -X utf8 str.py ...`). `tools\examples\` has the runs for Room Deco (`re_*`, `ro*`), the Face Shop (`fs1`, `fs5`, `fs6`) and News (`news_*`, `nh`).
+- `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` with `faceTickets` gives or takes tickets.

@@ -240,6 +240,12 @@ The original draws every screen on a page 320 points wide from NHNArts `.plist` 
 - **Profile tab** (`InitTableViewData` 0x1e5bae8 case 3): large picture, six small ones, buttons (0x1e846e4: own Edit Profile and Received Hearts; friend Chat, else Pin or Pinned; Guestbook), who it is, wish list. Another player's wish list shows only while something on it is on sale (`NaWishListCell::setMode` 0x1d645a4).
 - **Pages with a cross and Done** (`MakeTopViewInfo` cases 6, 7, 9, 11, 14, 15): `donePage` in `diaryWrite.ts`. Leaving Design does not ask.
 
+## Asked of Cherry (2026-12-29) `[S]`
+
+- **Share Diary:** `ReqAvatarGenerateLink("PROFILE", aid)` 0x1b9fdbc = GET `avatar/generatelink/PROFILE/<aid>` (0x1adaa10); `result` is the link as a string (0x1b112b8). The client puts it into string 3238, copies that and shows a popup with 3232 and 3233 (message 11662; `NaMyRoomUI` handles the same one). Cherry has no such route: 404.
+- **Hearts for profile pictures:** `NaDiaryProfilePrimaryImgCell::SendHeart` 0x1e19cf8, `ReqSendHeartForDiaryProfile` 0x22b8f6c: TLUP event with `youraid`, `imageid`, `client_source` = `DIARY_PROFILE` and the leading numbers 106 and 15 (a normal heart, 0x22b32ac: 102 and 12). `heartCount` and `heartReceivable` come with `diary/profile/image/<aid>`; Cherry always sends 0 and false. Our bridge sends normal hearts only (`POST /api/social/heart`).
+- **Write Back for visitors:** offered in the menu to who is neither owner nor writer (0x1ea9964, menu 14); `guestbookreply/write` (0x1bd6458). Cherry takes answers from the owner and the writer only: 404. When it takes more, `guestMenu` in `ui/screens/guestbook.ts` gets the entry back.
+
 ## Footprint Pad (2026-12-29) `[S]` `[V]`
 
 - **Bubble** (`NaGardenInNpcFootSteps::ShowAnimationButton` 0x1f4961c) while `view_icon_status` is set: `60_footstamp_r` for a visitor, `61_footstamp_visitor_r` for the owner while there are new ones, with the newest visitor's picture (in place of `foot_stamp_node.png`) and their number (`HomeNew_VisiterBalloon_count.plist`, up to 99+). 80 px of the original's art (40 pt) at any zoom, its foot on the icon spot of the item file: after the lists of animations, from version 1 on, a flag and x, y for each direction (`SbItemTableLoader_Interior_v1` 0x2ae034c, `GetIconPos` 0x29f0fa0); without one the middle of the picture's top. A touch squeezes it (0x20c3ca0).
