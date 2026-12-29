@@ -13,7 +13,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 ### HANDOFF ACCEPTED — 2026-12-29, 16:10
 
 All of `.agents/` read; `main` = `origin/main`, clean at `d035830`; Cherry and Raspberry untouched. Cherry's agent answered the three questions; built and tried in the lab against Cherry's commit `af03cc3` (REFERENCE, "Shared links, profile pictures"):
-- **Links** `/?diary=<aid>` and `/?room=<aid>`, kept through the sign-in, with a warning on the start screen. Cherry's setting for them is `links.web-url`; Strawberry goes first, Cherry's deploy follows.
+- **Links** `/?diary=<aid>` and `/?room=<aid>`, kept through the sign-in, with a warning on the start screen. Cherry's setting for them is `links.web-url`; Strawberry is live with it (`3ddab2c`), Cherry's deploy follows.
 - **Share Diary** copies the link; while Cherry has no such route it says "This feature is not offered." as before.
 - **Write Back** opens the Guestbook of who wrote the message, for visitors too. For the owner it used to answer the message, which is what "Reply" does.
 - **Profile tab:** square pictures; the Heart count beside them is gone, for the original hides it.
@@ -30,7 +30,7 @@ Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `583ede7` (since 2026-12-29 15:31); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `3ddab2c` (since 2026-12-29 16:06); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - The gate is green: Go race tests, 150 Vitest tests. Nothing runs in the lab, and no IDA copy is left (only an old crash file of 2026-12-27 in `ida\`, not looked into). No work is half done.
 - **Players who reported faults** and the texts drafted for them are in the private memory (`player-reports`); the owner writes to them.
 
