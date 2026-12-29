@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { pbBytes, pbConcat, pbString, pbVarint } from '../net/proto';
 import {
   SQUARE_DATA_BYTE1,
@@ -17,8 +17,10 @@ import {
   decodeThemeList,
   encodeSquareMove,
   encodeSquareWhisper,
+  type SquarePlayer,
 } from '../net/squareWs';
 import { squarePxToTile, squareTileToPx } from './iso';
+import { SquareRenderer } from './squareRenderer';
 
 describe('Square isometric math and Agent 7 codecs', () => {
   it('matches Cherry Square.spawnPx across map sizes (N=120..220)', () => {
@@ -175,5 +177,137 @@ describe('Square isometric math and Agent 7 codecs', () => {
       pbConcat(pbVarint(1, 1), pbVarint(2, 10), pbVarint(3, 11), pbVarint(4, 3)),
     );
     expect(hf).toEqual({ ok: true, myAid: '10', targetAid: '11', count: 3 });
+  });
+});
+
+function withSquareCanvas<T>(run: (renderer: SquareRenderer, onWalk: ReturnType<typeof vi.fn>) => T): T {
+  const g = globalThis as Record<string, unknown>;
+  const origWin = g.window;
+  const origRaf = g.requestAnimationFrame;
+  const origCancel = g.cancelAnimationFrame;
+  g.window = {
+    innerWidth: 960,
+    innerHeight: 640,
+    devicePixelRatio: 1,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  g.requestAnimationFrame = () => 1;
+  g.cancelAnimationFrame = () => undefined;
+  const canvas = {
+    width: 960,
+    height: 640,
+    style: { touchAction: '' },
+    getContext: () => ({}),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 960, height: 640 }),
+    addEventListener: () => undefined,
+    setPointerCapture: () => undefined,
+    toggleAttribute: () => undefined,
+  } as unknown as HTMLCanvasElement;
+  const onWalk = vi.fn();
+  const renderer = new SquareRenderer(canvas, { onActorTap: () => undefined, onWalk });
+  try {
+    return run(renderer, onWalk);
+  } finally {
+    renderer.destroy();
+    if (origWin === undefined) delete g.window;
+    else g.window = origWin;
+    if (origRaf === undefined) delete g.requestAnimationFrame;
+    else g.requestAnimationFrame = origRaf;
+    if (origCancel === undefined) delete g.cancelAnimationFrame;
+    else g.cancelAnimationFrame = origCancel;
+  }
+}
+
+function makePlayer(aid: string, px: number, py: number, dir = 0): SquarePlayer {
+  return {
+    aid,
+    name: `Player ${aid}`,
+    gender: 'FEMALE',
+    country: 'US',
+    skin: '1',
+    badgeIcon: '',
+    itemCodes: [],
+    pet: null,
+    whisperStep: 0,
+    px,
+    py,
+    dir,
+  };
+}
+
+describe('Square switching and spawn reset (1:1 ClearWorldMapSquareToSquare / AddHeroToWorld_2_0)', () => {
+  it('teleports local and shared players to the new Square spawn when switching from LINE Park (180) to LINE Cafe (160)', () => {
+    withSquareCanvas((renderer, onWalk) => {
+      renderer.setLocalAid('2292');
+      // Enter LINE Park (theme 16, N=180, spawn (93,70) -> px=8120, py=3920)
+      const parkSpawn = squareTileToPx(93, 70, 180);
+      expect(parkSpawn).toEqual({ px: 8120, py: 3920 });
+      renderer.setRoster([makePlayer('2292', parkSpawn.px, parkSpawn.py, 2), makePlayer('344661', 8200, 3880, 1)]);
+      const inPark = renderer.getActor('2292')!;
+      expect(inPark.px).toBe(8120);
+      expect(inPark.py).toBe(3920);
+      // Simulate seated/mid-walk state in LINE Park before switching
+      inPark.route = [{ px: 8400, py: 3800 }];
+      inPark.seat = { up: { px: 8120, py: 3920 }, on: { code: 'CHAIR0001', tx: 93, ty: 70, dir: 0 } };
+      inPark.pose = { clip: 'sit_chair', start: 0 };
+
+      // Switch directly to LINE Cafe (theme 3, N=160, spawn (87,85) -> px=6480, py=2940)
+      const cafeSpawn = squareTileToPx(87, 85, 160);
+      expect(cafeSpawn).toEqual({ px: 6480, py: 2940 });
+      renderer.setRoster([makePlayer('2292', cafeSpawn.px, cafeSpawn.py, 0), makePlayer('344661', 6560, 2900, 3)]);
+
+      const inCafe = renderer.getActor('2292')!;
+      expect(inCafe.px).toBe(6480);
+      expect(inCafe.py).toBe(2940);
+      expect(inCafe.dir).toBe(0);
+      expect(inCafe.route).toEqual([]);
+      expect(inCafe.seat).toBeUndefined();
+      expect(inCafe.pose).toBeFalsy();
+
+      // Upserting an existing seated/mid-walk actor also teleports and clears seat/pose
+      inCafe.route = [{ px: 6600, py: 2840 }];
+      inCafe.seat = { up: { px: 6480, py: 2940 }, on: { code: 'CHAIR0001', tx: 87, ty: 85, dir: 0 } };
+      inCafe.pose = { clip: 'sit_chair', start: 0 };
+      renderer.upsertPlayer(makePlayer('2292', cafeSpawn.px, cafeSpawn.py, 1));
+      expect(inCafe.px).toBe(6480);
+      expect(inCafe.py).toBe(2940);
+      expect(inCafe.dir).toBe(1);
+      expect(inCafe.route).toEqual([]);
+      expect(inCafe.seat).toBeUndefined();
+      expect(inCafe.pose).toBeNull();
+
+      // Shared remote player also gets their LINE Cafe position, not stale LINE Park coords
+      const friend = renderer.getActor('344661')!;
+      expect(friend.px).toBe(6560);
+      expect(friend.py).toBe(2900);
+
+      // Local player can walk immediately from LINE Cafe spawn (87,85)
+      const step = squareTileToPx(88, 85, 160);
+      renderer.walkTo(step);
+      expect(onWalk).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('clears actors on clearWorld() and blocks walkTo while mapLoading is in flight', () => {
+    withSquareCanvas((renderer, onWalk) => {
+      renderer.setLocalAid('2292');
+      renderer.setRoster([makePlayer('2292', 8120, 3920, 0)]);
+      expect(renderer.getActor('2292')).toBeDefined();
+
+      renderer.clearWorld();
+      expect(renderer.getActor('2292')).toBeUndefined();
+
+      // Re-entering sets roster while async loadMap is still running -> walkTo must wait until map collision loads
+      const cafeSpawn = squareTileToPx(87, 85, 160);
+      renderer.setRoster([makePlayer('2292', cafeSpawn.px, cafeSpawn.py, 0)]);
+      (renderer as unknown as { mapLoading: boolean }).mapLoading = true;
+      renderer.walkTo(squareTileToPx(88, 85, 160));
+      expect(onWalk).not.toHaveBeenCalled();
+
+      (renderer as unknown as { mapLoading: boolean }).mapLoading = false;
+      renderer.walkTo(squareTileToPx(88, 85, 160));
+      expect(onWalk).toHaveBeenCalledTimes(1);
+    });
   });
 });

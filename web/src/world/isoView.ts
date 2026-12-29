@@ -407,6 +407,11 @@ export abstract class IsoView {
         old.px = at.px;
         old.py = at.py;
         old.route = [];
+        old.seat = undefined;
+        old.pose = null;
+        old.action = null;
+        old.onArrive = undefined;
+        old.speed = undefined;
       }
       return old;
     }
@@ -426,6 +431,19 @@ export abstract class IsoView {
     };
     this.actors.set(aid, actor);
     return actor;
+  }
+
+  /** Clears every actor, pet, brain and ground mark when leaving or changing worlds (`_ClearWorldCommon` 0x1879b70). */
+  protected resetActors(): void {
+    this.actors.clear();
+    this.pets.only(() => false);
+    this.brains.clear();
+    this.tapped = null;
+    this.goal = null;
+    this.sparkle = null;
+    this.shot = null;
+    this.panned = false;
+    this.busyUntil = 0;
   }
 
   getActor(aid: string): IsoActor | undefined {
@@ -682,7 +700,7 @@ export abstract class IsoView {
   /** Walks to a point; `over` is the thing the avatar goes to, if any, and gets the mark. */
   walkTo(target: WorldPoint, onArrive?: () => void, over?: WorldPoint): void {
     const local = this.actors.get(this.localAid);
-    if (!local) return;
+    if (!local || this.mapLoading) return;
     if (local.seat) {
       Object.assign(local, local.seat.up, { pose: null, seat: undefined });
     }

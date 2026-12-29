@@ -69,8 +69,10 @@ export class ChatBar {
         <button type="button" data-open aria-label="Chat">${art(`${UI}btn_yellow_chat.png`)}</button>
       </div>
       <button class="lp-chat-shut" type="button" aria-label="Close chat">${art(`${UI}common_deco_keyboard_down.png`)}</button>
-      <button class="lp-chat-tab" type="button" aria-label="Show the talk" aria-expanded="false">${art(`${UI}world_deco_chat_indicator.png`)}</button>
-      <div class="lp-chat-log" role="log" aria-live="polite"></div>
+      <div class="lp-chat-box">
+        <button class="lp-chat-tab" type="button" aria-label="Expand chat" title="Expand chat" aria-expanded="false">${art(`${UI}world_deco_chat_indicator.png`)}</button>
+        <div class="lp-chat-log" role="log" aria-live="polite"></div>
+      </div>
       <form class="lp-chat-form">
         <button class="lp-chat-swap" type="button" aria-label="Emotes" aria-pressed="false"></button>
         <input type="text" id="lp-chat-text" maxlength="${o.max}" autocomplete="off" enterkeyhint="send" aria-label="Message" />
@@ -97,14 +99,35 @@ export class ChatBar {
     $('.lp-chat-shut').addEventListener('click', () => this.show(null));
     $('.lp-chat-swap').addEventListener('click', () => this.show(this.root.dataset.mode === 'emotes' ? 'keys' : 'emotes'));
     this.field.addEventListener('focus', () => this.root.dataset.mode !== 'keys' && this.show('keys'));
-    const unfold = () => {
-      const open = this.root.toggleAttribute('data-tall');
-      $('.lp-chat-tab').setAttribute('aria-expanded', String(open));
+    let slideTimer: ReturnType<typeof setTimeout> | null = null;
+    const setTall = (open: boolean) => {
+      if (this.root.hasAttribute('data-tall') === open) return;
+      if (slideTimer !== null) clearTimeout(slideTimer);
+      // [S] `ExpandChattingView` 0x1afa52c / `MinimalizeChattingView` 0x1b336e8:
+      // 0.3s slide (`CCMoveTo(0.3f)` + `CCEaseOut(0.2f)`), chevron hidden during slide (`SetVisibleChattingUpDownBtn(-1)`)
+      // and revealed on finish (`AfterExpandFunc` 0x1b33ccc / `AfterMinimailzeFunc` 0x1b33b00).
+      this.root.setAttribute('data-sliding', 'true');
+      this.root.toggleAttribute('data-tall', open);
+      const tab = $('.lp-chat-tab');
+      const label = open ? 'Minimize chat' : 'Expand chat';
+      tab.setAttribute('aria-expanded', String(open));
+      tab.setAttribute('aria-label', label);
+      tab.setAttribute('title', label);
       $('.lp-chat-tab img').setAttribute('src', `${UI}world_deco_chat_indicator${open ? '_down' : ''}.png`);
       this.toEnd();
+      slideTimer = setTimeout(() => {
+        slideTimer = null;
+        this.root.removeAttribute('data-sliding');
+        this.toEnd();
+      }, 310);
     };
+    const unfold = () => setTall(!this.root.hasAttribute('data-tall'));
     $('.lp-chat-tab').addEventListener('click', unfold);
-    $('.lp-chat-log').addEventListener('click', () => !this.root.hasAttribute('data-tall') && unfold());
+    // [S] `BTN_BLOCK_BG` (tag 109) in `NaWorldChatListLayer::CButtonHandler` (0x1b337e0) & `NaRoomPartyChatListLayer` (0x1ef9264) toggles both expand & minimize.
+    $('.lp-chat-log').addEventListener('click', () => {
+      if (window.getSelection()?.toString()) return;
+      unfold();
+    });
     $<HTMLFormElement>('form').addEventListener('submit', (e) => {
       e.preventDefault();
       const text = this.field.value.trim();
@@ -127,11 +150,21 @@ export class ChatBar {
         d.setAttribute('aria-selected', String(i === at));
       });
     });
-    // A tap on the scene puts the chat away.
+    // A tap on the scene puts the chat away; Escape minimizes expanded chat [S] `NaWorldChatListLayer::NaKeyBackClicked` 0x1b33ac4.
     document.addEventListener('pointerdown', (e) => {
       if (!this.root.isConnected) this.abort.abort();
-      else if (this.root.dataset.mode && e.target instanceof HTMLCanvasElement) this.show(null);
+      else if (e.target instanceof HTMLCanvasElement) {
+        if (this.root.dataset.mode) this.show(null);
+        if (this.root.hasAttribute('data-tall')) setTall(false);
+      }
     }, { signal: this.abort.signal, capture: true });
+    document.addEventListener('keydown', (e) => {
+      if (!this.root.isConnected) return this.abort.abort();
+      if (e.key !== 'Escape' || this.root.hidden) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (this.root.dataset.mode) this.show(null);
+      else if (this.root.hasAttribute('data-tall')) setTall(false);
+    }, { signal: this.abort.signal });
     this.lines([]);
   }
 

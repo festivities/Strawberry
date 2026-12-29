@@ -886,7 +886,7 @@ export class RoomController {
       this.syncRoomMusic(this.draftLayout);
       soundEngine.setSceneBgm('friendroom');
       this.renderer?.setLayout(this.draftLayout, true);
-      this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance);
+      this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, true);
       this.renderOverlay();
     } catch (err) {
       this.setNotice('err', errorText(err));
@@ -906,7 +906,7 @@ export class RoomController {
     const l = this.draftLayout;
     if (!this.editMode || !l) return '';
     const ui = (name: string) => art(`/ui_assets/UIImage_hd/${name}.png`);
-    const button = (id: string, picture: string, label: string) => `<button id="${id}" class="lp-closet-icon-btn" type="button" aria-label="${label}">${ui(picture)}</button>`;
+    const button = (id: string, picture: string, label: string) => `<button id="${id}" class="lp-closet-icon-btn" type="button" aria-label="${label}" title="${label}">${ui(picture)}</button>`;
     let panel = '';
     if (this.editPanel === 'items') {
       const group = EDIT_GROUPS[this.editGroup];
@@ -1091,7 +1091,7 @@ export class RoomController {
           ${!owner && !this.editMode ? `<button id="room-btn-mine" class="lp-top" type="button">${icon('myroom_ic_myroom')}My Room</button>` : ''}
           ${this.editMode ? '' : `<button id="room-btn-visit" class="lp-top" type="button">${icon('myroom_ic_random')}VISIT</button>`}
         </div>
-        ${this.editMode ? '<button id="room-btn-exit-edit" class="lp-top lp-desk-only" type="button">CANCEL</button><button id="room-btn-shop" class="lp-edit-shop" type="button">SHOP</button>' : ''}
+        ${this.editMode ? '<button id="room-btn-exit-edit" class="lp-top lp-desk-only" type="button">Back</button><button id="room-btn-shop" class="lp-edit-shop" type="button">SHOP</button>' : ''}
       </div>
 
       ${partyMenuHtml}

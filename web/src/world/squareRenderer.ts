@@ -105,6 +105,19 @@ export class SquareRenderer extends IsoView {
     this.whisperPartner = aid;
   }
 
+  /** Clears actors, pets, NPCs and transient effects when leaving or switching Squares [S] `ClearWorldMapSquareToSquare` 0x1879cb0. */
+  clearWorld(): void {
+    this.resetActors();
+    this.petInfo.clear();
+    this.floats.clear();
+    this.asked.clear();
+    this.scored = null;
+    this.whisperPartner = '';
+    this.npcs = [];
+    this.ball = null;
+    this.setZoom(1);
+  }
+
   loadSquareMap(themeId: number, mapFile: string): void {
     this.mapSize = themeMapSize(themeId);
     this.theme = themeId;
@@ -447,8 +460,13 @@ export class SquareRenderer extends IsoView {
   }
 
   setRoster(players: SquarePlayer[]): void {
-    const keep = new Set(players.map((p) => p.aid));
-    for (const aid of [...this.actors.keys()]) if (!keep.has(aid)) this.removePlayer(aid, true);
+    // Full room join snapshot: replace every actor and pet from any prior Square so server spawn coordinates always apply
+    // [S] `NaWorldManager::_ClearWorldCommon` 0x1879b70 + `AddHeroToWorld_2_0` 0x18fe9cc.
+    this.resetActors();
+    this.petInfo.clear();
+    this.floats.clear();
+    this.asked.clear();
+    this.scored = null;
     for (const p of players) this.upsertPlayer(p);
     this.recenter();
   }
@@ -459,9 +477,8 @@ export class SquareRenderer extends IsoView {
       skin: skinNumber(p.skin),
       items: p.itemCodes.map((code) => ({ code })),
     };
-    const isNew = !this.actors.has(p.aid);
-    const actor = this.putActor(p.aid, p.name, appearance, p);
-    if (isNew) actor.dir = (p.dir & 3) as Dir4;
+    const actor = this.putActor(p.aid, p.name, appearance, p, true);
+    actor.dir = (p.dir & 3) as Dir4;
     actor.badge = p.badgeIcon;
     if (p.pet) this.petInfo.set(p.aid, p.pet);
     else this.petInfo.delete(p.aid);

@@ -157,7 +157,7 @@ export class RoomRenderer extends IsoView {
   setLocalActor(aid: string, name: string, appearance: AvatarAppearance, visiting = false): void {
     this.localAid = aid;
     const { tx, ty } = this.freeTile({ tx: PARTY_SPAWN_TX, ty: visiting ? 2 : PARTY_SPAWN_TY });
-    this.putActor(aid, name, appearance, this.tilePx(tx, ty), visiting);
+    this.putActor(aid, name, appearance, this.tilePx(tx, ty), true);
     if (visiting) this.playAction(aid, 17);
     this.recenter();
   }

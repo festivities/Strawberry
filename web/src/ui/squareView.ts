@@ -491,6 +491,7 @@ export class SquareController {
     this.activeEnter = null;
     this.players.clear();
     this.highFiveTargets.clear();
+    this.renderer?.clearWorld();
     this.actorPopup = null;
     this.rosterModalOpen = false;
     this.pickerOpen = true;
@@ -531,6 +532,7 @@ export class SquareController {
     this.inSquare = true;
     this.pickerOpen = false;
     this.chatLog = [];
+    this.renderer?.clearWorld();
     this.renderer?.loadSquareMap(info.themeId, info.mapFile);
     this.renderer?.setNpcs(info.npcs);
     soundEngine.playSfx('square_entry');

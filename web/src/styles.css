@@ -11659,25 +11659,64 @@ button:disabled {
   height: 100%;
 }
 
+/* [S] `WorldChatNotificationBg4.plist`: `IMG_NOTI_BG` wraps both `BTN_KEYBOARD_UP/DOWN` (`coordi=7, posY=5`) and `TBV_CHAT_LIST`. */
+.lp-chat-box {
+  background: url('/ui_assets/UIImage_hd/world_bg_theme_04.png') 0 0 / 1px 100% repeat-x;
+}
+
 .lp-chat .lp-chat-tab {
   position: relative;
-  display: block;
-  width: calc(60 * var(--pt));
-  height: calc(14 * var(--pt));
-  margin: calc(-14 * var(--pt)) auto 0;
-  padding: calc(6 * var(--pt)) calc(15 * var(--pt)) 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: calc(16 * var(--pt));
+  padding: calc(4 * var(--pt)) 0 calc(2 * var(--pt));
+  cursor: pointer;
+}
+
+.lp-chat[data-tall] .lp-chat-tab {
+  height: calc(24 * var(--pt));
+  padding: calc(6 * var(--pt)) 0 calc(4 * var(--pt));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.lp-chat .lp-chat-tab:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lp-chat .lp-chat-tab img {
+  width: calc(30 * var(--pt));
+  height: calc(8 * var(--pt));
+  object-fit: contain;
+  filter: drop-shadow(0 0 0.5px rgba(255, 255, 255, 0.95)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75));
+  transition: opacity 0.12s ease;
+}
+
+.lp-chat[data-sliding] .lp-chat-tab img {
+  opacity: 0;
 }
 
 .lp-chat-log {
-  height: calc(23 * var(--pt) + var(--safe-b));
-  padding: calc(4 * var(--pt)) calc(10 * var(--pt)) var(--safe-b);
+  height: calc(20 * var(--pt) + var(--safe-b));
+  padding: 0 calc(10 * var(--pt)) calc(4 * var(--pt) + var(--safe-b));
   overflow: hidden;
-  background: url('/ui_assets/UIImage_hd/world_bg_theme_04.png') 0 0 / 1px 100% repeat-x;
   line-height: calc(15 * var(--pt));
+  cursor: pointer;
+  /* [S] `ExpandChattingView` 0x1afa52c / `MinimalizeChattingView` 0x1b336e8: `CCMoveTo(0.3f)` + `CCEaseOut(0.2f)` (`powf(t, 5)`). */
+  transition: height 0.3s cubic-bezier(0.75, 0, 1, 1), padding-top 0.3s cubic-bezier(0.75, 0, 1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-chat-log {
+    transition: none;
+  }
 }
 
 .lp-chat[data-tall] .lp-chat-log {
-  height: min(calc(320 * var(--pt)), 60dvh);
+  height: min(calc(300 * var(--pt)), 56dvh);
+  padding-top: calc(6 * var(--pt));
   overflow-y: auto;
 }
 
@@ -11711,11 +11750,11 @@ button:disabled {
 }
 
 .lp-chat[data-mode] .lp-chat-log {
-  padding-bottom: 0;
+  padding-bottom: calc(4 * var(--pt));
 }
 
 .lp-chat[data-mode]:not([data-tall]) .lp-chat-log {
-  height: calc(23 * var(--pt));
+  height: calc(20 * var(--pt));
 }
 
 .lp-chat[data-mode] .lp-chat-form {
