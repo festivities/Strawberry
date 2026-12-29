@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-29, 16:10 (shared links, Write Back, Profile tab pictures, depth of the pad's bubble).
+Last revision: 2026-12-29, 16:20 (shared links, Share Your Room, Write Back, the pad's bubble live; handoff).
 
 ---
 
@@ -10,20 +10,7 @@ Last revision: 2026-12-29, 16:10 (shared links, Write Back, Profile tab pictures
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
 
-### HANDOFF ACCEPTED — 2026-12-29, 16:10
-
-All of `.agents/` read; `main` = `origin/main`, clean at `d035830`; Cherry and Raspberry untouched. Cherry's agent answered the three questions; built and tried in the lab against Cherry's commit `af03cc3` (REFERENCE, "Shared links, profile pictures"):
-- **Links** `/?diary=<aid>` and `/?room=<aid>`, kept through the sign-in, with a warning on the start screen. Cherry's setting for them is `links.web-url`; Strawberry is live with it (`3ddab2c`), Cherry's deploy follows.
-- **Share Diary** copies the link; while Cherry has no such route it says "This feature is not offered." as before.
-- After `3ddab2c`, **not deployed yet:** **Share Your Room** in My Room, and for both the original's tip, note, share sheet and `#<site name>` in the text (REFERENCE, "Shared links").
-- **Write Back** opens the Guestbook of who wrote the message, for visitors too. For the owner it used to answer the message, which is what "Reply" does.
-- **Profile tab:** square pictures; the Heart count beside them is gone, for the original hides it.
-- **Footprint Pad:** its bubble stands before or behind avatars by depth (owner's report).
-
-Not tried: a link through the real Discord; a new player who comes by a link and makes an avatar first; copying and the share sheet on a real phone (a browser may refuse the sheet after the note, for lack of a fresh tap; the link is copied by then).
-Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data (`data-links`); `tools\examples\sl1` to `sl4` (links, sharing), `sr1` to `sr3` (Share Your Room), `pad2` to `pad4` (bubble).
-
-### HANDOFF INITIATED — 2026-12-29, 15:45 (accessories, Diary, News, Recycle and the Footprint Pad live: wait for the owner)
+### HANDOFF INITIATED — 2026-12-29, 16:20 (shared links and Share Your Room live: wait for the owner)
 
 **Resume here.**
 1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
@@ -31,21 +18,24 @@ Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `3ddab2c` (since 2026-12-29 16:06); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
-- The gate is green: Go race tests, 150 Vitest tests. Nothing runs in the lab, and no IDA copy is left (only an old crash file of 2026-12-27 in `ida\`, not looked into). No work is half done.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `7b33707` (since 2026-12-29 16:11); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- The gate is green: Go race tests, 154 Vitest tests. Nothing runs in the lab, and no IDA copy is left (only an old crash file of 2026-12-27 in `ida\`, not looked into). No work is half done.
+- **Cherry's half of the shared links was not deployed** when this session ended (its commit `af03cc3`, setting `links.web-url` = the site's address). Until then Share Diary and Share Your Room say "This feature is not offered."; the links themselves already open here. Nothing is to be done in Strawberry when it comes. No question to Cherry is open.
 - **Players who reported faults** and the texts drafted for them are in the private memory (`player-reports`); the owner writes to them.
 
-**Done on 2026-12-29 in this session** (each tried in the lab; how the original does it is in REFERENCE under the names given):
-- **Recycle** ("Recycle"): in hundreds, because Cherry refuses more than 100 at once; list of what was chosen, category bars, things in use with their flag. Build `0848fa4` had "Organize" for furniture for a quarter of an hour, which the original has not: my mistake, gone since `583ede7`.
-- **Several accessories at once** ("Clothes worn together"): the place on the body decides, by the original's table (`avatar/equip.ts`). A second tap takes clothes off.
-- **Diary** ("Diary entry…", "Diary tabs, What's NEW cells"): comments and deleting one's own entry had never worked; now all pages and tabs as in the original. There are no private entries any more (owner).
-- **What's NEW and Today's Best** cell by cell; **Closet Reset** asks what to restore.
-- **Footprint Pad** ("Footprint Pad"): the bubble for visitors and owner, the mark over the owner.
+**Done in this session** (tried in the lab against that Cherry commit; the original's way is in REFERENCE under the names given):
+- **Links** `/?diary=<aid>` and `/?room=<aid>` ("Shared links, profile pictures"): kept for 10 minutes through the sign-in, with a warning on the start screen that logging in ends the session in the app; refused as from the profile.
+- **Share Diary, Share Your Room** (same place): text, tip, note and share sheet of the original.
+- **Write Back** opens the Guestbook of who wrote the message, for visitors too ("Diary tabs"); before, it answered the message.
+- **Profile tab** of the Diary: square pictures, no Heart count.
+- **Footprint Pad:** its bubble stands before or behind avatars ("Footprint Pad").
 
-**What this session taught:**
+**What this and the last session taught:**
 - The owner wants 1:1 **recursively**: when one screen is touched, compare everything reachable from it, fix it all, report once. A list of "still different" costs them a round.
-- Read the binary to the end before calling something "as in the original". "Organize" was built for the Room because its layout names it; the layer is hidden there and no code shows it. What was not read is `[I]`: say so.
+- Read the binary to the end before calling something "as in the original". Share Diary was first built from a note about it and lacked the hashtag, the tip and the share sheet. What was not read is `[I]`: say so.
 - Hex-Rays garbles this binary's switches: read the instructions for case numbers. Colours, positions and texts are often set in code, not in the `.plist`.
+- Cherry's "not found" is `{"errorCode":"404"}`, so `ApiError.code` is `404`; `http 404` is an answer without JSON.
+- Keep commands short: run the parts of the gate and the two test browsers side by side (seconds instead of minutes), and never search Cherry's `.opencode` folder with `grep -r`.
 
 **Waiting for an answer from outside:**
 - The owner looks at Room Deco, the Face Shop and the News taps on a real phone. So far only emulated touch has tried them.
@@ -54,8 +44,9 @@ Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data
 - A browser player and an app player in one Square, Garden or Room Party: never watched by us. Both speak the same protocol to the same Cherry; a high five between the two would settle it.
 
 **Not tested:**
-- On a real phone: everything of this session, above all the share sheet and camera of the Diary, the sliding Diary head, and the bubble over the pad.
-- Pictures on the Profile tab (nobody in the lab has any); an animal wearing several accessories; "Pin !" from the Profile tab.
+- A link through the real Discord sign-in, and one made by live Cherry; a new player who comes by a link and makes an avatar first.
+- On a real phone: copying and the share sheet (a browser may refuse the sheet after the short note, too long after the tap; the link is copied by then), the camera of the Diary, the sliding Diary head, the bubble over the pad.
+- An animal wearing several accessories; "Pin !" from the Profile tab.
 - An app player looking at a room with things stacked on the web; sounds by ear; the friend request button in the bell list; the update script's way back to the version before.
 - The high five's QUEST COMPLETE at 20, the owner's or butler's company at the pond and the tree, and the owner's reaction to petting (their logic is covered by `npcBrain.test.ts`).
 - Android, iPad, Mac, Firefox and Edge on real devices; landscape phones, which get the wide layout.
@@ -85,8 +76,9 @@ Lab: `lab-links.ps1` runs that Cherry (`cherry-links.exe`) on a copy of the data
 - `node layout.mjs bucket/static/ui/<File>.plist` prints a layout as names, anchors, positions and pictures.
 - Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
 - `tools\tree.mjs <File>` prints a layout with tags, texts and picture sizes; `str.py <id or words>` the original's strings (`PYTHONIOENCODING=utf-8 python -I -X utf8 str.py ...`). `tools\examples\` has the runs for Room Deco (`re_*`, `ro*`), the Face Shop (`fs1`, `fs5`, `fs6`) and News (`news_*`, `nh`).
-- Two browsers at once need two accounts, or one throws the other out. Of this session: `a1` (News), `a2`, `a4`, `a7` (Diary), `a3` (accessories), `a5`, `a6`, `a9` (Recycle), `a10` (a friend's Diary on a desktop), `a11` (Today's Best), `a12` to `a14` (writing, stickers), `f1` to `f5` (Footprint Pad); `diary1` to `11`, `share1` to `3`, `recycle1` to `5` before them.
+- Two browsers at once need two accounts, or one throws the other out. Older runs: `a1` (News), `a2`, `a4`, `a7` (Diary), `a3` (accessories), `a5`, `a6`, `a9` (Recycle), `a10` (a friend's Diary on a desktop), `a11` (Today's Best), `a12` to `a14` (writing, stickers), `f1` to `f5` (Footprint Pad); `diary1` to `11`, `share1` to `3`, `recycle1` to `5` before them.
 - `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` with `faceTickets` gives or takes tickets.
+- For anything about shared links use `lab-links.ps1` in place of `lab.ps1`: Cherry's commit `af03cc3` (`cherry-links.exe`) on a copy of the data (`data-links`), with a placeholder for `links.web-url`. Two pictures are on the Profile tab of Peach there. Runs: `sl2`, `sl3` (links), `sr1` to `sr3` (Share Your Room, Share Diary), `pad2` to `pad4` (bubble); `sl1` and `sl4` still expect the sharing popup of before.
 
 ---
 
@@ -107,7 +99,7 @@ Feature parity with the app is reached for everything Cherry offers, apart from 
 | **Pets** | The original's behaviour trees, riding, Minipet Book, petting, adopting | `world/{pets,petBrain,petPack}.ts`, `ui/petPopups.ts` |
 | **Look** | Creation with the tutorial, Closet with several accessories at once, Face Shop in three steps with its tickets, Colorant, Avatar Pic, Style Magazine, profile pictures | `avatar/equip.ts`, `ui/{dressupView,faceShop,faceTickets,intro}.ts`, `ui/screens/{avatarPic,magazine}.ts`, `internal/bridge/profile_picture.go` |
 | **Shops, games of chance** | All shops of Cherry's list with search, Recycle, Gacha, both spins | `ui/screens/{shop,sell,spin}.ts` |
-| **Social** | Friends, 1:1 chat, Lounge, Diary, Circle and its room, What's NEW (feed and bell), Mailbox, profile, reports and blocking | `ui/{socialView,profilePopup,report}.ts`, `ui/screens/{news,diary,diaryWrite,diaryProfile,guestbook,shareCard,photo,circle,circleRoom,lounge,profile}.ts` |
+| **Social** | Friends, 1:1 chat, Lounge, Diary, links to a Diary or room (`net/sharedLink.ts`, `ui/screens/shareLink.ts`), Circle and its room, What's NEW (feed and bell), Mailbox, profile, reports and blocking | `ui/{socialView,profilePopup,report}.ts`, `ui/screens/{news,diary,diaryWrite,diaryProfile,guestbook,shareCard,photo,circle,circleRoom,lounge,profile}.ts` |
 | **Daily** | Quests, attendance, login popups, Avatar Birthday, Treasure World | `ui/screens/{quest,treasure}.ts` |
 | **Phone** | `<= 600px`: the original's own 320-point layouts; wider windows keep a dock | `ui/dom.ts` `PHONE_QUERY`, `styles.css` |
 | **Site** | Name, link preview, start screen, limits for each visitor, marks in Cherry's log | `internal/bridge/{server,ratelimit,upstream,tag}.go` |
