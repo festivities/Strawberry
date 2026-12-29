@@ -359,6 +359,8 @@ function initShell(): void {
       go('dm');
     },
     profile: (aid) => void profilePopup?.open(aid),
+    chatWith,
+    editProfile: () => openEditProfile(),
     logout: () => void handleLogout(),
   });
 
@@ -385,12 +387,7 @@ function initShell(): void {
       social?.showTab('friends');
       go('dm');
     },
-    onChat: (aid) => {
-      screens?.close();
-      social?.showTab('talks');
-      go('dm');
-      void social?.openChatWith(aid);
-    },
+    onChat: chatWith,
     onDiary: (aid, name) => screens?.open(diaryScreen(aid, name)),
     onMagazine: (aid) => screens?.open(magazineScreen(aid)),
     onEditProfile: openEditProfile,
@@ -626,6 +623,13 @@ function handleGlobalPush(push: PushNotification): void {
 async function answerInvite(aid: string, text: string, raid: boolean): Promise<void> {
   if (!(await ask(raid ? `${text}\nParticipate in Treasure Island Boss Raid?` : text, 'OK'))) return;
   joinSquare(aid);
+}
+
+function chatWith(aid: string): void {
+  screens?.close();
+  social?.showTab('talks');
+  go('dm');
+  void social?.openChatWith(aid);
 }
 
 function joinSquare(aid: string): void {

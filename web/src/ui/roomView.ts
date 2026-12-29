@@ -60,7 +60,7 @@ export interface RoomControllerDeps {
 }
 
 /** The drawer's groups with their categories, in the server's codes [S] `NaMyRoomEditLayer::MakeCategoryInfos` 0x2146bb8. */
-const EDIT_GROUPS: ReadonlyArray<{ icon: string; label: string; kinds: ReadonlyArray<readonly [string, string]> }> = [
+export const EDIT_GROUPS: ReadonlyArray<{ icon: string; label: string; kinds: ReadonlyArray<readonly [string, string]> }> = [
   { icon: 'all', label: 'All', kinds: [] },
   { icon: 'category_02', label: 'Interior', kinds: [['UTABL', 'Tables'], ['UCHAIR', 'Chairs'], ['UBAD', 'Beds'], ['UDRES', 'Storage'], ['UKICH', 'Kitchen'], ['UBATH', 'Bath']] },
   { icon: 'category_03', label: 'Audio', kinds: [['UVOICE', 'Voice'], ['UPLAYER', 'Audio'], ['UMEDIA', 'Multimedia'], ['UPROD', 'Appliances']] },

@@ -169,6 +169,13 @@ export function itemSlot(code: string): string {
   return code.length === 9 ? code.slice(2, 4) : '';
 }
 
+/**
+ * What "Remove all hair and clothes" leaves [S] `NaClosetLayer::ClearAllSafeDeleteCurSelectItems` 0x2044dbc (categories 38,
+ * 40 to 43), and an animal's head, ears and tail, without which there is nothing to draw.
+ */
+export const faceOnly = (codes: readonly string[]): string[] =>
+  codes.filter((c) => ['HE', 'EB', 'EY', 'NO', 'MO', 'FA', 'EA', 'TL'].includes(itemSlot(c)));
+
 export function isBasicFaceCode(code: string): boolean {
   if (code.length !== 9) return false;
   const p = code.slice(0, 2);

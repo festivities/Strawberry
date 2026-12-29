@@ -9,6 +9,9 @@ const MESSAGES: Record<string, string> = {
   '61001': 'Incorrect purchase information.\nPlease try again.',
   '61003': 'The shop has been updated.\nPlease visit the shop again.',
   '61009': 'Item already purchased.',
+  // Recycle, strings 1028 and 1052
+  '50001': 'There has been a change \nto the refund price of the items \nyou wish to recycle. \nPlease try again! ',
+  '50024': 'This item cannot be recycled \nas it is in use. ',
   // Diary, strings 3057, 4048, 3066
   '10001': 'This is a diary of a deleted avatar.',
   '200002': 'This diary cannot be displayed.',
@@ -222,6 +225,9 @@ export interface NewsData {
   circleId?: string;
   circleName?: string;
   scrapAvatarName?: string;
+  scrapAvatarProfileImageUrl?: string;
+  scrapAvatarObsProfileImageUrl?: string;
+  scrapAvatarDiaryDate?: string;
   scrapAvatarContent?: string;
   scrapAvatarImageUrl?: string;
   scrapAvatarImageLocationType?: string;
@@ -373,17 +379,50 @@ export interface DiaryPost {
   myLikeType: number;
   blind: boolean;
   images: Array<{ imageUrl: string }>;
+  title?: string;
+  feelingState?: number;
+  /** `obs`, `none`, `scrp_post`, ... */
+  imageTypeKind?: string;
+  /** Set on an entry the game wrote about a prize or a level. */
+  achieveType?: string;
   scrapCount?: number;
   /** The entry this one shares; `status` is not 0 once it cannot be shown any more. */
-  diaryScrap?: { diaryNo: string; avatarId: string; avatarName: string; content: string; imageUrl: string; imageLocationType: string; status: number };
+  diaryScrap?: {
+    diaryNo: string;
+    avatarId: string;
+    avatarName: string;
+    obsProfileImagePath: string;
+    profileImageUrl?: string;
+    diaryDate: string;
+    content: string;
+    imageUrl: string;
+    imageLocationType: string;
+    status: number;
+  };
 }
 
+/** Cherry `internal/web/diarysocial.go` `commentRow` and `likeRow`: the names differ from those of an entry. */
 export interface DiaryComment {
   commentNo: string;
-  avatarId: string;
+  commentAvatarId: string;
   nickname: string;
   content: string;
-  regDate: string;
+  obsProfileImagePath: string;
+  blind: boolean;
+  date: string;
+}
+export interface DiaryLike {
+  likeNo: string;
+  likeAvatarId: string;
+  nickname: string;
+  /** Sticker 1 to 6. */
+  likeType: number;
+  obsProfileImagePath: string;
+}
+/** One entry with its newest comments and stickers, newest first. */
+export interface DiaryDetail extends DiaryPost {
+  comments: Page<DiaryComment>;
+  likes: Page<DiaryLike>;
 }
 
 type Page<T> = { items: T[]; lastData: boolean };
@@ -420,17 +459,34 @@ export const saveDiaryIntro = async (aid: string, change: Partial<Pick<DiaryIntr
 /** The Diary's designs, in the server's order. */
 export const diarySkins = async (): Promise<string[]> => (await api<[Array<{ skinId: string; sort: number }>, unknown]>('/v4/diary2/skinListWithVersionOS/Android/10.1.0'))[0].sort((a, b) => a.sort - b.sort).map((s) => s.skinId);
 
-export const diaryComments = (p: DiaryPost) =>
-  api<Page<DiaryComment>>(`/v4/diary2/comment/search/${p.avatarId}/${p.diaryNo}?lastSeq=-1&size=50`);
-export const writeDiary = (aid: string, content: string, openState: string, imageUrl: string) =>
+/** The ten comments before `before`, newest first. */
+export const diaryComments = (p: DiaryPost, before: string) =>
+  api<Page<DiaryComment>>(`/v4/diary2/comment/search/${p.avatarId}/${p.diaryNo}?lastSeq=${before}&size=10`);
+export const diaryLikes = (p: DiaryPost, before = '-1') =>
+  api<Page<DiaryLike>>(`/v4/diary2/like/search/${p.avatarId}/${p.diaryNo}?lastSeq=${before}&size=20`);
+/** Every entry is `public`, as the original sends it [S] `ReqDiaryWriteURL` 0x1bd28dc. */
+export const writeDiary = (aid: string, content: string, imageUrl: string) =>
   api('/v4/diary2/ext/write', {
     avatarId: aid,
     title: '',
     content,
-    openState,
+    openState: 'public',
     feelingState: -1,
     imageTypeKind: imageUrl ? 'obs' : 'none',
     images: imageUrl ? [{ imageUrl }] : [],
+  });
+
+/** Changes an own entry [S] `ReqDiaryModifyURL` 0x1bd3938; a private one from before becomes public. */
+export const modifyDiary = (p: DiaryPost, to: { content: string; imageUrl: string; fresh: boolean }) =>
+  api<DiaryDetail>('/v4/diary2/ext/modify', {
+    diaryNo: p.diaryNo,
+    avatarId: p.avatarId,
+    title: p.title ?? '',
+    content: to.content,
+    feelingState: p.feelingState ?? -1,
+    openState: 'public',
+    imageTypeKind: p.diaryScrap ? p.imageTypeKind : to.fresh ? 'obs' : to.imageUrl ? (p.imageTypeKind ?? 'obs') : 'none',
+    images: to.imageUrl ? [{ imageUrl: to.imageUrl }] : [],
   });
 
 /** Sceneries and poses of the Avatar Pic (Cherry `internal/economy/photozone.go`). */
@@ -462,24 +518,32 @@ export async function uploadDiaryPhoto(aid: string, file: Blob): Promise<string>
   if (!resp.ok) throw new ApiError(`http ${resp.status}`);
   return `/lineplay/d/download.nhn?userid=${aid}&ctime=${ctime}&oid=${oid}`;
 }
-export const eraseDiary = (p: DiaryPost) => api(`/v4/diary2/erase/${p.avatarId}/${p.diaryNo}`, null);
+export interface DiaryShare {
+  scrapHistoryNo: string;
+  avatarId: string;
+  avatarName: string;
+  obsProfileImagePath: string;
+}
+export const diaryShares = (p: DiaryPost, before = '-1') =>
+  api<Page<DiaryShare>>(`/v4/diary/scrap/list/${p.avatarId}/${p.diaryNo}?lastSeq=${before}&size=20`);
+/** The entry's number alone: the server answers yes to an unknown one, too. */
+export const eraseDiary = (p: Pick<DiaryPost, 'diaryNo'>) => api(`/v4/diary2/erase/${p.diaryNo}`, null);
 export const likeDiary = (p: DiaryPost, me: string, likeType: number) => likeEntry(p.avatarId, p.diaryNo, me, likeType);
 /** `likeType`: a sticker from 1 to 6, or 0 to take it back. */
 export const likeEntry = (aid: string, no: string, me: string, likeType: number) =>
   api(`/v4/diary2/like/save/${aid}`, { diaryNo: Number(no), likeAvatarId: me, likeType });
-/** One entry; the check before it says why there is none. */
-export const diaryEntry = async (aid: string, no: string): Promise<DiaryPost> => {
-  await api(`/v4/diary2/ext/checkExist/${aid}/${no}/`);
-  return api<DiaryPost>(`/v4/diary2/ext/look/${aid}/${no}`);
-};
+export const diaryEntry = (aid: string, no: string) => api<DiaryDetail>(`/v4/diary2/ext/look/${aid}/${no}`);
+/** Fails with the reason when an entry cannot be shown. */
+export const diaryExists = (aid: string, no: string) => api(`/v4/diary2/ext/checkExist/${aid}/${no}/`);
 /** Whether a guestbook message, or an answer to one, has been deleted. */
 export const guestbookGone = (owner: string, no: string, answer: boolean) => api<boolean>(`/v4/${answer ? 'guestbookreply' : 'guestbook'}/isErased/${owner}/${no}`);
 export const commentDiary = (p: DiaryPost, me: string, content: string) =>
-  api(`/v4/diary2/comment/write/${p.avatarId}`, { diaryNo: Number(p.diaryNo), avatarID: me, content });
+  api<{ blocked?: boolean }>(`/v4/diary2/comment/write/${p.avatarId}`, { diaryNo: Number(p.diaryNo), avatarID: me, content });
 
 export const eraseComment = (p: DiaryPost, commentNo: string) =>
   api(`/v4/diary2/comment/erase/${p.avatarId}/${p.diaryNo}/${commentNo}`, null);
-export const canShare = (p: DiaryPost) =>
+/** Whether an entry may be shared, or opened from the card of one that shares it. */
+export const canShare = (p: Pick<DiaryPost, 'avatarId' | 'diaryNo'>) =>
   api<boolean>('/v4/diary/scrap/check', { diaryAvatarId: '', diaryScrapNo: '', scrapDiaryAvatarId: p.avatarId, scrapDiaryNo: p.diaryNo });
 export const shareDiary = (p: DiaryPost, me: string, content: string) =>
   api('/v4/diary/scrap/post', {
@@ -514,7 +578,10 @@ export interface GuestbookRow {
   secret: boolean;
 }
 
-export const guestbook = (aid: string) => api<Page<GuestbookRow>>(`/v4/guestbook3/list/${aid}?lastSeq=-1&size=50`);
+export const guestbook = (aid: string, before = '-1') => api<Page<GuestbookRow>>(`/v4/guestbook3/list/${aid}?lastSeq=${before}&size=20`);
+/** Messages the owner has not seen yet; the second one says that they have. */
+export const guestbookUnread = async (aid: string): Promise<number> => (await api<{ count: number }>(`/v4/guestbook3/count/${aid}`)).count;
+export const guestbookRead = (aid: string) => api(`/v4/guestbookcount/clear/${aid}`);
 export const writeGuestbook = (host: string, me: string, content: string, secret: boolean) =>
   api('/v4/guestbook/write', { hostAvtNo: host, guestAvtNo: me, content, secret });
 
@@ -673,6 +740,14 @@ export interface About {
 }
 
 export const loadAbout = (aid: string) => api<About>(`/v4/diary/profile/${aid}`);
+/** The pictures on the Profile tab, put there with the app. */
+export interface ProfileShot {
+  imageUrl: string;
+  mainImage: boolean;
+  blind: boolean;
+  heartCount: number;
+}
+export const profileShots = async (aid: string): Promise<ProfileShot[]> => (await api<{ imageList: ProfileShot[] }>(`/v4/diary/profile/image/${aid}`)).imageList ?? [];
 export const saveAbout = (a: About) => api('/v4/profile/intro/', a);
 
 export const PICTURE_BACKGROUNDS = 9;
@@ -715,10 +790,13 @@ export interface BestPost {
   icnImage: string;
   postAvatarId: string;
   postAvatarName: string;
+  postId: string;
+  orderSeq: string;
 }
 
-export const bestPosts = async (): Promise<BestPost[]> =>
-  (await api<{ items: BestPost[] }>('/v4/rcmdpost/list?lastSeq=-1&size=50')).items ?? [];
+/** Fifty at a time, after the place `after`. */
+export const bestPosts = async (after = '-1'): Promise<BestPost[]> =>
+  (await api<{ items: BestPost[] }>(`/v4/rcmdpost/list?lastSeq=${after}&size=50`)).items ?? [];
 
 export interface Settings {
   notiConfig: Record<string, boolean | string>;

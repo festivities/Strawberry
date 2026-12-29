@@ -5,7 +5,8 @@ import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
-import { diaryScreen, openProfiles, todaysBest, when } from './diary';
+import { diaryScreen, emptyList, openProfiles, paint, when } from './diary';
+import { playHearts, todaysBest } from './news';
 import { atelierScreen, bagScreen, butlerScreen, gardenEditScreen } from './garden';
 import type { Screen, ScreenHost } from './host';
 import { loungeScreen } from './lounge';
@@ -88,23 +89,27 @@ export const mailbox: Screen = {
   },
 };
 
-/** Who sent the player Hearts lately, with a Heart to send back (`Diary2_HeartSender_cell.plist`). */
+/** Who sent the player Hearts lately, with a Heart to send back (`Diary2_HeartSender_cell.plist`, `Diary2_HeartSender_no.plist`). */
 export const hearts: Screen = {
-  title: 'Hearts',
-  look: 'lp-theme-news',
+  title: 'Received Hearts',
+  look: 'lp-theme-diary lp-hearts',
   async draw(body, host) {
-    const rows = await heartSenders(host.game.aid());
+    const me = host.game.aid();
+    paint(body.closest<HTMLElement>('.lp-screen')!, me);
+    const rows = await heartSenders(me);
     body.innerHTML = rows.length
-      ? `<div class="lp-list lp-news-list">${rows
-          .map((n) => `<div class="lp-cell"><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.obsProfileImagePath)}</button><b>${esc(n.name)}</b><p>Sent a heart.</p><button class="lp-heart-back" type="button" data-back="${esc(n.avatarId)}" ${n.heartReceivable ? '' : 'disabled'} aria-label="Give Hearts: ${esc(n.name)}">${art('/ui_assets/UIImage_hd/profile_popup_ico_heart.png')}</button></div>`)
+      ? `<div>${rows
+          .map((n) => `<article><button type="button" data-aid="${esc(n.avatarId)}" aria-label="${esc(n.name)}">${face(n.obsProfileImagePath)}</button><b>${esc(n.name)}</b>${n.heartReceivable ? `<button class="lp-nw-heart" type="button" data-back="${esc(n.avatarId)}" aria-label="Give Hearts: ${esc(n.name)}"><canvas width="96" height="96"></canvas></button>` : ''}</article>`)
           .join('')}</div>`
-      : `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/news_img_girl_no.png')}<span>No avatars have recently sent you Hearts.</span></div>`;
+      : emptyList('diary_no_contents_heartsender', 'No avatars have sent you Hearts \nin the past 7 days.');
     openProfiles(body, host);
+    playHearts(body.firstElementChild as HTMLElement, () => host.game.cdnHost());
     body.querySelectorAll<HTMLButtonElement>('[data-back]').forEach((b) =>
       b.addEventListener('click', async () => {
         b.disabled = true;
         try {
           await sendHeart(b.dataset.back!);
+          b.dataset.given = String(performance.now());
           soundEngine.playSfx('heart');
           host.game.refreshBalances();
         } catch (err) {

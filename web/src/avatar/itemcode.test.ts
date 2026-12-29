@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   codeToId,
+  faceOnly,
   idToCode,
   isAnimalOnly,
   isHumanOnly,
@@ -42,4 +43,9 @@ describe('itemcode 1:1 mapping', () => {
     expect(isAnimalOnly('CAFA0005O')).toBe(true);
     expect(isAnimalOnly('CATO000L8')).toBe(false);
   });
+});
+
+it('keeps the face when hair and clothes come off', () => {
+  expect(faceOnly(['CUHE0000M', 'CUEY000K3', 'CUHA002GJ', 'CUTO0011X', 'CUAE00001'])).toEqual(['CUHE0000M', 'CUEY000K3']);
+  expect(faceOnly(['CAFA0005O', 'CAEA00001', 'CATL00001', 'CATO000L9'])).toEqual(['CAFA0005O', 'CAEA00001', 'CATL00001']);
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { sell } from './sell';
+import { excess, sell } from './sell';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -24,4 +24,10 @@ it('stops at a refusal and says so', async () => {
   const sent = answers(200, 400);
   await expect(sell('interior', rows)).rejects.toThrow();
   expect(sent.length).toBe(2);
+});
+
+it('organizes all but one of each thing, and nothing in use or dyed', () => {
+  const r = (code: string, seq: number, more = {}) => ({ code, seq: String(seq), price: 1, ...more });
+  const list = [r('A', 1), r('A', 2), r('A', 3), r('B', 4), r('C', 5, { inUse: true }), r('C', 6), r('D', 7, { dyed: true }), r('D', 8), r('E', 9, { dyed: true }), r('E', 10, { dyed: true })];
+  expect(excess(list).map((x) => x.seq)).toEqual(['2', '3', '6', '8']);
 });

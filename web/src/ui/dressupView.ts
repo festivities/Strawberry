@@ -9,7 +9,9 @@
 import { soundEngine } from '../audio/soundEngine';
 import type { AvatarAppearance, AvatarRenderItem } from '../avatar/avatarRenderer';
 import { HUMAN_SKIN_COLORS, skinNumber, type DyeTone } from '../avatar/colors';
-import { itemAssetBasePath, itemSlot } from '../avatar/itemcode';
+import { equip, learnPlaces, type Places } from '../avatar/equip';
+import { faceOnly, itemAssetBasePath, itemSlot } from '../avatar/itemcode';
+import { AssetCache } from '../net/cache';
 import { buyRows, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
 import { askBuy, coin, findRows, onSearch, searchBox, shopTile } from './screens/shop';
 import {
@@ -38,7 +40,7 @@ import {
   type StyleSlotListResponse,
 } from '../net/avatarApi';
 import { resolveAssetUrl } from '../net/urls';
-import { backButton, errorText, esc, icon, keepFocus } from './dom';
+import { backButton, choose, errorText, esc, icon, keepFocus } from './dom';
 
 export type StudioMode = 'create' | 'closet' | 'fashion' | 'slots' | 'dye';
 
@@ -141,6 +143,8 @@ export class DressupController {
   closetItems: ClosetInventoryItem[] = [];
   closetFilter = 'ALL';
   equippedCodes: string[] = [];
+  private readonly places: Places = new Map();
+  private readonly files = new AssetCache();
   itemDyes = new Map<string, DyeTone[]>();
   styleSlots: StyleSlotListResponse | null = null;
   newSlotName = '';
@@ -370,7 +374,7 @@ export class DressupController {
   /** The worn outfit with shop items over it. */
   private triedOn(rows: ShopRow[]): string[] {
     return rows.reduce(
-      (codes, r) => (codes.includes(r.itemCode) ? codes : this.equipOrToggleCode(r.itemCode, codes)),
+      (codes, r) => (codes.includes(r.itemCode) ? codes : equip(r.itemCode, codes, this.places)),
       this.equippedCodes,
     );
   }
@@ -466,8 +470,9 @@ export class DressupController {
       b.addEventListener('click', () => void this.loadFashion(b.dataset.fashionTab ?? 'TOPS')),
     );
     root.querySelectorAll('.lp-shop-tile').forEach((b, i) =>
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         const row = this.shopRows[i];
+        await this.learn([row.itemCode, ...this.cart.map((r) => r.itemCode), ...this.equippedCodes]);
         if (this.cart.some((r) => r.itemCode === row.itemCode)) this.cart = this.cart.filter((r) => r.itemCode !== row.itemCode);
         else {
           const next = [...this.cart, row];
@@ -505,26 +510,9 @@ export class DressupController {
     this.render();
   }
 
-  private equipOrToggleCode(code: string, list: string[]): string[] {
-    const slot = itemSlot(code);
-    const idx = list.indexOf(code);
-    if (idx >= 0) {
-      if (slot === 'AH' || slot === 'AE' || slot === 'FE' || slot === 'ON') {
-        const next = [...list];
-        next.splice(idx, 1);
-        return next;
-      }
-      return list;
-    }
-    const next = list.filter((c) => {
-      const s = itemSlot(c);
-      if (s === slot) return false;
-      if (slot === 'ON' && (s === 'TO' || s === 'PA')) return false;
-      if ((slot === 'TO' || slot === 'PA') && s === 'ON') return false;
-      return true;
-    });
-    next.push(code);
-    return next;
+  /** Reads where on the body `codes` and the worn things go, before `equip` needs it. */
+  private learn(codes: readonly string[]): Promise<void> {
+    return learnPlaces(this.places, codes, this.files, this.cb.cdnHost());
   }
 
   private dpUrl(code: string): string {
@@ -769,10 +757,11 @@ export class DressupController {
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-code]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         const code = b.dataset.code;
         if (!code) return;
-        this.createSelected = this.equipOrToggleCode(code, this.createSelected);
+        await this.learn([code, ...this.createSelected]);
+        this.createSelected = equip(code, this.createSelected, this.places);
         this.emitAppearance();
         this.render();
       });
@@ -865,12 +854,13 @@ export class DressupController {
   private bindClosetEvents(): void {
     if (!this.container) return;
     this.container.querySelector('#closet-btn-recycle')?.addEventListener('click', () => this.cb.onRecycle());
-    this.container.querySelector('#closet-btn-reset')?.addEventListener('click', () => {
-      if (this.avatar) {
-        this.equippedCodes = (this.avatar.items ?? []).map((i) => i.cd);
-        this.emitAppearance();
-        this.render();
-      }
+    this.container.querySelector('#closet-btn-reset')?.addEventListener('click', async () => {
+      // [S] `NaClosetLayer::CButtonHandler` 0x2078b80 case 991, strings 1117 and 1116
+      const pick = await choose('', ['Restore last saved version', 'Remove all hair and clothes']);
+      if (pick < 0 || !this.avatar) return;
+      this.equippedCodes = pick === 0 ? (this.avatar.items ?? []).map((i) => i.cd) : faceOnly(this.equippedCodes);
+      this.emitAppearance();
+      this.render();
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-closet-filter]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -879,10 +869,11 @@ export class DressupController {
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-code]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         const code = b.dataset.code;
         if (!code) return;
-        this.equippedCodes = this.equipOrToggleCode(code, this.equippedCodes);
+        await this.learn([code, ...this.equippedCodes]);
+        this.equippedCodes = equip(code, this.equippedCodes, this.places);
         this.emitAppearance();
         this.render();
       });

@@ -29,6 +29,8 @@ export interface GameContext {
   studio(mode: 'closet' | 'fashion' | 'faceshop' | 'dye'): void;
   friends(tab: 'talks' | 'friends'): void;
   profile(aid: string): void;
+  chatWith(aid: string): void;
+  editProfile(): void;
   logout(): void;
 }
 

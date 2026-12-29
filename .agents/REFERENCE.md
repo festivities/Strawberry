@@ -223,7 +223,43 @@ The original draws every screen on a page 320 points wide from NHNArts `.plist` 
 
 - **Batches of at most 100**, one after the other: `CNaClosetDelLayer::ReqDeleteAndRecyclingSelectItems` 0x2042fb0, room `NaMyRoomItemDelLayer` 0x2143adc (Garden 0x1f81928, by Raspberry's notes). Two lists of chosen things fill one batch, the second takes the places the first left free.
 - The answer (`ResRecycleCloset` 0x1c1f1e4) sets the Gems from `balance` and posts message 11077. `MsgProc` 0x2071da4 (room 0x214e4fc) takes the sold things out of the lists and sends the next batch while any are left, else shows the toast 1279. When the answer's rates differ from the known ones: string 1028, and no further batch.
-- The button (`CButtonHandler` 0x204442c) first opens a list of what was chosen (`NaRecycleClosetListLayer::ShowLayer`); pressed there, it sells and shows the loading indicator. Strawberry asks in a popup instead.
+- The button (`CButtonHandler` 0x204442c) first opens a list of what was chosen (`NaRecycleClosetListLayer::ShowLayer`, `RecycleList.plist`); pressed there, it sells and shows the loading indicator. A tap on a row takes the thing out and puts it back; the row stays (`SelectedCellItem` 0x1a5c828).
+
+- **Main page** (`ClosetEdit.plist`, `InteriorItemDelete.plist`): what is worn or placed is shown with its flag and cannot be chosen; parts of the face are not listed (`SetItemList` 0x20434ec); choices stay when the category changes. No price on a tile. With nothing chosen and more than one of something the button is "Organize" (`CheckBtnState` 0x1fe8f0c): it chooses all but one of each (`GetOverlapInvenSortList` 0x196c550) and opens the list. Cherry's Closet has each thing once, so only furniture has extras. Ours never chooses a dyed piece by itself.
+
+## Clothes worn together (2026-12-29) `[S]` `[V]`
+
+- Every garment and accessory names its place, 0 to 62, in its file (`SbDressItem`+64, `parseArtsItem().slot`). `AvAvatar::EquipDress` 0x29b0848 takes off what `g_vecItemTakeOff[place]` names (`InitTakeOffItem` 0x29a7684; table in `avatar/equip.ts`, read from the instructions), then puts the new piece on; the same piece again comes off. Most accessories exclude their own place only. Without files the kinds decide (`CheckEquipItemSlot` 0x29aac48). Cherry takes any owned set of up to 128 codes.
+
+## Diary tabs, What's NEW cells (2026-12-29) `[S]` `[V]`
+
+- **Times** (`GetDetailTimeString` 0x2b2ee7c; News, entries, comments, guestbook): "Just now" for a minute, `5m`, `3h`, the weekday for a week, `December 5`, after a year with the year. Event periods: `From 02:00 pm, Dec 5 to ...` (0x2b2ca08).
+- **News cells:** texts cut after 4 lines, the picture as wide as the page in its own proportions, 12 points between entries, a given sticker in place of button and word. "ENDING SOON" stands over the event's name. The view shown last is kept (`NewViewType`). The name on a shared card is white in the layout; ours takes the blue of the other names `[I]`.
+- **Diary's head** (`scrollViewDidScroll` 0x1d975a0, `CheckDiaryIntroduceRect` 0x1d58e1c): it stays while the page slides over it; the bar with the name fades in. A tap on it (`CButtonHandler` 0x1ea26f4): own Diary: Share Diary, Change Diary Design, Diary Intro Settings; another's: the profile.
+- **Guestbook:** the first row opens "New Message" (`NaDiaryGuestBook`; secret or not at the foot). Menus (0x1ea9964, 0x1ea2c4c): writer Copy, Delete; owner Copy, Report, Delete, Write Back; anyone else Copy, Report (and Write Back in the original, which Cherry refuses). Of an answer: Copy and Delete, or Copy and Report. Unread: `guestbook3/count`, `guestbookcount/clear`.
+- **Profile tab** (`InitTableViewData` 0x1e5bae8 case 3): large picture, six small ones, buttons (0x1e846e4: own Edit Profile and Received Hearts; friend Chat, else Pin or Pinned; Guestbook), who it is, wish list. Another player's empty wish list is left out `[I]`.
+- **Pages with a cross and Done** (`MakeTopViewInfo` cases 6, 7, 9, 11, 14, 15): `donePage` in `diaryWrite.ts`. Leaving Design does not ask.
+
+## Diary entry, Closet Reset, the rows from the bottom edge (2026-12-29) `[S]` `[V]`
+
+- **One page for an entry** (`NaDiaryPostDetailView::InitTableViewData` 0x1e5e704): writer, photo, text, buttons, stickers, "View more comments", comments (oldest first, the newest at the bottom), and the line to write one. It opens from `GET diary2/ext/look`, which brings the newest 20 comments and stickers; "View more" asks for 10 before the oldest shown (0x1ea79a4). Rows are the `Diary2Detail_cell*.plist`; names have the skin's colour 12, the bar on top colour 1.
+- **Cherry's comment and sticker rows** say `commentAvatarId`, `likeAvatarId` and `date`, not `avatarId` and `regDate`. A delete is `diary2/erase/<diaryNo>`, without the writer: Cherry answers `true` to a number it does not know.
+- **Numbers** stand in one line over the buttons, `18 Likes   1 Comment` (`RefreshDiaryPostInfo` 0x1d91e90), not beside them.
+- **Stickers** (`NaDiaryLikePopup`, `Diary2Main_Emo.plist`): six over the button, the given one cannot be tapped, so a sticker can be changed but not taken back; What's NEW has the same bar (`NaNewsLikePopup` 0x1d997c8, never sends 0).
+- **Menus:** comment (`ShowDiaryCommentMenu` 0x1ea5f40) Copy, Report, Delete (own comment or own Diary), Comment (puts `@name` in the line); entry (0x1ea3898) Copy, Delete, Edit, or Copy, Report, Block.
+- **`NaShowCommonButtonPopup`** (`CommonActionsheet.plist`): plain rows from the bottom edge, for these menus, the guestbook's, Room Deco's RESET and the Closet's Reset. `choose('', ...)` draws it.
+- **Closet Reset** (`NaClosetLayer::CButtonHandler` 0x2078b80, case 991; answers in `MsgProc` message 7001): "Restore last saved version" (`ResetAvata` 0x2064fb0) or "Remove all hair and clothes" (`DefaultAvata` 0x206527c). Nothing is saved before SAVE; Cherry then adds the basic clothes.
+- **Cut texts** (`NaDiaryPostContentCell::InitUI` 0x1e66cd0, line count in W2 of `CheckAutoEllipsisText`): 5 lines under a picture, 15 without; the same in the card of a shared entry. Then "See more...".
+- **Toast** (`NaCommonToastPopup::StartAction` 0x19e187c): 0.3 s in, 1.3 s there, 0.2 s out.
+- **Writing and Edit Entry are one page** (`NaDiaryPostEdit`, `Diary2WritePost.plist`; `ReqDiaryModifyURL` 0x1bd3938 = `diary2/ext/modify`): Done, the text, camera, photo, Avatar Pic, LINE Camera and share, and the picture under them on a third of the height. One picture: another asks 3135; leaving asks 3025 (new) or 3065 (edit). `openState` is always `public`; there are no private entries.
+- **Own menu:** Copy, Delete, Edit; a hidden entry Delete alone; an entry about a prize has no Edit (0x1e9fc2c).
+- **Share on one's own entry** (`StartShareToMoreView` 0x1e1e1e0): the phone's share sheet with the picture alone; without a picture 3158. Here `navigator.share`; a browser without it saves the picture.
+- **Sharing another player's entry** (`NaDiaryPostScrapEdit`, page types 14 new and 15 edit): string 3288 asks, `diary/scrap/check` decides, then a page "New Entry" with the text (350 pt, placeholder 3289, Done always on, no keyboard at once, no tools for pictures) over the card. Leaving asks only when something was written. A share of a share shows the first entry (`SetScrapInfo` 0x1e65e50).
+- **The card** (`Diary2WritePost_share_post_cell.plist` and its two sisters): writer, time, picture, text. The writer opens the profile, the rest asks `diary/scrap/check` again and opens the entry, or turns the card into "The original post cannot be shown" (3291).
+- **Limits:** 1,000 characters for an entry, 150 for a comment (`arts::CEditText::SetLimitCharCount`).
+- **`N Shares`** on the picture opens those who shared (`diary/scrap/list`).
+- **Photo page** (`NaDiaryPhotoDetailView`, `Diary2PhotoDetail.plist`): opens from the entry's own page. The bar comes after 0.5 s, goes and comes with a tap; two taps within 0.6 s zoom to 3 and back in 0.5 s (back-out); two fingers from 1 to 3. Pinching follows the fingers here; the original steps by 5 % for each event.
+- **Titles** (`NaDiaryDataMgr::MakeTopViewInfo` 0x1e63724; page types in `NaDiaryScene::CreateDiaryLayer` 0x1e3061c): an entry's page (4) has the name of the Diary (`NaDiaryIntroduceData::GetDiaryName`), the stickers' (5) and the sharers' page (16) their number. The decompiler garbles both switches; read the instructions.
 
 ## Room Deco, Face Shop tickets, What's NEW (2026-12-29) `[S]` `[V]`
 

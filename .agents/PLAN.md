@@ -26,6 +26,22 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 
 **Fixed 2026-12-29, live in `3151496`, not tried in a browser by us; pages opened before need a reload:** Recycle with more than 100 things sold nothing: Cherry refuses such a list whole (`maxShopBatch`), and the player only saw the general error. It now goes in hundreds, as the app's do (REFERENCE, "Recycle"), and the button rests during a sale (`ui/screens/sell.ts`). Nobody lost anything by it: a refused list takes no item.
 
+**Built 2026-12-29, not live yet** (tried in the lab as two players, phone and desktop):
+- **Comments of the Diary** had never opened once there was one (wrong field names), and **deleting one's own entry** never worked, though it said so (wrong address). Now one page for an entry as in the original, with stickers, comments and their menus. Three players reported this and the Reset button.
+- **Closet Reset** asks as in the original; before, it only went back to the last save, so it seemed dead right after one.
+- **Recycle** shows the list of what was chosen, the loading ring and the toast; its bar stays in place while the things scroll.
+- A fault of the program never reaches a player as text (`errorText`).
+- **Sharing another player's entry** and the card of a shared one, as in the original.
+- **Diary, the rest of it:** Edit Entry and the write page as in the original, the photo page with zoom and saving, Share on one's own entry, the list of those who shared.
+- "Only I can see this" is gone (owner, 2026-12-29: 1:1). An entry made private before stays hidden from others until its player edits it; then it is public.
+- LINE Camera answers "This feature is not offered.": that app cannot give its picture to a page.
+- **Several accessories at once** (`avatar/equip.ts`): the Closet took off everything of the same kind; now the place on the body decides, as in the original. Worn clothes come off with a second tap.
+- **What's NEW and Today's Best** cell by cell: shared card, sizes, whole pictures, stickers, event times, the bell's number; the list shown last comes back. Today's Best opens the entry, not the whole Diary, and has its banner.
+- **Diary tabs** (`diary.ts`, `guestbook.ts`, `diaryProfile.ts`): head that the page slides over, sheet of the head, unread number, New Message and Reply pages, Profile tab with pictures, buttons and wish list, album, empty pages, Diary Intro Settings, Design, Received Hearts. Lists load on by themselves.
+- **Recycle:** the category bars, four or three to a row, what is in use shown with its flag, Organize.
+- Not tried: the share sheet and the camera of a real phone; pictures on the Profile tab (nobody in the lab has any).
+- Left out: "Share Diary" answers "This feature is not offered." (Cherry makes no links to a Diary); Hearts for profile pictures (Cherry keeps none); pinch zoom steps and LINE Camera (owner, 2026-12-29: ignore).
+
 **Waiting for an answer from outside:**
 - The owner looks at Room Deco, the Face Shop and the News taps on a real phone. So far only emulated touch has tried them.
 - The two players who asked for these: one could not find where to buy face tickets, the other got an error with every face. Both causes are fixed live; neither has confirmed.

@@ -1,12 +1,13 @@
 import { soundEngine } from '../../audio/soundEngine';
 import { EffectSet } from '../../avatar/effects';
 import { AssetCache } from '../../net/cache';
-import { alertsRead, bannerSeen, guestbookGone, likeEntry, loadNews, newsRead, type NewsEntry } from '../../net/gameApi';
+import { alertsRead, bannerSeen, bestPosts, guestbookGone, likeEntry, loadNews, newsRead, type NewsEntry } from '../../net/gameApi';
 import { acceptFriend, sendHeart } from '../../net/socialApi';
 import { art, badge, errorText, esc, face, tell } from '../dom';
 import { circleInfo } from './circle';
-import { diaryScreen, openEntry, todaysBest, when } from './diary';
+import { diaryScreen, emptyList, onEnd, openEntry, pickSticker, RING, uiArt, when } from './diary';
 import type { Screen, ScreenHost } from './host';
+import { markCut, shareCard } from './shareCard';
 
 const UI = '/ui_assets/UIImage_hd/';
 const ui = (name: string, cls = ''): string => art(`${UI}${name}.png`, cls);
@@ -59,47 +60,67 @@ const liked = (key: string): number => {
   }
 };
 
-const head = (n: NewsEntry, name: string, photo: string, more = ''): string => `
+const head = (n: NewsEntry, name: string, photo: string, under: string): string => `
   <header>
     <button class="lp-nw-ava" type="button" data-act="who" aria-label="${esc(name)}">${face(photo && picture(photo))}</button>
-    <b>${badge(n.data.badgeIcon)}${esc(name)}</b><time>${esc(when(n.regDate))}</time>${more}
+    <b>${badge(n.data.badgeIcon)}${esc(name)}</b>${under}
   </header>`;
 
-/** `NewsCell_diary.plist`, `NewsCell_diary_hotpost.plist` and `NewsCell_diary_share.plist`. */
-function postCell(n: NewsEntry, i: number, me: string): string {
+const likeFace = (given: number): string => (given ? ui(`diary_deco_photoalbum_sticker_0${given}`, 'lp-nw-mine') : `${ui('btn_list_like01')}<span>Like</span>`);
+
+/** `NewsCell_diary.plist`, `NewsCell_diary_hotpost.plist` and `NewsCell_diary_share.plist`; texts are cut after 4 lines [S] `SetAvatarUI` 0x21e51f0. */
+function postCell(n: NewsEntry, i: number, me: string, best = false): string {
   const d = n.data;
   const hot = n.type === 'BANNERS';
   const image = hot ? d.image : d.imageLocationType !== 'none' ? d.imageUrl : '';
   const text = (hot ? d.description : d.message) ?? '';
   const mine = liked(likeKey(me, n));
+  const words = text ? `<p>${esc(text)}</p>` : '';
   const original =
-    d.imageTypeKind !== 'scrp_post'
-      ? ''
-      : d.scrapAvatarStatus !== '0'
-        ? '<blockquote class="lp-scrap">This diary has been deleted.</blockquote>'
-        : `<blockquote class="lp-scrap"><strong>${esc(d.scrapAvatarName ?? '')}</strong>${d.scrapAvatarImageUrl && d.scrapAvatarImageLocationType !== 'none' ? art(picture(d.scrapAvatarImageUrl), 'lp-nw-photo') : ''}<p>${esc(d.scrapAvatarContent ?? '')}</p></blockquote>`;
+    d.imageTypeKind === 'scrp_post' &&
+    shareCard({
+      diaryNo: '',
+      avatarId: '',
+      avatarName: d.scrapAvatarName ?? '',
+      obsProfileImagePath: d.scrapAvatarObsProfileImageUrl ?? '',
+      profileImageUrl: d.scrapAvatarProfileImageUrl,
+      diaryDate: d.scrapAvatarDiaryDate ?? '',
+      content: d.scrapAvatarContent ?? '',
+      imageUrl: d.scrapAvatarImageUrl ?? '',
+      imageLocationType: d.scrapAvatarImageLocationType ?? 'none',
+      status: d.scrapAvatarStatus === '0' ? 0 : 1,
+    });
   return `
-    <article class="lp-nw-post" data-i="${i}">
-      ${head(n, (hot ? d.categoryTypeNm : d.name) ?? '', (hot ? d.icnImage : d.obsProfileImagePath) ?? '', hot ? `<button class="lp-nw-best" type="button" data-act="best">${ui('news_flag_hotpost_icon')}Today's Best${ui('news_flag_hotpost_arrow')}</button>` : '')}
-      <button class="lp-nw-open" type="button" data-act="open" aria-label="Diary">
-        ${original ? '' : image ? art(picture(image), 'lp-nw-photo', `${UI}diary_photo_default.png`) : ''}${text ? `<p>${esc(text)}</p>` : ''}${original}
-      </button>
-      <footer><button type="button" data-act="like" aria-pressed="${mine > 0}">${mine ? ui(`diary_deco_write_sticker_big0${mine}`) : ui('btn_list_like01')}<span>Like</span></button></footer>
+    <article class="lp-nw-post${hot ? ' is-hot' : ''}" data-i="${i}">
+      ${head(n, (hot ? d.categoryTypeNm : d.name) ?? '', (hot ? d.icnImage : d.obsProfileImagePath) ?? '', best ? '' : hot ? `<button class="lp-nw-best" type="button" data-act="best">${ui('news_flag_hotpost_icon')}Today's Best${ui('news_flag_hotpost_arrow')}</button>` : `<time>${esc(when(n.regDate))}</time>`)}
+      ${
+        original
+          ? `<div class="lp-nw-open" data-act="open">${words}${original}</div>`
+          : `<button class="lp-nw-open" type="button" data-act="open" aria-label="Diary">${image ? art(picture(image), 'lp-nw-photo', `${UI}diary_photo_default.png`) : ''}${words}</button>`
+      }
+      <footer><button type="button" data-act="like" aria-pressed="${mine > 0}" aria-label="Like">${likeFace(mine)}</button></footer>
     </article>`;
 }
 
-/** `NewsCell_event.plist`. */
+/** `02:00 pm, Dec 5` [S] `TimeByCountryMonthDateHour` 0x2b2ca08. */
+const at = (ms: number): string => {
+  const d = new Date(ms);
+  const two = (v: number) => String(v).padStart(2, '0');
+  return `${two(d.getHours() % 12 || 12)}:${two(d.getMinutes())} ${d.getHours() < 12 ? 'am' : 'pm'}, ${d.toLocaleDateString('en', { month: 'short' })} ${d.getDate()}`;
+};
+/** Strings 10593 to 10595 [S] `SetEventPeriodTimeText` 0x21eb79c. */
+export const period = (from = 0, to = 0): string => (from && to ? `From ${at(from)} to ${at(to)}` : from ? `From ${at(from)}` : to ? `Until ${at(to)}` : '');
+
+/** `NewsCell_event.plist`: "ENDING SOON" stands over the name, the time under it. */
 function bannerCell(n: NewsEntry, i: number): string {
   const d = n.data;
-  const day = (ms?: number) => (ms ? new Date(ms).toLocaleDateString('en', { month: 'short', day: 'numeric' }) : '');
-  const [from, to] = [day(d.eventPeriodStartYmdt), day(d.eventPeriodEndYmdt)];
-  const period = from && to ? `From ${from} to ${to}` : from ? `From ${from}` : to ? `Until ${to}` : '';
+  const time = period(d.eventPeriodStartYmdt, d.eventPeriodEndYmdt);
   return `
-    <article class="lp-nw-post" data-i="${i}">
-      <header><span class="lp-nw-ava">${face(d.icnImage && picture(d.icnImage))}${d.flag === 'NEW' ? ui('common_deco_new_s', 'lp-nw-new') : ''}</span><b>${esc(d.categoryTypeNm ?? '')}</b>${period ? `<time>${esc(period)}</time>` : ''}</header>
+    <article class="lp-nw-post is-event" data-i="${i}">
+      <header><span class="lp-nw-ava">${d.icnImage ? face(picture(d.icnImage)) : ui('news_avatar_noimg')}${d.flag === 'NEW' ? ui('common_deco_new_s', 'lp-nw-new') : ''}</span><div>${d.showEndingNotiYn === 'Y' ? '<em>ENDING SOON</em>' : ''}<b>${esc(d.categoryTypeNm ?? '')}</b>${time ? `<time>${esc(time)}</time>` : ''}</div></header>
       <button class="lp-nw-open" type="button" data-act="banner" aria-label="${esc(d.description ?? 'Event')}">
         ${d.image ? art(picture(d.image), 'lp-nw-photo', `${UI}more_event_error.png`) : ''}
-        ${d.description ? `<p>${esc(d.description)}${d.showEndingNotiYn === 'Y' ? ' <em>ENDING SOON</em>' : ''}</p>` : ''}
+        ${d.description ? `<p>${esc(d.description)}</p>` : ''}
       </button>
     </article>`;
 }
@@ -115,11 +136,21 @@ function alertCell(n: NewsEntry, i: number, fresh: boolean): string {
     </article>`;
 }
 
+/** The list shown last comes back next time, as `NewViewType` in the original [S] `NaNewsLayerDX::init` 0x22b1d40. */
+const VIEW = 'strawberry.news-view';
+const lastView = (): boolean => {
+  try {
+    return localStorage.getItem(VIEW) === '1';
+  } catch {
+    return false;
+  }
+};
+
 const cache = new AssetCache();
 let bubbles: EffectSet | null = null;
 
 /** The bubbles with a Heart in them move, and burst once theirs is given (symbols `45_news_heart_r` and `45_news_heart`). */
-function playHearts(root: HTMLElement, cdn: () => string): void {
+export function playHearts(root: HTMLElement, cdn: () => string): void {
   bubbles ??= new EffectSet(cache, cdn, 'icon_effect.aniproj', 'icon_effect/');
   const effects = bubbles;
   const tick = (now: number) => {
@@ -149,7 +180,7 @@ export type LinkOpener = (host: ScreenHost, linkType: string, link: string) => v
  * the upper left turns to the notifications and back.
  */
 export function newsScreen(link: LinkOpener): Screen {
-  let bell = false;
+  let bell = lastView();
   let scroll = 0;
   let body: HTMLElement | null = null;
   return {
@@ -182,12 +213,18 @@ export function newsScreen(link: LinkOpener): Screen {
         el.innerHTML = list.length
           ? `<div class="lp-nw">${list.map((n, i) => (bell ? alertCell(n, i, i < news.fresh) : isPost(n) ? postCell(n, i, me) : bannerCell(n, i))).join('')}</div>`
           : !alerts.length && !feed.length
-            ? `<div class="sb-empty lp-art-empty">${ui('news_img_girl_no')}<span>You have no notifications.</span></div>`
-            : `<div class="sb-empty lp-art-empty">${ui('news_err_cherry')}<span>${bell ? "It looks like nothing's new." : 'Make new friends \nto see all their updates here!'}</span></div>`;
+            ? `<div class="sb-empty lp-art-empty lp-nw-none">${ui('news_img_girl_no')}<span>You have no notifications.</span></div>`
+            : `<div class="sb-empty lp-art-empty lp-nw-none is-list">${ui('news_err_cherry')}<span>${bell ? "It looks like nothing's new." : 'Make new friends \nto see all their updates here!'}</span></div>`;
+        markCut(el);
         if (bell) playHearts(el.firstElementChild as HTMLElement, () => host.game.cdnHost());
       };
       button.addEventListener('click', () => {
         bell = !bell;
+        try {
+          localStorage.setItem(VIEW, bell ? '1' : '0');
+        } catch {
+          // Private browsing: it starts with the entries next time.
+        }
         if (fresh) void alertsRead().then(() => host.game.refreshBadges(), () => undefined);
         fresh = 0;
         show();
@@ -264,30 +301,69 @@ async function openAlert(n: NewsEntry, host: ScreenHost): Promise<void> {
   if (n.type !== 'HEART_RECEIVE' || !n.heartReceivable) host.game.profile(aid);
 }
 
-/** The six stickers over the button (`NewsCell_diary_Emo.plist`); a tap on a given one takes it back. */
-async function like(btn: HTMLButtonElement, n: NewsEntry, host: ScreenHost): Promise<void> {
+/** The six stickers (`NewsCell_diary_Emo.plist`) open for a given one, too [S] `CNaNewsDiaryCell::ClickLike` 0x21e3d24. */
+function like(btn: HTMLButtonElement, n: NewsEntry, host: ScreenHost): void {
   const { aid, no } = entryOf(n);
   const me = host.game.aid();
   const key = likeKey(me, n);
-  const footer = btn.closest('footer')!;
-  const send = async (type: number) => {
-    footer.querySelector('.lp-nw-stickers')?.remove();
+  pickSticker(btn, liked(key), async (type) => {
+    await likeEntry(aid, no, me, type);
     try {
-      await likeEntry(aid, no, me, type);
-      try {
-        localStorage.setItem(key, String(type));
-      } catch {
-        // Private browsing: the sticker is given all the same.
-      }
-      btn.setAttribute('aria-pressed', String(type > 0));
-      btn.querySelector('img')?.remove();
-      btn.insertAdjacentHTML('afterbegin', type ? ui(`diary_deco_write_sticker_big0${type}`) : ui('btn_list_like01'));
-    } catch (err) {
-      await tell(errorText(err));
+      localStorage.setItem(key, String(type));
+    } catch {
+      // Private browsing: the sticker is given all the same.
     }
-  };
-  if (liked(key)) return send(0);
-  if (footer.querySelector('.lp-nw-stickers')) return void footer.querySelector('.lp-nw-stickers')!.remove();
-  footer.insertAdjacentHTML('beforeend', `<div class="lp-nw-stickers">${[1, 2, 3, 4, 5, 6].map((t) => `<button type="button" data-sticker="${t}" aria-label="Sticker ${t}">${ui(`diary_deco_write_sticker_big0${t}`)}</button>`).join('')}</div>`);
-  footer.querySelectorAll<HTMLElement>('[data-sticker]').forEach((b) => b.addEventListener('click', () => void send(Number(b.dataset.sticker))));
+    btn.setAttribute('aria-pressed', 'true');
+    btn.innerHTML = likeFace(type);
+  });
 }
+
+/** `Today_hot_post_main.plist`: a picture on top, then the entries as cells like those of What's NEW, or their pictures alone. */
+export const todaysBest: Screen = {
+  title: 'Today’s Best',
+  look: 'lp-theme-hotpost',
+  async draw(body, host) {
+    const me = host.game.aid();
+    let mode: 'list' | 'album' = 'album';
+    let posts: NewsEntry[] = [];
+    let last = '-1';
+    let end = false;
+    const more = async () => {
+      const next = await bestPosts(last);
+      end = next.length < 50;
+      last = next[next.length - 1]?.orderSeq ?? last;
+      posts = [
+        ...posts,
+        ...next.map((p) => ({ type: 'BANNERS', regDate: '', refId: p.postId, heartReceivable: false, data: { link: p.postAvatarId, linkType: 'goSomewhere(diaryDetail)', categoryTypeNm: p.postAvatarName, icnImage: p.icnImage, image: p.image, description: p.description } })),
+      ];
+    };
+    await more();
+    const show = () => {
+      const tab = (id: typeof mode, label: string) =>
+        `<button type="button" data-mode="${id}" aria-label="${label}" aria-pressed="${mode === id}">${ui(`today_hot_post_mu_${id}_icon_${mode === id ? 'on' : 'off'}`)}</button>`;
+      const tile = (n: NewsEntry, i: number) =>
+        `<button type="button" data-i="${i}" data-act="open" aria-label="${i + 1}. ${esc(n.data.categoryTypeNm ?? '')}">${n.data.image ? art(picture(n.data.image), '', `${UI}diary_photo_default_small.png`) : uiArt('diary_photo_default_small')}</button>`;
+      body.innerHTML = `
+        ${ui('today_hot_post_banner', 'lp-best-top')}
+        <nav class="lp-best-modes">${tab('list', 'List')}${tab('album', 'Photo')}</nav>
+        ${
+          !posts.length
+            ? emptyList('diary_no_contents_list', 'No entries.')
+            : mode === 'album'
+              ? `<div class="lp-album">${posts.map(tile).join('')}</div>`
+              : `<div class="lp-nw">${posts.map((n, i) => postCell(n, i, me, true)).join('')}</div>`
+        }${end ? '' : RING}`;
+      onEnd(body, () => more().then(show, () => undefined));
+    };
+    show();
+    body.onclick = (e) => {
+      const btn = (e.target as Element).closest<HTMLButtonElement>('[data-mode], [data-act]');
+      if (btn?.dataset.mode) {
+        mode = btn.dataset.mode as typeof mode;
+        return show();
+      }
+      const n = btn && posts[Number(btn.closest<HTMLElement>('[data-i]')!.dataset.i)];
+      if (btn && n) void act(btn, n, host, () => undefined);
+    };
+  },
+};

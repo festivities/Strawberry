@@ -157,7 +157,7 @@ export function avatarPicScreen(done: (picture: Blob, host: ScreenHost) => Promi
 export const picToDiary = (look: () => void): Screen =>
   avatarPicScreen(async (picture, host) => {
     const aid = host.game.aid();
-    await writeDiary(aid, '', 'public', await uploadDiaryPhoto(aid, picture));
+    await writeDiary(aid, '', await uploadDiaryPhoto(aid, picture));
     host.close();
     if (await ask('Avatar pic uploaded to diary. \nCheck out the new photo in your diary now?')) look();
   });

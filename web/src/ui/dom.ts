@@ -41,6 +41,8 @@ export const badge = (path?: string | null): string => (path ? art(`/${path.repl
 export function errorText(err: unknown, fallback = 'An error has occurred. Please try again.'): string {
   const text = err instanceof Error ? err.message : '';
   if (!text) return fallback;
+  // A failed `fetch` is a TypeError as well ("Failed to fetch", Safari's "Load failed"); any other one is a fault of ours.
+  if (err instanceof TypeError) return /fetch|load failed|network/i.test(text) ? 'Network Error. Please try again later.' : fallback;
   if (/\(code \d+\)|^cherry:/i.test(text)) return fallback;
   if (/HTTP \d|fetch|timed out|closed|disconnected|not connected|network/i.test(text)) {
     return 'Network Error. Please try again later.';
@@ -99,14 +101,18 @@ export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL', p
 /** The same box with a list of things to do; resolves to the place of the chosen one, -1 for Close. */
 export function choose(text: string, options: readonly string[]): Promise<number> {
   const box = document.createElement('dialog');
-  box.className = 'lp-popup lp-ask';
-  box.innerHTML = `
+  box.className = text ? 'lp-popup lp-ask' : 'lp-actions';
+  box.innerHTML = !text
+    ? // Without a question: the rows from the bottom edge [S] `NaShowCommonButtonPopup`, `CommonActionsheet.plist`.
+      `<form method="dialog">${options.map((o, i) => `<button value="${i}">${esc(o)}</button>`).join('')}<button class="lp-actions-close" value="-1">Cancel</button></form>`
+    : `
     <form method="dialog" class="lp-popup-body">
       <p>${esc(text)}</p>
       ${options.map((o, i) => `<button class="lp-btn lp-btn-green" value="${i}">${esc(o)}</button>`).join('')}
       <button class="lp-btn lp-btn-white" value="-1">Close</button>
     </form>`;
   document.body.append(box);
+  box.addEventListener('click', (e) => e.target === box && !text && box.close('-1'));
   box.showModal();
   return new Promise((resolve) =>
     box.addEventListener('close', () => {
@@ -114,6 +120,33 @@ export function choose(text: string, options: readonly string[]): Promise<number
       resolve(Number(box.returnValue || -1));
     }),
   );
+}
+
+/** Keeps the page still under the original's loading ring (`CommonIndicator.plist`) while `run` works. */
+export async function whileBusy<T>(run: () => Promise<T>): Promise<T> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-busy';
+  box.setAttribute('aria-label', 'Loading');
+  box.innerHTML = art('/ui_assets/UIImage_hd/loading_deco_s.png');
+  box.addEventListener('cancel', (e) => e.preventDefault());
+  document.body.append(box);
+  box.showModal();
+  try {
+    return await run();
+  } finally {
+    box.close();
+    box.remove();
+  }
+}
+
+/** A note that leaves by itself (`CommonToast_Save.plist`; times: `NaCommonToastPopup::StartAction` 0x19e187c [S]). */
+export function toast(text: string, failed = false): void {
+  const box = document.createElement('div');
+  box.className = 'lp-toast';
+  box.setAttribute('role', 'status');
+  box.innerHTML = `${art(`/ui_assets/UIImage_hd/commontoast_${failed ? 'failed' : 'shared'}.png`)}<p>${esc(text)}</p>`;
+  box.addEventListener('animationend', () => box.remove());
+  document.body.append(box);
 }
 
 /** Riding, in the original's words (1702, 1705, 1709). */
@@ -137,3 +170,14 @@ export function showMaintenance({ reason, duration }: { reason: string; duration
 }
 
 export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);
+
+/** Runs an action from a button; a refusal shows the original's message. */
+export const attempt = async (run: () => Promise<unknown>): Promise<boolean> => {
+  try {
+    await run();
+    return true;
+  } catch (err) {
+    await tell(errorText(err));
+    return false;
+  }
+};
