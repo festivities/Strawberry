@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30, 04:12 (`470585b` live; handoff accepted; `ClientIP` trusted-proxy hardening implemented, uncommitted).
+Last revision: 2026-12-30, 04:16 (`8ee8d99` live; handoff initiated).
 
 ---
 
@@ -10,49 +10,36 @@ Last revision: 2026-12-30, 04:12 (`470585b` live; handoff accepted; `ClientIP` t
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
 
-### HANDOFF INITIATED — 2026-12-30, 03:47 (`470585b` live; expect Cherry's agent to have updated Cherry between sessions)
+### HANDOFF INITIATED — 2026-12-30, 04:16 (`8ee8d99` live)
 
 **Resume here.**
 1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
 2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only.
-3. **Check Cherry (strictly read-only)** on resume (`git -C D:\Dev\projects\Cherry log --oneline -n 5` and Cherry's `.agents/{PLAN,CONTRACT}.md`): Cherry's agent is expected to have worked on Cherry between sessions (in particular, fixing Strawberry players showing as "Unknown" country in Cherry's staff panel — see below — and potentially other changes). Check if Cherry changed its expected bridge header, config, or contract, and conform Strawberry to Cherry if needed.
-4. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Note: read-only Cherry DB/log authorization was granted per-session only — ask again if a new question needs Cherry logs/DB.)
+3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Read-only Cherry DB/log authorization is per-session — ask before inspecting Cherry logs/DB.)
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `470585b` (deployed 2026-12-30 03:43, externally verified `200` on `/`, `index-CQJ465_8.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`); this handoff commit touches only `.agents/PLAN.md`. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
-- **Asset minimalism verified live:** production serves only the APK-bundled `avatar-data` (~8.7 MB) and APK-only `ui` subset (~4.7 MB, 335 files + `preview.jpg`, no `sound-dir`); everything else (patcher UI, sounds, items, animations, maps, `/cherry/*`, `/lineplay/*`) is served by Cherry. Zero assets were added to the server or repo in this session.
-- **Gate green:** `scripts/gate.ps1` passes (`check-repo`, `gofmt`, `go vet`, Go race tests, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`, `tsc --noEmit`, 52 files / 182 Vitest tests, Vite build). Nothing runs in the lab, no background tasks are active, and no IDA `.i64` copy is left (only the old 2026-12-27 crash folder in `ida\`, untouched). Charlotte has only the owner's live `tab-1` open — never touch, click, or reload it without explicit approval.
-- **Expected Cherry-side work between sessions:**
-  - **Staff Geography "Unknown" country for Strawberry players:** Owner was given a prompt for Cherry's agent explaining that Cherry records raw loopback `127.77.0.x` in `player_ips` (`internal/web/http.go` `handleCreateSession`/`handleCheckSession` and `internal/lpn/{login,transport}.go`) instead of reading Strawberry's real browser IP (`X-Strawberry: aid=<aid> ip=<client-ip>` from `internal/bridge/tag.go` on loopback `127.77.0.0/24` peers) and avoiding loopback overwrites on `:10000`/`:10123`. Verify what Cherry's agent chose on resume — if Cherry adopted `X-Strawberry` as-is, Strawberry needs no change; if Cherry chose a different header or bridge option, conform Strawberry to it.
-  - **Shared links (`af03cc3`, `links.web-url`):** Check if Cherry deployed it too; until deployed on Cherry, Share Diary and Share Your Room say "This feature is not offered." while incoming links already work in Strawberry.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `8ee8d99` (deployed 2026-12-30 04:15, externally verified `200` on `/`, `index-CQJ465_8.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`); this handoff commit touches only `.agents/{PLAN,HISTORY}.md`. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- **Asset minimalism verified live:** production serves only the APK-bundled `avatar-data` (~8.7 MB) and APK-only `ui` subset (~4.7 MB, 335 files + `preview.jpg`, no `sound-dir`); everything else (patcher UI, sounds, items, animations, maps, `/cherry/*`, `/lineplay/*`) is served by Cherry. Zero assets were added to the server or repo.
+- **Gate green:** `scripts/gate.ps1` passed on `8ee8d99` (`check-repo`, `gofmt`, `go vet`, Go `-race` tests, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`, `tsc --noEmit`, 52 files / 182 Vitest tests, Vite build). Nothing runs in the lab, no background tasks are active, and no IDA `.i64` copy is left (only the old 2026-12-27 crash folder in `ida\`, untouched).
+- **Cherry sync status (verified read-only 2026-12-30):**
+  - **Web-player Geography & IP (`e1c4724`, deploying on Cherry today):** Cherry's `httpx.PlayerAddr` reads `ip=` from `X-Strawberry` on `/v4/createSession` and `/v4/checkSession` only for peers in `server.web-bridge` (default `127.77.0.0/24`), and `:10000`/`:10123` bridge sockets no longer overwrite that address. **Contract locked in [AGENTS.md](AGENTS.md) & [CONTRACT.md](CONTRACT.md): keep `X-Strawberry` (`internal/bridge/tag.go`) and `127.77.0.x` loopback slots (`internal/bridge/upstream.go`) unchanged — if either ever has to change, tell the owner first so Cherry can follow.**
+  - **Shared links (`35f4833` + `d0d0c50`, `links.web-url`):** live on Cherry since 2026-12-29 16:22 (unconfirmed on a phone yet).
 - **Players who reported faults** and drafted texts live in private memory (`player-reports`); the owner writes to them.
 
-**Done in this session (`7a0ec35`, `e01fedc`, `2662106`, `470585b` — all verified `[S]` in `libgame.so` + Cherry and `[V]` in isolated local lab via Charlotte; details in REFERENCE):**
-- **Multi-strip Room Wallpapers & Shop/Gacha thumbnails (`7a0ec35`):**
-  - Reconstructed multi-strip wallpaper rendering (`wall_l_1..3` / `wall_r_1..3` driven by `1409_iteminfo.artsitem` field 17, `wallStrips`) in `web/src/world/{interior,roomRenderer,wallpaper}.ts` (fixes wallpapers like Soft Blue Dot rendering stretched/weirdly) and fixed Shop/Gacha thumbnail blowout.
-- **1:1 Closet (`Closet.plist` / `ClosetCell.plist` / `NaClosetLayer`) & Custom Room Music/Voice (`7a0ec35`):**
-  - Rebuilt Closet stage, 3 major tabs (`Closet`, `Makeup`, `Styling`), 8 Closet sub-tabs including the **Wearing** (`50000` hanger) tab (`SetEquipList` `0x204482c` / `SetFaceEquipList` `0x2044af8`), 4-column grid with red checkmarks and trailing `SHOP` filler cells, Makeup unequip restoring `basicFaceList`, and footer controls.
-  - Added Custom Room Music (`RUMP*`, cat 34, `<itemFolder>/BGM.ogg`, `PlayInteriorBGM` `0x2283208` + live Room Deco updates + `UENVI` mapped under Audio tab) and Room Voice (`RUVO*`, cat 35, `<itemFolder>/INTER_SOUND.ogg`, `StartInteractionSound` `0x29f78ec`).
-- **1:1 Horizontal Scrollbars & Mobile Room Deco 3-tile Strip (`e01fedc`):**
-  - Added 1:1 `arts::CTableViewScrollBar` (`web/src/ui/hscroll.ts`) + mobile 3-tile Room Deco strip (`107×149 pt` cells padded to multiples of 3, `BTN_MENU_BACK` pinned left, trailing `SHOP` filler cells) and audited all horizontal strips (Room Deco, Face Shop, Edit Garden, Avatar Pic, Atelier, Butler Skin Shop, Emote tray).
-- **Room Deco Desktop `Back` Button & Tooltips (`2662106`):**
-  - Confirmed `[S]` in ARM64 disassembly that `NaMyRoomEditLayer::OnPopupButton` (`0x2149bec`) intentionally stays in Room Edit on `NO` (`W2 == 7`) for `"Save and move to your room?"` (`1013`); discarding is via `BTN_RESET` → `Reset` (`1094`) then Back. Renamed desktop `#room-btn-exit-edit` from `CANCEL` to `Back` and added hover `title` tooltips on Room Edit icon buttons.
-- **1:1 Live ChatBar Minimize & `0.3s` Slide Animation (`2662106`):**
-  - Reconstructed `WorldChatNotificationBg4.plist` / `NaWorldChatListLayer` / `NaRoomPartyChatListLayer` (`web/src/ui/chatBar.ts`, `web/src/styles.css`): moved the chevron inside the dark `.lp-chat-box` with crisp contrast, enabled minimize on top chevron / `.lp-chat-log` (`BTN_BLOCK_BG` tag `109`) / canvas tap / `Escape` (`NaKeyBackClicked` `0x1b33ac4`), and matched the `0.3s` `CCEaseOut(0.2f)` (`t^5`, `cubic-bezier(0.75, 0, 1, 1)`) slide animation hiding the chevron during transition.
-- **Square-to-Square & Leave-to-Square Out-of-Bounds Spawn Fix (`2662106`):**
-  - Confirmed in Cherry's live logs for a player report that switching directly or via `Leave` from LINE Park (`180×180`, `(8120, 3920)`) into LINE Café (`160×160`, `(6480, 2940)`) kept LINE Park's coordinates (tile `(83, 40)`, deep inside LINE Café's blocked perimeter) because `SquareRenderer.setRoster()` called `putActor(..., teleport = false)` without clearing actors.
-  - Matched `NaWorldManager::ClearWorldMapSquareToSquare` (`0x1879cb0`) + `AddHeroToWorld_2_0` (`0x18fe9cc`): added `SquareRenderer.clearWorld()`, cleared actors/pets/marks on `setRoster()` / `leaveCurrentSquare()` / `handleEnterResult()`, teleported on `upsertPlayer()` and `RoomRenderer.setLocalActor()`, cleared `seat`/`pose`/`action`/`onArrive`/`speed` on teleport in `IsoView.putActor()`, and guarded `IsoView.walkTo()` while `mapLoading` is in flight.
-- **Square Entry 1:1 Always Opens Square List (`470585b`):**
-  - Verified `[S]` in `libgame.so` (`NaGardenInNpcSummonStone::DoInteriorInteraction` `0x1edc080` → `CSceneChange::SceneChangeDirectByType(18)` `0x1ceb5a0` → `ReqPlayDetailWithGameID("lp_sq")`; `ClearWorldMapSquareToHome` `0x1879cb4`; `SCProcess::LoginProcess::ResponseProcess` `0x1fe5dc4` + `NaSquareConnector::OnPopupButton` `0x20525e0` resuming only after an unexpected disconnect `131074`).
-  - Removed `this.returnTo = this.activeEnter` from `SquareController.unmount()` (`web/src/ui/squareView.ts`) and reset entry state (`returnTo = null`, `entering = false`, `inSquare = false`, `activeEnter = null`, `activeTheme = null`, `pickerOpen = true`) on intentional unmount so MENU → Square, Garden Warp Stone (Square Gem), and the dock Square tab always open the Square list (`NaWorldEnterThemeLayer`), while keeping dropped-connection recovery (`onStatus('disconnected')` while mounted) intact; added `SquareController.openList()` and routed `go('square')` while already on `'square'` (`web/src/main.ts`) to `openList()` (with `FaceShop.onClose` calling `render()` directly). Verified `[V]` in isolated local lab via Charlotte and unit test in `web/src/world/square.test.ts`.
+**Done in this session (`8ee8d99`, deployed live & externally verified):**
+- **Recorded Cherry `e1c4724` web-bridge IP contract** in `.agents/{AGENTS,CONTRACT}.md` (Strawberry needs no changes for `X-Strawberry` / `127.77.0.x`).
+- **`ClientIP` trusted-proxy hardening (`8ee8d99`):**
+  - Added operator setting `server.trusted-proxies` (`-trusted-proxies` / `STRAWBERRY_TRUSTED_PROXIES`) in `internal/config/config.go` (`DefaultTrustedProxies()` = loopback `127.0.0.0/8`, `::1/128` + Cloudflare's published IPv4/IPv6 ranges; `ParseTrustedProxies()` refuses `/0`, invalid entries, IPv4-mapped CIDRs, and zoned IPv6; `EffectiveTrustedProxies()` fails closed on unvalidated invalid config).
+  - Hardened `ClientIP` in `internal/bridge/ratelimit.go` (wired through `Server.clientIP()` in `server.go`, `proxy.go`, `social_heart.go`, `ws_gateway.go`, `ws_session.go`): honors `CF-Connecting-IP` only when `server.trust-cloudflare` is on, the TCP peer (unmapping IPv4-in-IPv6) is inside the trusted proxies, and the header appears exactly once with a single valid non-zoned IP; falls back to the peer address otherwise. Existing production config needs no change (`cloudflared` connects on loopback).
+  - Updated `strawberry.example.json`, `README.md`, and unit tests (`internal/config/config_test.go`, `internal/bridge/{ratelimit,tag,upstream}_test.go`).
 
 **What recent sessions taught:**
 - The owner wants 1:1 **recursively**: when one screen is touched, compare everything reachable from it, fix it all, report once.
 - Read the binary to the end before calling something "as in the original". What was not read is `[I]`: say so.
 - Hex-Rays garbles this binary's switches: read the instructions for case numbers. Colours, positions and texts are often set in code, not in the `.plist`.
 - Cherry's "not found" is `{"errorCode":"404"}`, so `ApiError.code` is `404`; `http 404` is an answer without JSON.
-- In headless/background Charlotte tabs (`document.visibilityState === 'hidden'`), `requestAnimationFrame` pauses and `HTMLDialogElement.close()` can defer the `close` event; resolve dialog promises inside the button/cancel handler and pump `rAF` gently when capturing canvas screenshots. Always check `charlotte_tabs` before calling `charlotte_reload` / `charlotte_evaluate` so live `tab-1` is never mutated.
-- On VPS deploys, the server update script does not have `+x`; run it detached via `bash` with output redirected to a log file (exact path and flags live in private memory `production-deployment`).
+- In headless/background Charlotte tabs (`document.visibilityState === 'hidden'`), `requestAnimationFrame` pauses and `HTMLDialogElement.close()` can defer the `close` event; resolve dialog promises inside the button/cancel handler and pump `rAF` gently when capturing canvas screenshots. Always check `charlotte_tabs` before calling `charlotte_reload` / `charlotte_evaluate` so any live owner tab is never mutated.
+- On VPS deploys, the server update script does not have `+x`; run it detached via `sh` with output redirected to a log file (exact path and flags live in private memory `production-deployment`).
 - Keep commands short, never search Cherry's `.opencode` folder with `grep -r`, and always copy `%TEMP%\opencode\cherry\libgame.so.i64` to `%TEMP%\opencode\strawberry\ida\libgame-<job>.i64`, close via `ida-mcp`, and delete the copy when done.
 
 **Waiting for an answer from outside:**
@@ -61,7 +48,8 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - A browser player and an app player in one Square, Garden or Room Party: never watched live together; a high five between the two would settle it.
 
 **Not tested:**
-- Signed-in flows on production (never sign in live without approval); Square reconnect/resume (`cr_room_enter_resume_req`) and switching via Boss Raid / Pet Race / invite accept in a live multi-player room; real iOS Safari / Android touch scrolling on the new horizontal scrollbars and ChatBar slide; tapping `GO NOW` (`openWithBrowser`), wall-clock 06:00 JST rollover, and JPEG `/lineplay/pr/` profile uploads on a real iPhone Safari device; live deployment with `--cdn-host` set (covered by unit tests).
+- `server.trusted-proxies` against a live Cloudflare edge or remote (non-loopback) reverse proxy (covered by unit tests in `ratelimit_test.go` and `config_test.go`).
+- Signed-in flows on production (never sign in live without approval); Square reconnect/resume (`cr_room_enter_resume_req`) and switching via Boss Raid / Pet Race / invite accept in a live multi-player room; real iOS Safari / Android touch scrolling on the horizontal scrollbars and ChatBar slide; tapping `GO NOW` (`openWithBrowser`), wall-clock 06:00 JST rollover, and JPEG `/lineplay/pr/` profile uploads on a real iPhone Safari device; live deployment with `--cdn-host` set (covered by unit tests).
 - A link through the real Discord sign-in, and one made by live Cherry; a new player who comes by a link and makes an avatar first.
 - On a real phone: copying and the share sheet, the camera of the Diary, the sliding Diary head, the bubble over the pad.
 - An animal wearing several accessories; "Pin !" from the Profile tab.
@@ -95,15 +83,6 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
 - `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` grants currencies/tickets.
 - For shared links use `lab-links.ps1` (`cherry-links.exe` / `data-links`).
-
-### HANDOFF ACCEPTED — 2026-12-30, 04:06
-
-- **Context read:** `.agents/{AGENTS,PLAN,CONTRACT,REFERENCE,HISTORY,MASTERPROMPT}.md` in full.
-- **Git & repo hygiene verified:** `main...origin/main` clean at `7a30701` (`470585b` live); `.opencode/line-play-artifacts` confirmed ignored (`.gitignore:17:.opencode/`); `D:\Dev\projects\Cherry` and `D:\Dev\projects\Raspberry` strictly read-only and untouched.
-- **Cherry check (read-only) & updates recorded:**
-  - **Web players "Unknown" country fixed on Cherry (`e1c4724`, deploying today):** verified in Cherry's `internal/httpx/clientip.go` (`PlayerAddr`, `IsWebBridge`) and `.agents/{AGENTS,PLAN}.md`. Cherry reads `ip=` from `X-Strawberry` on `/v4/createSession` and `/v4/checkSession` only for peers in `server.web-bridge` (default `127.77.0.0/24`), and `:10000`/`:10123` sockets from the bridge no longer overwrite it. No Strawberry code changes are needed; locked the rule in `.agents/{AGENTS,CONTRACT}.md` to keep both `X-Strawberry` (`internal/bridge/tag.go`) and `127.77.0.x` (`internal/bridge/upstream.go`) unchanged unless coordinated with the owner first.
-  - **Shared links live on Cherry:** Cherry's `PLAN.md` confirms `35f4833` + `d0d0c50` (`links.web-url`) went live on 2026-12-29 16:22 (unconfirmed on a phone yet).
-  - **`ClientIP` trusted-proxy hardening implemented (owner approved, uncommitted, `scripts/gate.ps1` green):** added operator setting `server.trusted-proxies` (`-trusted-proxies` / `STRAWBERRY_TRUSTED_PROXIES`, defaulting to loopback `127.0.0.0/8`, `::1/128` + Cloudflare's published IPv4/IPv6 ranges; refuses `/0`, invalid entries, IPv4-mapped CIDRs, and zoned IPs; fails closed if unvalidated invalid). `ClientIP` (`internal/bridge/ratelimit.go`) now honors `CF-Connecting-IP` only when `server.trust-cloudflare` is enabled, the TCP peer falls within the trusted proxies (unmapping IPv4-in-IPv6), and the header appears exactly once with a valid non-zoned IP; otherwise it uses the peer address. Updated `internal/bridge/{server,proxy,social_heart,ws_gateway,ws_session}.go`, `strawberry.example.json`, `README.md`, and unit tests (`internal/config/config_test.go`, `internal/bridge/{ratelimit,tag,upstream}_test.go`). Production needs no config change (`cloudflared` connects over loopback). Not tested against a live non-loopback proxy or deployed.
 
 ---
 
