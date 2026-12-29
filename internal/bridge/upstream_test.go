@@ -38,6 +38,7 @@ func TestBrowsersKeepTheirOwnAddressAtCherry(t *testing.T) {
 	for range 3 {
 		for who, ip := range map[string]string{"a": "192.0.2.1", "b": "198.51.100.9"} {
 			req := httptest.NewRequest(http.MethodGet, "/notice/x?who="+who, nil)
+			req.RemoteAddr = "127.0.0.1:4321"
 			req.Header.Set("CF-Connecting-IP", ip)
 			srv.ServeHTTP(httptest.NewRecorder(), req)
 		}

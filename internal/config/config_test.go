@@ -60,3 +60,73 @@ func TestValidateRejectsMissingUpstream(t *testing.T) {
 		t.Fatal("expected error when upstream.https is empty")
 	}
 }
+
+func TestTrustedProxiesParsingAndPrecedence(t *testing.T) {
+	// DefaultTrustedProxies contains loopback and Cloudflare ranges.
+	defaults := DefaultTrustedProxies()
+	if len(defaults) < 20 {
+		t.Fatalf("expected loopback + Cloudflare defaults, got %d prefixes", len(defaults))
+	}
+
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "strawberry.json")
+	raw := `{
+		"upstream.https": "https://cherry.example.org:443",
+		"server.trust-cloudflare": true,
+		"server.trusted-proxies": "10.0.0.5, 192.168.10.0/24, 2001:db8::/32"
+	}`
+	if err := os.WriteFile(cfgFile, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, err := Load([]string{"-config", cfgFile})
+	if err != nil {
+		t.Fatalf("Load from JSON failed: %v", err)
+	}
+	got := cfg.EffectiveTrustedProxies()
+	if len(got) != 3 || got[0].String() != "10.0.0.5/32" || got[1].String() != "192.168.10.0/24" || got[2].String() != "2001:db8::/32" {
+		t.Fatalf("unexpected trusted proxies from JSON: %v", got)
+	}
+
+	// Env overrides JSON; flag overrides env.
+	t.Setenv("STRAWBERRY_TRUSTED_PROXIES", "172.16.0.1")
+	cfgEnv, err := Load([]string{"-config", cfgFile})
+	if err != nil {
+		t.Fatalf("Load from env failed: %v", err)
+	}
+	if p := cfgEnv.EffectiveTrustedProxies(); len(p) != 1 || p[0].String() != "172.16.0.1/32" {
+		t.Fatalf("expected env to override JSON, got %v", p)
+	}
+
+	cfgFlag, err := Load([]string{"-config", cfgFile, "-trusted-proxies", "127.0.0.1, ::1"})
+	if err != nil {
+		t.Fatalf("Load from flag failed: %v", err)
+	}
+	if p := cfgFlag.EffectiveTrustedProxies(); len(p) != 2 || p[0].String() != "127.0.0.1/32" || p[1].String() != "::1/128" {
+		t.Fatalf("expected flag to override env/JSON, got %v", p)
+	}
+}
+
+func TestTrustedProxiesRejectsInvalidAndCatchAll(t *testing.T) {
+	for _, bad := range []string{
+		"0.0.0.0/0",
+		"::/0",
+		"not-an-ip",
+		"10.0.0.1/99",
+		"10.0.0.1, 0.0.0.0/0",
+		"::ffff:127.0.0.0/104",
+		"fe80::1%eth0",
+		", ,",
+	} {
+		cfg := Default()
+		cfg.UpstreamHTTPS = "https://127.0.0.1:443"
+		cfg.TrustedProxies = bad
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("server.trusted-proxies %q: expected error, got nil", bad)
+		}
+		// Unvalidated invalid config fails closed (trusts nobody).
+		if p := cfg.EffectiveTrustedProxies(); len(p) != 0 {
+			t.Errorf("unvalidated invalid %q: EffectiveTrustedProxies = %v, want empty", bad, p)
+		}
+	}
+}

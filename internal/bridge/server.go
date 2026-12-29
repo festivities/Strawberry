@@ -8,6 +8,7 @@ import (
 	_ "image/png"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,19 +20,20 @@ import (
 
 // Server is Strawberry's thin HTTP + WebSocket bridge to Cherry.
 type Server struct {
-	cfg           config.Config
-	logger        *log.Logger
-	httpTransport *upstreamTransport
-	httpClient    *http.Client
-	sessions      *SessionStore
-	auth          *authCoordinator
-	apiLimiter    *RateLimiter
-	staticLimiter *RateLimiter
-	loginLimiter  *RateLimiter
-	connLimiter   *ConnLimiter
-	mux           *http.ServeMux
-	names         itemNames
-	stopSaving    chan struct{}
+	cfg            config.Config
+	logger         *log.Logger
+	trustedProxies []netip.Prefix
+	httpTransport  *upstreamTransport
+	httpClient     *http.Client
+	sessions       *SessionStore
+	auth           *authCoordinator
+	apiLimiter     *RateLimiter
+	staticLimiter  *RateLimiter
+	loginLimiter   *RateLimiter
+	connLimiter    *ConnLimiter
+	mux            *http.ServeMux
+	names          itemNames
+	stopSaving     chan struct{}
 }
 
 // New constructs a configured Strawberry bridge Server.
@@ -46,16 +48,17 @@ func New(cfg config.Config, logger *log.Logger) *Server {
 	}
 
 	s := &Server{
-		cfg:           cfg,
-		logger:        logger,
-		httpTransport: transport,
-		httpClient:    client,
-		sessions:      NewSessionStore(),
-		apiLimiter:    NewRateLimiter(cfg.APIRate, cfg.APIRate*4),
-		staticLimiter: NewRateLimiter(cfg.StaticRate, cfg.StaticRate*4),
-		loginLimiter:  NewRateLimiter(loginRate, loginBurst),
-		connLimiter:   NewConnLimiter(cfg.ConnsPerIP),
-		mux:           http.NewServeMux(),
+		cfg:            cfg,
+		logger:         logger,
+		trustedProxies: cfg.EffectiveTrustedProxies(),
+		httpTransport:  transport,
+		httpClient:     client,
+		sessions:       NewSessionStore(),
+		apiLimiter:     NewRateLimiter(cfg.APIRate, cfg.APIRate*4),
+		staticLimiter:  NewRateLimiter(cfg.StaticRate, cfg.StaticRate*4),
+		loginLimiter:   NewRateLimiter(loginRate, loginBurst),
+		connLimiter:    NewConnLimiter(cfg.ConnsPerIP),
+		mux:            http.NewServeMux(),
 	}
 	s.auth = newAuthCoordinator(s)
 	s.registerRoutes()
@@ -100,11 +103,15 @@ func (s *Server) Close() {
 	s.httpTransport.CloseIdleConnections()
 }
 
+func (s *Server) clientIP(r *http.Request) string {
+	return ClientIP(r, s.cfg.TrustCloudflare, s.trustedProxies)
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform-Version") // for browserTag
-	ip := ClientIP(r, s.cfg.TrustCloudflare)
+	ip := s.clientIP(r)
 	s.mux.ServeHTTP(w, r.WithContext(withTag(withSlot(r.Context(), ip), s.tagOf(r, ip))))
 }
 
@@ -116,7 +123,7 @@ const (
 
 func (s *Server) limited(rl *RateLimiter, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !rl.Allow(ClientIP(r, s.cfg.TrustCloudflare)) {
+		if !rl.Allow(s.clientIP(r)) {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "rate_limited"})
 			return
 		}

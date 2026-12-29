@@ -5,35 +5,129 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
+
+// defaultTrustedProxies holds the peers allowed to set CF-Connecting-IP when
+// server.trust-cloudflare is enabled and server.trusted-proxies is unset:
+// local loopback (Cloudflare Tunnel or a reverse proxy on the same host) plus
+// Cloudflare's published edge IPv4 and IPv6 ranges (https://www.cloudflare.com/ips-v4
+// and /ips-v6).
+var defaultTrustedProxies = mustParsePrefixes([]string{
+	// Loopback (e.g. cloudflared tunnel or local nginx/Caddy on the same host)
+	"127.0.0.0/8",
+	"::1/128",
+	// Cloudflare IPv4
+	"173.245.48.0/20",
+	"103.21.244.0/22",
+	"103.22.200.0/22",
+	"103.31.4.0/22",
+	"141.101.64.0/18",
+	"108.162.192.0/18",
+	"190.93.240.0/20",
+	"188.114.96.0/20",
+	"197.234.240.0/22",
+	"198.41.128.0/17",
+	"162.158.0.0/15",
+	"104.16.0.0/13",
+	"104.24.0.0/14",
+	"172.64.0.0/13",
+	"131.0.72.0/22",
+	// Cloudflare IPv6
+	"2400:cb00::/32",
+	"2606:4700::/32",
+	"2803:f800::/32",
+	"2405:b500::/32",
+	"2405:8100::/32",
+	"2a06:98c0::/29",
+	"2c0f:f248::/32",
+})
+
+func mustParsePrefixes(raw []string) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(raw))
+	for _, s := range raw {
+		out = append(out, netip.MustParsePrefix(s))
+	}
+	return out
+}
+
+// DefaultTrustedProxies returns a copy of the built-in trusted proxy networks
+// (loopback plus Cloudflare's published edge IPv4/IPv6 ranges).
+func DefaultTrustedProxies() []netip.Prefix {
+	return slices.Clone(defaultTrustedProxies)
+}
+
+// ParseTrustedProxies parses a comma-separated list of IP addresses or CIDR networks.
+// An empty list returns nil (use DefaultTrustedProxies). Catch-all /0 networks are refused.
+func ParseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var out []netip.Prefix
+	for _, part := range strings.Split(raw, ",") {
+		s := strings.TrimSpace(part)
+		if s == "" {
+			continue
+		}
+		var (
+			p   netip.Prefix
+			err error
+		)
+		if strings.Contains(s, "/") {
+			p, err = netip.ParsePrefix(s)
+			if err != nil || p.Addr().Is4In6() || p.Addr().Zone() != "" {
+				return nil, fmt.Errorf("%q is not a valid IP address or CIDR network", s)
+			}
+			if p.Bits() == 0 {
+				return nil, fmt.Errorf("%q would trust every address", s)
+			}
+			p = p.Masked()
+		} else {
+			addr, addrErr := netip.ParseAddr(s)
+			if addrErr != nil || addr.Zone() != "" {
+				return nil, fmt.Errorf("%q is not a valid IP address or CIDR network", s)
+			}
+			addr = addr.Unmap()
+			p = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%q contains no IP addresses or CIDR networks", raw)
+	}
+	return out, nil
+}
 
 // Config holds all operator-configurable runtime settings for Strawberry.
 // Precedence: CLI flags > environment variables > JSON config file > defaults.
 // Zero real server domains, ports, CDN hosts, or secrets are ever hard-coded.
 type Config struct {
-	Listen              string  `json:"listen"`
-	BrandName           string  `json:"brand.name"`
-	WebDir              string  `json:"web.dir"`
-	UpstreamHTTPS       string  `json:"upstream.https"`
-	UpstreamPublicHTTPS string  `json:"upstream.public-https"`
-	UpstreamSession     string  `json:"upstream.session"`
-	UpstreamGateway     string  `json:"upstream.gateway"`
-	UpstreamInsecureTLS bool    `json:"upstream.insecure-tls"`
-	CDNHost             string  `json:"cdn.host"`
-	AvatarDataDir       string  `json:"assets.avatar-data-dir"`
-	UIAssetsDir         string  `json:"assets.ui-assets-dir"`
-	SoundAssetsDir      string  `json:"assets.sound-dir"`
-	SessionsFile        string  `json:"sessions.file"`
-	AuthLoopbackPort    int     `json:"auth.loopback-port"`
-	TrustCloudflare     bool    `json:"server.trust-cloudflare"`
-	ConnsPerIP          int     `json:"limits.conns-per-ip"`
-	APIRate             float64 `json:"limits.api-rate"`
-	StaticRate          float64 `json:"limits.static-rate"`
-	FrameRate           float64 `json:"limits.frame-rate"`
+	Listen               string         `json:"listen"`
+	BrandName            string         `json:"brand.name"`
+	WebDir               string         `json:"web.dir"`
+	UpstreamHTTPS        string         `json:"upstream.https"`
+	UpstreamPublicHTTPS  string         `json:"upstream.public-https"`
+	UpstreamSession      string         `json:"upstream.session"`
+	UpstreamGateway      string         `json:"upstream.gateway"`
+	UpstreamInsecureTLS  bool           `json:"upstream.insecure-tls"`
+	CDNHost              string         `json:"cdn.host"`
+	AvatarDataDir        string         `json:"assets.avatar-data-dir"`
+	UIAssetsDir          string         `json:"assets.ui-assets-dir"`
+	SoundAssetsDir       string         `json:"assets.sound-dir"`
+	SessionsFile         string         `json:"sessions.file"`
+	AuthLoopbackPort     int            `json:"auth.loopback-port"`
+	TrustCloudflare      bool           `json:"server.trust-cloudflare"`
+	TrustedProxies       string         `json:"server.trusted-proxies"`
+	TrustedProxyPrefixes []netip.Prefix `json:"-"`
+	ConnsPerIP           int            `json:"limits.conns-per-ip"`
+	APIRate              float64        `json:"limits.api-rate"`
+	StaticRate           float64        `json:"limits.static-rate"`
+	FrameRate            float64        `json:"limits.frame-rate"`
 }
 
 // Default returns conservative, endpoint-agnostic defaults.
@@ -98,7 +192,8 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.SoundAssetsDir, "sound-dir", cfg.SoundAssetsDir, "optional local folder holding operator-extracted LINE PLAY .ogg sound files (STRAWBERRY_SOUND_DIR)")
 	fs.StringVar(&cfg.SessionsFile, "sessions-file", cfg.SessionsFile, "optional file that keeps players signed in over a restart, encrypted per browser (STRAWBERRY_SESSIONS_FILE)")
 	fs.IntVar(&cfg.AuthLoopbackPort, "auth-loopback-port", cfg.AuthLoopbackPort, "loopback port for Cherry OAuth callback (0 = auto ephemeral) (STRAWBERRY_AUTH_LOOPBACK_PORT)")
-	fs.BoolVar(&cfg.TrustCloudflare, "trust-cloudflare", cfg.TrustCloudflare, "trust CF-Connecting-IP header behind Cloudflare (STRAWBERRY_TRUST_CLOUDFLARE)")
+	fs.BoolVar(&cfg.TrustCloudflare, "trust-cloudflare", cfg.TrustCloudflare, "trust CF-Connecting-IP header from trusted proxies (STRAWBERRY_TRUST_CLOUDFLARE)")
+	fs.StringVar(&cfg.TrustedProxies, "trusted-proxies", cfg.TrustedProxies, "comma-separated proxy IPs/CIDRs allowed to set CF-Connecting-IP when -trust-cloudflare is on; empty = loopback + Cloudflare ranges (STRAWBERRY_TRUSTED_PROXIES)")
 	fs.IntVar(&cfg.ConnsPerIP, "limits-conns-per-ip", cfg.ConnsPerIP, "max concurrent WebSockets per browser IP (STRAWBERRY_LIMITS_CONNS_PER_IP)")
 	fs.Float64Var(&cfg.APIRate, "limits-api-rate", cfg.APIRate, "API requests/sec per browser IP (STRAWBERRY_LIMITS_API_RATE)")
 	fs.Float64Var(&cfg.StaticRate, "limits-static-rate", cfg.StaticRate, "static asset GETs/sec per browser IP (STRAWBERRY_LIMITS_STATIC_RATE)")
@@ -159,6 +254,9 @@ func applyEnv(cfg *Config) {
 	}
 	if v, ok := parseEnvBool("STRAWBERRY_TRUST_CLOUDFLARE"); ok {
 		cfg.TrustCloudflare = v
+	}
+	if v := strings.TrimSpace(os.Getenv("STRAWBERRY_TRUSTED_PROXIES")); v != "" {
+		cfg.TrustedProxies = v
 	}
 	if v, ok := parseEnvInt("STRAWBERRY_LIMITS_CONNS_PER_IP"); ok {
 		cfg.ConnsPerIP = v
@@ -239,6 +337,14 @@ func (c *Config) Validate() error {
 	if c.AuthLoopbackPort != 0 && (c.AuthLoopbackPort < 1024 || c.AuthLoopbackPort > 65535) {
 		return fmt.Errorf("config: auth.loopback-port %d must be 0 or in 1024..65535", c.AuthLoopbackPort)
 	}
+	c.TrustedProxies = strings.TrimSpace(c.TrustedProxies)
+	if c.TrustedProxies != "" {
+		prefixes, err := ParseTrustedProxies(c.TrustedProxies)
+		if err != nil {
+			return fmt.Errorf("config: server.trusted-proxies: %w", err)
+		}
+		c.TrustedProxyPrefixes = prefixes
+	}
 	if c.ConnsPerIP < 1 {
 		c.ConnsPerIP = 32
 	}
@@ -252,4 +358,21 @@ func (c *Config) Validate() error {
 		c.FrameRate = 60
 	}
 	return nil
+}
+
+// EffectiveTrustedProxies returns the configured trusted proxy networks, or
+// DefaultTrustedProxies() when none are configured. An unvalidated invalid
+// TrustedProxies string fails closed (returns nil).
+func (c Config) EffectiveTrustedProxies() []netip.Prefix {
+	if len(c.TrustedProxyPrefixes) > 0 {
+		return slices.Clone(c.TrustedProxyPrefixes)
+	}
+	if strings.TrimSpace(c.TrustedProxies) != "" {
+		prefixes, err := ParseTrustedProxies(c.TrustedProxies)
+		if err != nil {
+			return nil
+		}
+		return prefixes
+	}
+	return DefaultTrustedProxies()
 }

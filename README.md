@@ -236,7 +236,7 @@ The sandbox has no art, so most pictures are missing and the shops are empty. Wi
 ### 4. A public site
 
 1. **HTTPS in front.** Strawberry itself speaks plain HTTP on `listen`, which should stay a loopback address. Put a reverse proxy or a Cloudflare Tunnel before it that passes everything on, WebSockets included, and sets `X-Forwarded-Proto: https`.
-2. **Visitors' addresses.** Behind Cloudflare set `server.trust-cloudflare`, so that limits count each visitor and not the proxy. Another proxy can set the header `CF-Connecting-IP` to the visitor's address itself; it must overwrite whatever the visitor sent.
+2. **Visitors' addresses.** Behind Cloudflare set `server.trust-cloudflare`, so that limits count each visitor and not the proxy. `CF-Connecting-IP` is only accepted from trusted proxies — loopback and Cloudflare's published ranges by default, and ignored from any other peer. Another reverse proxy on the same host can set `CF-Connecting-IP` (overwriting whatever the visitor sent); if your proxy connects from another host or network, list its address or CIDR in `server.trusted-proxies`.
 3. **Discord sign-in.** Players sign in through the Discord application your Cherry server already has:
    - add `https://<your site>/auth/v1/discord/callback` to the application's redirects, and keep Cherry's own,
    - set Cherry's `auth.discord.redirect` to that address and restart Cherry,
@@ -319,7 +319,8 @@ Every setting has a file key, a flag and an environment variable. When a setting
 | `assets.avatar-data-dir`, `assets.ui-assets-dir`, `assets.sound-dir` | Your asset folders ([Assets](#assets)). |
 | `sessions.file` | Keeps players signed in over a restart. Each entry is encrypted with a key that only that player's browser has. |
 | `auth.loopback-port` | The port of the local sign-in callback. Default: any free one. |
-| `server.trust-cloudflare` | Take the visitor's address from `CF-Connecting-IP`. |
+| `server.trust-cloudflare` | Take the visitor's address from `CF-Connecting-IP` when the peer is in `server.trusted-proxies`. |
+| `server.trusted-proxies` | Comma-separated proxy IPs or CIDRs allowed to set `CF-Connecting-IP` when `server.trust-cloudflare` is on. Empty = loopback plus Cloudflare's published ranges. |
 | `limits.*` | WebSockets, API requests, files and socket frames for each visitor's address. |
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

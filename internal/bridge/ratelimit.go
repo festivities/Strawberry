@@ -3,6 +3,7 @@ package bridge
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -117,18 +118,45 @@ func (cl *ConnLimiter) Release(ip string) {
 	}
 }
 
-// ClientIP extracts the real browser IP, honoring CF-Connecting-IP only when configured.
-func ClientIP(r *http.Request, trustCloudflare bool) string {
-	if trustCloudflare {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-			if ip := net.ParseIP(cf); ip != nil {
-				return ip.String()
-			}
-		}
+// ClientIP extracts the real browser IP, honoring CF-Connecting-IP only when
+// trustCloudflare is enabled, the TCP peer is inside trustedProxies, and the
+// header carries exactly one valid IP address; otherwise it returns the TCP
+// peer address.
+func ClientIP(r *http.Request, trustCloudflare bool, trustedProxies []netip.Prefix) string {
+	host := remoteHost(r.RemoteAddr)
+	peerAddr, peerErr := netip.ParseAddr(host)
+	peer := host
+	if peerErr == nil {
+		peerAddr = peerAddr.Unmap().WithZone("")
+		peer = peerAddr.String()
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if !trustCloudflare || peerErr != nil || !inPrefixes(peerAddr, trustedProxies) {
+		return peer
+	}
+	vals := r.Header.Values("CF-Connecting-IP")
+	if len(vals) != 1 {
+		return peer
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(vals[0]))
+	if err != nil || addr.Zone() != "" {
+		return peer
+	}
+	return addr.Unmap().String()
+}
+
+func remoteHost(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		return strings.Trim(strings.TrimSpace(remoteAddr), "[]")
 	}
 	return host
+}
+
+func inPrefixes(addr netip.Addr, prefixes []netip.Prefix) bool {
+	for _, p := range prefixes {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }

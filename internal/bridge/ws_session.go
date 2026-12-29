@@ -112,7 +112,7 @@ func (s *Server) handleWSSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	ip := ClientIP(r, s.cfg.TrustCloudflare)
+	ip := s.clientIP(r)
 	if !s.connLimiter.Acquire(ip) {
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return

@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30, 03:47 (`470585b` live; handoff initiated).
+Last revision: 2026-12-30, 04:12 (`470585b` live; handoff accepted; `ClientIP` trusted-proxy hardening implemented, uncommitted).
 
 ---
 
@@ -95,6 +95,15 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
 - `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` grants currencies/tickets.
 - For shared links use `lab-links.ps1` (`cherry-links.exe` / `data-links`).
+
+### HANDOFF ACCEPTED — 2026-12-30, 04:06
+
+- **Context read:** `.agents/{AGENTS,PLAN,CONTRACT,REFERENCE,HISTORY,MASTERPROMPT}.md` in full.
+- **Git & repo hygiene verified:** `main...origin/main` clean at `7a30701` (`470585b` live); `.opencode/line-play-artifacts` confirmed ignored (`.gitignore:17:.opencode/`); `D:\Dev\projects\Cherry` and `D:\Dev\projects\Raspberry` strictly read-only and untouched.
+- **Cherry check (read-only) & updates recorded:**
+  - **Web players "Unknown" country fixed on Cherry (`e1c4724`, deploying today):** verified in Cherry's `internal/httpx/clientip.go` (`PlayerAddr`, `IsWebBridge`) and `.agents/{AGENTS,PLAN}.md`. Cherry reads `ip=` from `X-Strawberry` on `/v4/createSession` and `/v4/checkSession` only for peers in `server.web-bridge` (default `127.77.0.0/24`), and `:10000`/`:10123` sockets from the bridge no longer overwrite it. No Strawberry code changes are needed; locked the rule in `.agents/{AGENTS,CONTRACT}.md` to keep both `X-Strawberry` (`internal/bridge/tag.go`) and `127.77.0.x` (`internal/bridge/upstream.go`) unchanged unless coordinated with the owner first.
+  - **Shared links live on Cherry:** Cherry's `PLAN.md` confirms `35f4833` + `d0d0c50` (`links.web-url`) went live on 2026-12-29 16:22 (unconfirmed on a phone yet).
+  - **`ClientIP` trusted-proxy hardening implemented (owner approved, uncommitted, `scripts/gate.ps1` green):** added operator setting `server.trusted-proxies` (`-trusted-proxies` / `STRAWBERRY_TRUSTED_PROXIES`, defaulting to loopback `127.0.0.0/8`, `::1/128` + Cloudflare's published IPv4/IPv6 ranges; refuses `/0`, invalid entries, IPv4-mapped CIDRs, and zoned IPs; fails closed if unvalidated invalid). `ClientIP` (`internal/bridge/ratelimit.go`) now honors `CF-Connecting-IP` only when `server.trust-cloudflare` is enabled, the TCP peer falls within the trusted proxies (unmapping IPv4-in-IPv6), and the header appears exactly once with a valid non-zoned IP; otherwise it uses the peer address. Updated `internal/bridge/{server,proxy,social_heart,ws_gateway,ws_session}.go`, `strawberry.example.json`, `README.md`, and unit tests (`internal/config/config_test.go`, `internal/bridge/{ratelimit,tag,upstream}_test.go`). Production needs no config change (`cloudflared` connects over loopback). Not tested against a live non-loopback proxy or deployed.
 
 ---
 

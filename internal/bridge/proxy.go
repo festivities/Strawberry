@@ -65,7 +65,7 @@ func isImmutableAssetPath(path string) bool {
 // It keeps AV_AUTH server-side, preserves native FIFO mutation order per session (ADICMDThread=1), and adds
 // immutable Cache-Control headers for static game assets.
 func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
-	ip := ClientIP(r, s.cfg.TrustCloudflare)
+	ip := s.clientIP(r)
 	isStatic := isStaticAssetPath(r.URL.Path) && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 	if isStatic {
 		if !s.staticLimiter.Allow(ip) {

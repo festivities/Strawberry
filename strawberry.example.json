@@ -14,6 +14,7 @@
   "sessions.file": "strawberry-sessions.json",
   "auth.loopback-port": 0,
   "server.trust-cloudflare": false,
+  "server.trusted-proxies": "",
   "limits.conns-per-ip": 32,
   "limits.api-rate": 20,
   "limits.static-rate": 400,

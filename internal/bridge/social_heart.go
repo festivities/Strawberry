@@ -213,7 +213,7 @@ func (s *Server) tlupRequest(w http.ResponseWriter, r *http.Request, req any) (s
 		fail(http.StatusServiceUnavailable, "gateway upstream not configured")
 		return "", 0, false
 	}
-	if !s.apiLimiter.Allow(ClientIP(r, s.cfg.TrustCloudflare)) {
+	if !s.apiLimiter.Allow(s.clientIP(r)) {
 		fail(http.StatusTooManyRequests, "rate limit exceeded")
 		return "", 0, false
 	}
