@@ -21,6 +21,7 @@ import {
 } from '../net/squareWs';
 import { squarePxToTile, squareTileToPx } from './iso';
 import { SquareRenderer } from './squareRenderer';
+import { SquareController } from '../ui/squareView';
 
 describe('Square isometric math and Agent 7 codecs', () => {
   it('matches Cherry Square.spawnPx across map sizes (N=120..220)', () => {
@@ -309,5 +310,38 @@ describe('Square switching and spawn reset (1:1 ClearWorldMapSquareToSquare / Ad
       renderer.walkTo(squareTileToPx(88, 85, 160));
       expect(onWalk).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('clears returnTo and resets to the Square list on intentional unmount (MENU / Warp Stone 1:1)', () => {
+    const ctrl = new SquareController({
+      onLost: () => undefined,
+      onBack: () => undefined,
+      onQuest: () => undefined,
+      questBadge: () => false,
+      cdnHost: () => '',
+      onBalanceChanged: () => undefined,
+      onProfile: () => undefined,
+      onVisitGarden: () => undefined,
+      onVisitRoom: () => undefined,
+      openScreen: () => undefined,
+    });
+    const exitSquare = vi.fn();
+    const internal = ctrl as unknown as {
+      inSquare: boolean;
+      pickerOpen: boolean;
+      activeEnter: { result: number; squareCode: number; themeId: number; mapFile: string; npcs: [] } | null;
+      client: { exitSquare: () => void };
+    };
+    internal.inSquare = true;
+    internal.pickerOpen = false;
+    internal.activeEnter = { result: SQUARE_ENTER_OK, squareCode: 0, themeId: 3, mapFile: '1612191001', npcs: [] };
+    internal.client = { exitSquare };
+
+    ctrl.unmount();
+    expect(exitSquare).toHaveBeenCalledTimes(1);
+    expect(ctrl.returning).toBe(false);
+    expect(internal.inSquare).toBe(false);
+    expect(internal.pickerOpen).toBe(true);
+    expect(internal.activeEnter).toBeNull();
   });
 });

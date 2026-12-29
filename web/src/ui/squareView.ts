@@ -155,6 +155,8 @@ export class SquareController {
   }
 
   mount(container: HTMLElement, selfAid: string, selfName: string): void {
+    this.renderer?.destroy();
+    this.renderer = null;
     this.container = container;
     this.selfAid = selfAid;
     this.selfName = selfName || 'Avatar';
@@ -189,11 +191,7 @@ export class SquareController {
       onWalk: (curPx, curPy, targetPx, targetPy, dir) => {
         this.client?.sendMove(curPx, curPy, targetPx, targetPy, dir);
       },
-      onGem: () => {
-        this.pickerOpen = true;
-        this.client?.requestThemeList();
-        this.renderOverlay();
-      },
+      onGem: () => this.openList(),
       onNpc: (npc) => {
         if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
         else if (npc.kind === NPC_EXCHANGE) this.deps.openScreen(exchangeOffice(this.ask));
@@ -228,7 +226,7 @@ export class SquareController {
             if (this.inSquare) this.returnTo = this.activeEnter;
             this.entering = this.returnTo !== null;
             this.inSquare = false;
-            this.deps.onLost();
+            if (this.container) this.deps.onLost();
           }
           this.renderOverlay();
         },
@@ -300,15 +298,22 @@ export class SquareController {
 
   unmount(): void {
     if (this.inSquare) {
-      // The others must not see an avatar standing there while its player is elsewhere.
+      // Leaving Square intentionally exits the room and clears return state so MENU / Warp Stone always open the list
+      // [S] `NaGardenInNpcSummonStone::DoInteriorInteraction` 0x1edc080 -> `SceneChangeDirectByType(18)` 0x1ceb5a0.
       if (this.whisperPartnerAid) this.client?.sendWhisperStep(this.whisperPartnerAid, WHISPER_STEP_DISCONNECT);
       this.resetWhisperLocal();
-      this.returnTo = this.activeEnter;
-      this.inSquare = false;
-      this.players.clear();
-      this.highFiveTargets.clear();
       this.client?.exitSquare();
     }
+    this.returnTo = null;
+    this.entering = false;
+    this.inSquare = false;
+    this.activeEnter = null;
+    this.activeTheme = null;
+    this.pickerOpen = true;
+    this.players.clear();
+    this.highFiveTargets.clear();
+    this.actorPopup = null;
+    this.rosterModalOpen = false;
     void this.raid?.leave(true);
     this.raid = null;
     this.race?.leave(true);
@@ -318,6 +323,15 @@ export class SquareController {
     this.renderer?.destroy();
     this.renderer = null;
     this.container = null;
+  }
+
+  /** Shows the list of Squares (`NaWorldEnterThemeLayer`), refreshing counts from Cherry. */
+  openList(): void {
+    this.pickerOpen = true;
+    this.actorPopup = null;
+    this.rosterModalOpen = false;
+    this.client?.requestThemeList();
+    this.renderOverlay();
   }
 
   reset(): void {
@@ -962,11 +976,7 @@ export class SquareController {
       ${modalHtml}
     `;
 
-    const openPicker = () => {
-      this.pickerOpen = true;
-      this.client?.requestThemeList();
-      this.renderOverlay();
-    };
+    const openPicker = () => this.openList();
     overlay.querySelector('#sq-player-count')?.addEventListener('click', () => this.openRoster());
     overlay.querySelector('#sq-btn-boss')?.addEventListener('click', () => void this.callBoss());
     overlay.querySelector('#sq-phone-boss')?.addEventListener('click', () => void this.callBoss());

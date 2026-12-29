@@ -568,7 +568,7 @@ function openStudio(mode: StudioMode | 'faceshop'): void {
     onClose: (saved, share) => {
       if (!saved) return;
       void refreshPhoto();
-      go(state.activeTab); // the scene shows the new face
+      render(); // the scene shows the new face
       if (share) shareLook();
     },
   });
@@ -791,7 +791,8 @@ function go(tab: NavTab): void {
     state.activeTab = tab;
     render();
   };
-  if (tab === state.activeTab && !pendingGardenTarget && !pendingRoomTarget) change();
+  if (tab === 'square' && state.activeTab === 'square') squareCtrl?.openList();
+  else if (tab === state.activeTab && !pendingGardenTarget && !pendingRoomTarget) change();
   else if (tab === 'garden') transition.run(other ? 'garden' : state.activeTab === 'room' ? 'curtain' : 'wait', change, () => garden?.ready ?? true);
   else if (tab === 'room') transition.run('cloud', change, () => roomCtrl?.ready ?? true);
   else if (tab === 'square' && squareCtrl?.returning) transition.run('square', change, () => squareCtrl?.ready ?? true);
