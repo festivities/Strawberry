@@ -18,13 +18,13 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next.
 
 **Where things stand.**
-- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `0a9f1c5` (since 2026-12-29 05:15); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
+- **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `3151496` (since 2026-12-29 14:00); what follows it in Git only touches notes. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - The gate is green: Go race tests, 129 Vitest tests. Nothing runs in the lab, and no IDA copy is left.
 - New in that build: Face Shop tickets, the Face Shop's three steps (`ui/faceShop.ts`), Room Deco as in the original, room floors, What's NEW with feed and bell. How the original does each is in REFERENCE, "Room Deco, Face Shop tickets, What's NEW".
 - **The owner wants the original's behaviour: ask BEFORE deviating, never decide it alone.** They noticed, and asked why.
 - The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
 
-**Fixed 2026-12-29, not live yet:** Recycle with more than 100 things sold nothing: Cherry refuses such a list whole (`maxShopBatch`), and the player only saw the general error. It now goes in hundreds, as the app's do (REFERENCE, "Recycle"), and the button rests during a sale (`ui/screens/sell.ts`). Nobody lost anything by it: a refused list takes no item.
+**Fixed 2026-12-29, live in `3151496`, not tried in a browser by us; pages opened before need a reload:** Recycle with more than 100 things sold nothing: Cherry refuses such a list whole (`maxShopBatch`), and the player only saw the general error. It now goes in hundreds, as the app's do (REFERENCE, "Recycle"), and the button rests during a sale (`ui/screens/sell.ts`). Nobody lost anything by it: a refused list takes no item.
 
 **Waiting for an answer from outside:**
 - The owner looks at Room Deco, the Face Shop and the News taps on a real phone. So far only emulated touch has tried them.
