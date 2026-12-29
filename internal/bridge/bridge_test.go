@@ -428,3 +428,194 @@ func TestSignInsAreLimitedPerBrowser(t *testing.T) {
 		t.Fatalf("got HTTP %d after the burst, want 429", last)
 	}
 }
+
+func TestBootstrapClearsSupersededSessionAndBlocksUnauthPopups(t *testing.T) {
+	// Fake Cherry server matching Cherry's real economy/popup.go behavior: unauthenticated /v4/popup/* returns
+	// {"result":true} and active rows, while /v4/checkSession returns 404 once a login has been ended elsewhere.
+	checkStatus := http.StatusOK
+	popupHits := 0
+	lastPopupCookie := ""
+	cherry := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/cherry/v1/info":
+			_, _ = w.Write([]byte(`{"contract":1,"name":"Test Cherry","server":"cherry test","auth":["discord"]}`))
+		case "/v4/checkSession":
+			if checkStatus != http.StatusOK {
+				w.WriteHeader(checkStatus)
+				_, _ = w.Write([]byte(`{"errorCode":"404"}`))
+				return
+			}
+			w.Header().Add("Set-Cookie", `AV_AUTH="av-rotated"; Path=/`)
+			_, _ = w.Write([]byte(`{"result":{"sessionKey":"skey-1","aid":"10"}}`))
+		case "/v4/popup/isExists":
+			popupHits++
+			lastPopupCookie = r.Header.Get("Cookie")
+			_, _ = w.Write([]byte(`{"result":true}`))
+		case "/v4/popup/list":
+			popupHits++
+			lastPopupCookie = r.Header.Get("Cookie")
+			_, _ = w.Write([]byte(`{"result":[{"popupNo":9350}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer cherry.Close()
+
+	cfg := config.Default()
+	cfg.UpstreamHTTPS = cherry.URL
+	cfg.UpstreamInsecureTLS = true
+	cfg.WebDir = ""
+
+	srv := New(cfg, nil)
+	defer srv.Close()
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	// 1. Logged-out browser: /v4/popup/* is rejected at the bridge (401, no-store) and never reaches Cherry.
+	for _, path := range []string{"/v4/popup/isExists", "/v4/popup/list"} {
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("logged-out %s: status=%d cache=%q, want 401 no-store", path, resp.StatusCode, resp.Header.Get("Cache-Control"))
+		}
+	}
+	if popupHits != 0 {
+		t.Fatalf("logged-out popup requests reached Cherry %d times", popupHits)
+	}
+
+	// 2. Signed-in browser without an avatar yet (aid="0"): /v4/popup/* stays blocked so PopupDay is not consumed early.
+	preAvatar := &BrowserSession{ID: "sid-pre", lastSeen: time.Now()}
+	preAvatar.SetAuth("", "", "av-pre", "skey-pre", "0", "", "", "")
+	srv.sessions.sessions["sid-pre"] = preAvatar
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v4/popup/isExists", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid-pre"})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || popupHits != 0 {
+		t.Fatalf("pre-avatar /v4/popup/isExists: status=%d hits=%d, want 401 and 0", resp.StatusCode, popupHits)
+	}
+
+	// 3. Signed-in browser with an avatar: bootstrap verifies /v4/checkSession, rotates AV_AUTH, and proxies /v4/popup/*.
+	sess := &BrowserSession{ID: "sid-ok", lastSeen: time.Now()}
+	sess.SetAuth("", "", "av-old", "skey-1", "10", "", "", "")
+	srv.sessions.sessions["sid-ok"] = sess
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/bootstrap", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid-ok"})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var boot struct {
+		LoggedIn bool            `json:"loggedIn"`
+		Account  *AccountSummary `json:"account"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&boot)
+	resp.Body.Close()
+	if !boot.LoggedIn || boot.Account == nil || boot.Account.AID != "10" {
+		t.Fatalf("valid bootstrap = %+v, want loggedIn=true aid=10", boot)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/v4/popup/isExists", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid-ok"})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("authed /v4/popup/isExists: status=%d cache=%q", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+	if popupHits != 1 || !strings.Contains(lastPopupCookie, `AV_AUTH="av-rotated"`) {
+		t.Fatalf("expected rotated AV_AUTH upstream on popup check, hits=%d cookie=%q", popupHits, lastPopupCookie)
+	}
+
+	// 4. Transient 500 on /v4/checkSession must NOT clear a live login.
+	checkStatus = http.StatusInternalServerError
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/bootstrap", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid-ok"})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boot = struct {
+		LoggedIn bool            `json:"loggedIn"`
+		Account  *AccountSummary `json:"account"`
+	}{}
+	_ = json.NewDecoder(resp.Body).Decode(&boot)
+	resp.Body.Close()
+	if !boot.LoggedIn || !sess.Authenticated() {
+		t.Fatalf("transient 500 cleared session: boot=%+v authed=%v", boot, sess.Authenticated())
+	}
+
+	// 5. Once Cherry invalidates the session (404, e.g. signed in or logged out in the app), bootstrap clears auth
+	// immediately and reports loggedIn=false without refreshing SB_SID; /v4/popup/* is blocked again.
+	checkStatus = http.StatusNotFound
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/bootstrap", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid-ok"})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boot = struct {
+		LoggedIn bool            `json:"loggedIn"`
+		Account  *AccountSummary `json:"account"`
+	}{}
+	_ = json.NewDecoder(resp.Body).Decode(&boot)
+	resp.Body.Close()
+	if boot.LoggedIn || boot.Account != nil || sess.Authenticated() {
+		t.Fatalf("404 bootstrap did not clear session: boot=%+v authed=%v", boot, sess.Authenticated())
+	}
+	if len(resp.Header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("404 bootstrap unexpectedly refreshed cookie: %v", resp.Header.Values("Set-Cookie"))
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/v4/popup/isExists", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "sid-ok"})
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized || popupHits != 1 {
+		t.Fatalf("post-expiry /v4/popup/isExists: status=%d hits=%d, want 401 and 1", resp.StatusCode, popupHits)
+	}
+}
+
+func TestProfileMediaPrefixProxy(t *testing.T) {
+	cherry := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/r/lineplay/pr/77_1798500000" || r.URL.Path == "/lineplay/pr/77_1798500000" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("\x89PNG\r\n\x1a\n"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer cherry.Close()
+
+	cfg := config.Default()
+	cfg.UpstreamHTTPS = cherry.URL
+	cfg.UpstreamInsecureTLS = true
+	srv := New(cfg, nil)
+	defer srv.Close()
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	for _, p := range []string{"/lineplay/pr/77_1798500000", "/r/lineplay/pr/77_1798500000"} {
+		resp, err := http.Get(ts.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || string(body) != "\x89PNG\r\n\x1a\n" {
+			t.Fatalf("GET %s: status=%d body=%q", p, resp.StatusCode, body)
+		}
+	}
+}

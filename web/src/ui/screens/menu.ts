@@ -1,12 +1,12 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, receiveMail, saveSetting, shopRows, tipList, type EventRow, type MailRow, type MenuRow } from '../../net/gameApi';
+import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, receiveMail, saveSetting, shopRows, tipList, type EventRow, type LoginPopup, type MailRow, type MenuRow } from '../../net/gameApi';
 import { fetchRandomRoom } from '../../net/roomApi';
 import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
 import { diaryScreen, emptyList, openProfiles, paint, when } from './diary';
-import { playHearts, todaysBest } from './news';
+import { period, playHearts, todaysBest } from './news';
 import { atelierScreen, bagScreen, butlerScreen, gardenEditScreen } from './garden';
 import type { Screen, ScreenHost } from './host';
 import { loungeScreen } from './lounge';
@@ -293,28 +293,234 @@ const birthdayScreen: Screen = {
 /** Button pictures in the frame order of `Event_Popup_Cell_Btn.plist`. */
 const POPUP_BUTTONS = '00 09 10 11 12 13 14 01 02 03 04 05 06 07 08'.split(' ');
 
-/** The server's popups after login, one after the other (`Event_Popup.plist`). */
-export async function showPopups(host: ScreenHost): Promise<void> {
-  const colour = (c: string, or: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : or);
-  const day = (ms: string) => new Date(Number(ms)).toLocaleDateString();
-  for (const p of await loginPopups()) {
+/** 06:00 JST game-day index matching Cherry's `AttendDayKey` (`(unix + 3h) / 86400`). */
+export const popupDayKey = (nowMs = Date.now()): number => Math.floor((nowMs / 1000 + 10_800) / 86_400);
+
+const POPUP_SEEN_PREFIX = 'strawberry.popupSeen:';
+
+function readSeenPopups(aid: string, store?: Pick<Storage, 'getItem'>): Record<string, number> {
+  try {
+    const raw = (store ?? localStorage).getItem(POPUP_SEEN_PREFIX + aid);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSeenPopups(aid: string, seen: Record<string, number>, store?: Pick<Storage, 'setItem'>): void {
+  try {
+    (store ?? localStorage).setItem(POPUP_SEEN_PREFIX + aid, JSON.stringify(seen));
+  } catch {
+    // Storage full or disabled; Cherry's server-side PopupDay still enforces once per game day.
+  }
+}
+
+/**
+ * Filters a `/v4/popup/list` batch using the native `cookieTime` (hours) window per `popupNo`
+ * (`NaImageEventPopupDataManager::CheckShowPopup` 0x21514b4 & `CompareToDeleteVisibleData` 0x2125f40 `[S]`).
+ */
+export function filterUnseenPopups(
+  rows: readonly LoginPopup[],
+  aid: string,
+  nowMs = Date.now(),
+  store?: Pick<Storage, 'getItem' | 'setItem'>,
+): LoginPopup[] {
+  if (!aid || aid === '0') return [];
+  const active = new Set(rows.map((r) => String(r.popupNo)));
+  const prev = readSeenPopups(aid, store);
+  const pruned: Record<string, number> = {};
+  for (const [k, v] of Object.entries(prev)) {
+    if (active.has(k) && typeof v === 'number' && Number.isFinite(v)) pruned[k] = v;
+  }
+  if (Object.keys(pruned).length !== Object.keys(prev).length) writeSeenPopups(aid, pruned, store);
+  return rows.filter((p) => {
+    const hours = Number(p.cookieTime) || 0;
+    if (hours <= 0) return true;
+    const last = pruned[String(p.popupNo)];
+    return last === undefined || nowMs > last + hours * 3_600_000;
+  });
+}
+
+/** Records a popup's shown timestamp for `cookieTime` gating (`InsertVisibleData` 0x2151440 `[S]`). */
+export function recordPopupShown(
+  aid: string,
+  popupNo: number,
+  activeNos: readonly number[],
+  nowMs = Date.now(),
+  store?: Pick<Storage, 'getItem' | 'setItem'>,
+): void {
+  if (!aid || aid === '0') return;
+  const active = new Set(activeNos.map(String));
+  const prev = readSeenPopups(aid, store);
+  const next: Record<string, number> = {};
+  for (const [k, v] of Object.entries(prev)) {
+    if (active.has(k) && typeof v === 'number' && Number.isFinite(v)) next[k] = v;
+  }
+  next[String(popupNo)] = nowMs;
+  writeSeenPopups(aid, next, store);
+}
+
+let closeActivePopup: (() => void) | null = null;
+
+/** Closes any currently open startup event popup immediately (e.g. on sign-out or session kick). */
+export function closeLoginPopups(): void {
+  closeActivePopup?.();
+}
+
+/**
+ * The server's startup event popups, one after the other (`Event_Popup.plist` + `Event_Popup_Cell_*.plist` `[S]`).
+ * Only opens while `isAllowed()` holds (logged in with an avatar and standing in My Garden, matching
+ * `NaGardenEventManager::CheckCurMainHomeScene` 0x1f4447c `[S]`).
+ */
+export async function showPopups(host: ScreenHost, isAllowed: () => boolean = () => true): Promise<void> {
+  const aid = host.game.aid();
+  if (!aid || aid === '0' || !isAllowed()) return;
+  const all = await loginPopups();
+  if (!isAllowed() || all.length === 0) return;
+  const rows = filterUnseenPopups(all, aid);
+  if (rows.length === 0) return;
+
+  const activeNos = all.map((r) => r.popupNo);
+  const colour = (c: string | undefined, or: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : or);
+
+  for (const p of rows) {
+    if (!isAllowed()) return;
+    if ((Number(p.cookieTime) || 0) > 0) recordPopupShown(aid, p.popupNo, activeNos);
+
+    const bg = colour(p.backgroundColorCode, '#ffffff');
+    const titleColor = colour(p.mainTitleColorCode, '#1d1d1f');
+    const titleBg = colour(p.mainTitleBackgroundColorCode, bg);
+    const bodyColor = colour(p.subTitleColorCode, titleColor);
+    const bodyBg = colour(p.subTitleBackgroundColorCode, bg);
+    const dateColor = colour(p.ymdtColorCode, titleColor);
+    const dateBg = colour(p.ymdtBackgroundColorCode, bg);
+    const btnBg = colour(p.linkBackgroundColorCode, bg);
+    const noticeColor = colour(p.cautionColorCode, titleColor);
+    const noticeBg = colour(p.cautionBackgroundColorCode, bg);
+
+    const startMs = Number(p.startYmdt) || 0;
+    const endMs = Number(p.endYmdt) || 0;
+    const dateText = period(startMs, endMs);
+    // `NaImageEventCell_Image::SetEndingSoonFlag` 0x20fe1b0: shown when ending within 3 days (259,200 s).
+    const endingSoon = endMs > 0 && Date.now() + 259_200_000 > endMs;
+    const hasLink = Boolean(p.linkType);
+    const picture = p.imageUrl
+      ? resolveAssetUrl(/^https?:/.test(p.imageUrl) ? p.imageUrl : `/${p.imageUrl.replace(/^\//, '')}`, host.game.cdnHost())
+      : '';
+
+    const brand = host.game.brandName?.() || 'LINE PLAY';
+    const topTitle =
+      brand === 'LINE PLAY'
+        ? art('/ui_assets/UIImage_hd/event_popup_title.png', 'lp-login-popup-title')
+        : `<span class="lp-login-popup-brand">${esc(brand)}</span>`;
+
     const box = document.createElement('dialog');
-    box.className = 'lp-popup lp-ask lp-login-popup';
-    box.style.background = colour(p.backgroundColorCode, '#ffffff');
-    box.style.color = colour(p.mainTitleColorCode, '#333333');
-    const picture = resolveAssetUrl(/^https?:/.test(p.imageUrl) ? p.imageUrl : `/${p.imageUrl}`, host.game.cdnHost());
-    box.innerHTML = `<form method="dialog">
-      <button class="lp-login-x" aria-label="Close"></button>
-      ${p.imageUrl ? art(picture) : ''}
-      <strong>${esc(p.mainTitle)}</strong>${p.subTitle ? `<p>${esc(p.subTitle)}</p>` : ''}
-      ${Number(p.startYmdt) && Number(p.endYmdt) ? `<small>${day(p.startYmdt)} ~ ${day(p.endYmdt)}</small>` : ''}
-      ${p.linkColorCode ? `<button class="lp-login-go" value="go" style="--skin:url('/ui_assets/UIImage_hd/event_popup_btn_${POPUP_BUTTONS[p.linkColorCode - 1] ?? '00'}.png')" aria-label="GO"><img src="/ui_assets/UIImage_hd/event_popup_btn_txt.png" alt="" /></button>` : ''}
-      ${p.caution ? `<small>${esc(p.caution)}</small>` : ''}</form>`;
+    box.className = 'lp-login-popup';
+    box.setAttribute('aria-label', p.mainTitle || brand);
+    box.tabIndex = -1;
+    box.innerHTML = `
+      <div class="lp-login-popup-shell" style="background:${bg}">
+        <header class="lp-login-popup-top">
+          ${topTitle}
+          <button class="lp-login-x" type="button" aria-label="Close"></button>
+        </header>
+        <div class="lp-login-popup-body" style="background:${bg}">
+          ${
+            picture
+              ? `<div class="lp-ep-cell lp-ep-img${hasLink ? ' is-link' : ''}" ${hasLink ? 'data-go role="button" tabindex="0"' : ''}>
+                   ${art(picture)}
+                   ${endingSoon ? art('/ui_assets/UIImage_hd/event_popup_tag_ending.png', 'lp-ep-ending') : ''}
+                 </div>`
+              : ''
+          }
+          ${
+            p.mainTitle
+              ? `<div class="lp-ep-cell lp-ep-head${hasLink ? ' is-link' : ''}" style="background:${titleBg};color:${titleColor}" ${hasLink ? 'data-go' : ''}><strong>${esc(p.mainTitle)}</strong></div>`
+              : ''
+          }
+          ${
+            p.subTitle
+              ? `<div class="lp-ep-cell lp-ep-sub${hasLink ? ' is-link' : ''}" style="background:${bodyBg};color:${bodyColor}" ${hasLink ? 'data-go' : ''}><p>${esc(p.subTitle)}</p></div>`
+              : ''
+          }
+          ${
+            dateText
+              ? `<div class="lp-ep-cell lp-ep-date" style="background:${dateBg};color:${dateColor}"><small>${esc(dateText)}</small></div>`
+              : ''
+          }
+          ${
+            p.linkColorCode > 0
+              ? `<div class="lp-ep-cell lp-ep-btn" style="background:${btnBg}">
+                   <button class="lp-login-go" type="button" data-go style="--skin:url('/ui_assets/UIImage_hd/event_popup_btn_${POPUP_BUTTONS[p.linkColorCode - 1] ?? '00'}.png')" aria-label="GO NOW"><img src="/ui_assets/UIImage_hd/event_popup_btn_txt.png" alt="GO NOW" /></button>
+                 </div>`
+              : ''
+          }
+          ${
+            p.caution
+              ? `<div class="lp-ep-cell lp-ep-notice${hasLink ? ' is-link' : ''}" style="background:${noticeBg};color:${noticeColor}" ${hasLink ? 'data-go' : ''}><small>${esc(p.caution)}</small></div>`
+              : ''
+          }
+        </div>
+      </div>`;
+
+    let outcome = 'close';
+    let done = false;
+    let resolveClose!: () => void;
+    const closed = new Promise<void>((r) => {
+      resolveClose = r;
+    });
+    const finish = (rv: string) => {
+      if (done) return;
+      done = true;
+      outcome = rv;
+      if (box.open) box.close(rv);
+      resolveClose();
+    };
+
+    let openedExternal = false;
+    const triggerLink = () => {
+      if (!hasLink) return;
+      // Open external links synchronously inside the user gesture so iOS Safari's popup blocker allows it.
+      if (p.linkType === 'openWithBrowser') {
+        if (/^https:\/\//.test(p.linkData)) window.open(p.linkData, '_blank', 'noopener');
+        openedExternal = true;
+      }
+      finish('go');
+    };
+    box.addEventListener('close', () => finish(box.returnValue || 'close'), { once: true });
+    box.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      finish('close');
+    });
+    box.querySelector('.lp-login-x')?.addEventListener('click', () => finish('close'));
+    box.querySelectorAll<HTMLElement>('[data-go]').forEach((el) => {
+      el.addEventListener('click', triggerLink);
+      if (el.tagName !== 'BUTTON') {
+        el.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerLink();
+          }
+        });
+      }
+    });
+
+    const abort = () => finish('abort');
+    closeActivePopup = abort;
     document.body.append(box);
     box.showModal();
-    await new Promise((resolve) => box.addEventListener('close', resolve, { once: true }));
+    box.focus({ preventScroll: true });
+    await closed;
+    if (closeActivePopup === abort) closeActivePopup = null;
     box.remove();
-    if (box.returnValue === 'go') return openLink(host, p.linkType, p.linkData);
+
+    if (outcome === 'abort' || !isAllowed()) return;
+    if (outcome === 'go') {
+      if (!openedExternal) openLink(host, p.linkType, p.linkData);
+      return;
+    }
   }
 }
 

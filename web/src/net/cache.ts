@@ -41,13 +41,19 @@ export class AssetCache {
 
     const cache = await store();
     let resp = await cache?.match(url).catch(() => undefined);
+    let noStore = false;
     if (!resp) {
       resp = await fetch(url, { credentials: 'same-origin' });
       if (!resp.ok) throw new Error(`asset HTTP ${resp.status}: ${url}`);
-      await cache?.put(url, resp.clone()).catch(() => undefined);
+      noStore = /\bno-store\b/i.test(resp.headers?.get('cache-control') ?? '');
+      if (!noStore) {
+        await cache?.put(url, resp.clone()).catch(() => undefined);
+      }
     }
     const buf = await resp.arrayBuffer();
-    this.remember(url, buf);
+    if (!noStore) {
+      this.remember(url, buf);
+    }
     return buf;
   }
 

@@ -73,6 +73,8 @@ export interface GatherStatusInfo {
 export interface FootprintPadState {
   viewIcon: boolean;
   newCount: number;
+  /** Avatar id of the newest unseen visitor, for the owner. */
+  lastAid?: string;
   /** The newest visitor's picture, for the owner. */
   photo?: string;
   resetUnix: number;
@@ -247,10 +249,14 @@ export function decodeGatherInfo(buf: Uint8Array): GatherStatusInfo {
 
 export function decodeFootprintIcon(buf: Uint8Array | null): FootprintPadState {
   if (!buf) return { viewIcon: false, newCount: 0, resetUnix: 0 };
+  const prof = pbFirstBytes(buf, 3);
+  const rawAid = prof ? pbFirstBigInt(prof, 1, 0n) : 0n;
+  const photo = prof ? pbFirstString(prof, 4, '') || pbFirstString(prof, 6, '') : '';
   return {
     viewIcon: pbFirstNumber(buf, 1, 0) !== 0,
     newCount: pbFirstNumber(buf, 2, 0),
-    photo: pbFirstString(pbFirstBytes(buf, 3) ?? new Uint8Array(), 4, ''),
+    lastAid: rawAid > 0n ? rawAid.toString() : '',
+    photo,
     resetUnix: pbFirstNumber(buf, 4, 0),
   };
 }

@@ -46,6 +46,10 @@ export function resolveAssetUrl(rawUrl: string, cdnHost: string): string {
   const isMutableOrNotice =
     pathname.startsWith('/notice/') ||
     pathname.startsWith('/img/read/notice/') ||
+    pathname.startsWith('/img/read/lineplay/') ||
+    pathname.startsWith('/lineplay/') ||
+    pathname.startsWith('/r/lineplay/') ||
+    pathname.startsWith('/cherry/avatar/') ||
     pathname.startsWith('/v4/') ||
     pathname.startsWith('/v2/') ||
     pathname.startsWith('/api/');

@@ -81,6 +81,8 @@ export interface GardenRendererCallbacks {
   onActorTap: (actor: IsoActor) => void;
   /** A tap on somebody else's pet. */
   onPetTap: (petId: string) => void;
+  /** The owner's Footprint Pad picture failed to fetch or decode, so the controller can fall back. */
+  onPadPhotoFailed?: (photo: string) => void;
 }
 
 interface NpcObject extends PlacedObject {
@@ -230,10 +232,22 @@ export class GardenRenderer extends IsoView {
    * (`count` 0), the newest visitor's picture and the number of new Footprints for the owner, or nothing.
    */
   setPad(pad: { count: number; photo: string } | null): void {
-    if (pad?.count && pad.photo !== this.photo) {
-      this.photo = pad.photo;
-      if (pad.photo) this.icons.replace('foot_stamp_node.png', pad.photo, 90);
-      else this.icons.replace('foot_stamp_node.png', animationUrl('icon_effect/foot_stamp_node.png'));
+    const want = pad?.count ? pad.photo : '';
+    if (!want) {
+      if (this.photo || pad?.count) {
+        this.photo = '';
+        this.icons.clear('foot_stamp_node.png');
+      }
+    } else if (want !== this.photo) {
+      this.photo = want;
+      void this.icons
+        .replace('foot_stamp_node.png', want, 90, { headCrop: want.includes('/cherry/avatar/') })
+        .then((ok) => {
+          if (!ok && this.photo === want) {
+            this.photo = '';
+            this.cb.onPadPhotoFailed?.(want);
+          }
+        });
     }
     this.pad = pad;
   }

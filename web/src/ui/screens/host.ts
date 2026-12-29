@@ -5,6 +5,7 @@ import { errorText, esc, icon } from '../dom';
 /** What a MENU screen may use from the shell. */
 export interface GameContext {
   aid(): string;
+  brandName(): string;
   cdnHost(): string;
   photo(): string | null;
   badges(): BadgeInfos;

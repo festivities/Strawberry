@@ -36,6 +36,12 @@ func TestPublicDiscordSignIn(t *testing.T) {
 		case "/v4/createSession":
 			w.Header().Add("Set-Cookie", `AV_AUTH="av"; Path=/`)
 			_, _ = w.Write([]byte(`{"result":{"sessionKey":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","aid":"0"}}`))
+		case "/v4/checkSession":
+			if !strings.Contains(r.Header.Get("Cookie"), `AV_AUTH="av"`) {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"result":{"sessionKey":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","aid":"0"}}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

@@ -332,21 +332,30 @@ export async function gardenButtons(): Promise<Array<{ icon: string; label: stri
   return rows;
 }
 
-/** A login popup (`NaImageEventPopupDataManager::EventData::SetData` 0x217e940). */
+/** A login popup (`NaImageEventPopupDataManager::EventData::SetData` 0x217e940 `[S]`). */
 export interface LoginPopup {
   popupNo: number;
+  cookieTime?: number;
   linkType: string;
   linkData: string;
   /** Button picture, counted from 1; 0 for no button. */
   linkColorCode: number;
+  linkBackgroundColorCode?: string;
   imageUrl: string;
   mainTitle: string;
-  subTitle: string;
-  caution: string;
-  backgroundColorCode: string;
   mainTitleColorCode: string;
+  mainTitleBackgroundColorCode?: string;
+  subTitle: string;
+  subTitleColorCode?: string;
+  subTitleBackgroundColorCode?: string;
+  caution: string;
+  cautionColorCode?: string;
+  cautionBackgroundColorCode?: string;
+  backgroundColorCode: string;
   startYmdt: string;
   endYmdt: string;
+  ymdtColorCode?: string;
+  ymdtBackgroundColorCode?: string;
 }
 
 /** Today's popups, once a day: the server keeps count. */

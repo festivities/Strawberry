@@ -28,4 +28,22 @@ describe('resolveAssetUrl', () => {
       'https://cdn.example.org/cherry/menu/closet.png',
     );
   });
+
+  it('keeps player-uploaded /lineplay/ media and /cherry/avatar/ renders off the CDN', () => {
+    expect(resolveAssetUrl('/lineplay/pr/42_1798500000', 'cdn.example.org')).toBe(
+      '/lineplay/pr/42_1798500000',
+    );
+    expect(
+      resolveAssetUrl('https://obs.line-scdn.net/lineplay/pr/42_1798500000', 'cdn.example.org'),
+    ).toBe('/lineplay/pr/42_1798500000');
+    expect(resolveAssetUrl('/r/lineplay/pr/42_1798500000', 'cdn.example.org')).toBe(
+      '/r/lineplay/pr/42_1798500000',
+    );
+    expect(resolveAssetUrl('/img/read/lineplay/pr/42_1798500000', 'cdn.example.org')).toBe(
+      '/img/read/lineplay/pr/42_1798500000',
+    );
+    expect(resolveAssetUrl('/cherry/avatar/42-abcdef0123456789.png', 'cdn.example.org')).toBe(
+      '/cherry/avatar/42-abcdef0123456789.png',
+    );
+  });
 });

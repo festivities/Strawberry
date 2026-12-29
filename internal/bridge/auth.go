@@ -546,8 +546,13 @@ func (a *authCoordinator) handleBootstrap(w http.ResponseWriter, r *http.Request
 	}
 	sess := a.server.sessions.Get(r)
 	var summary *AccountSummary
-	if sess != nil {
-		summary = sess.Summary()
+	if sess != nil && sess.Authenticated() {
+		// Match native CheckAutoLogin (0x1ca9470): confirm the stored Cherry session before reporting loggedIn=true.
+		// A 404 clears the superseded/ended login so the browser lands cleanly on the sign-in screen without running
+		// startup scenes or popups. Transient errors keep the session intact.
+		if ok, err := a.verifyUpstreamSession(r.Context(), sess); ok || err != nil {
+			summary = sess.Summary()
+		}
 	}
 	if summary != nil {
 		setSessionCookie(w, r, sess.ID) // the login lasts a day from the last visit, not from the sign-in
@@ -658,43 +663,33 @@ func (a *authCoordinator) handleAuthStart(w http.ResponseWriter, r *http.Request
 	}
 }
 
-func (a *authCoordinator) handleSessionCheck(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	sess := a.server.sessions.Get(r)
-	if sess == nil || !sess.Authenticated() {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"loggedIn": false})
-		return
-	}
+// verifyUpstreamSession confirms sess against Cherry's GET /v4/checkSession (native CheckAutoLogin 0x1ca9470).
+// A 404 clears the ended/superseded session and returns (false, nil); a 200 updates any rotated AV_AUTH/aid/sessionKey
+// and returns (true, nil). Transport or non-200/404 errors keep sess intact and return an error.
+func (a *authCoordinator) verifyUpstreamSession(ctx context.Context, sess *BrowserSession) (bool, error) {
 	avAuth, sessionKey, _ := sess.Credentials()
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.server.cfg.UpstreamHTTPS+"/v4/checkSession", nil)
+	if avAuth == "" || sessionKey == "" {
+		return false, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.server.cfg.UpstreamHTTPS+"/v4/checkSession", nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal"})
-		return
+		return false, err
 	}
 	req.Header.Set("Cookie", fmt.Sprintf(`AV_AUTH="%s"`, avAuth))
 	resp, err := a.server.httpClient.Do(req)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "cherry_unreachable"})
-		return
+		return false, errors.New("cherry_unreachable")
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
 	resp.Body.Close()
 
 	if resp.StatusCode == http.StatusNotFound {
-		// CONTRACT §1.2: checkSession 404 means session ended (duplicate login / delete / ban).
+		// CONTRACT §1.2: checkSession 404 means session ended (duplicate login / logout / delete / ban).
 		sess.ClearAuthOf(sessionKey)
-		writeJSON(w, http.StatusUnauthorized, map[string]any{
-			"loggedIn": false,
-			"error":    "session_expired",
-		})
-		return
+		return false, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": fmt.Sprintf("checkSession HTTP %d", resp.StatusCode)})
-		return
+		return false, fmt.Errorf("checkSession HTTP %d", resp.StatusCode)
 	}
 	if nextAuth := extractAVAuthCookie(resp.Header.Values("Set-Cookie")); nextAuth != "" {
 		sess.UpdateAVAuth(nextAuth)
@@ -707,6 +702,31 @@ func (a *authCoordinator) handleSessionCheck(w http.ResponseWriter, r *http.Requ
 	}
 	if json.Unmarshal(raw, &cs) == nil {
 		sess.UpdateAvatar(cs.Result.AID, "", cs.Result.SessionKey)
+	}
+	return true, nil
+}
+
+func (a *authCoordinator) handleSessionCheck(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	sess := a.server.sessions.Get(r)
+	if sess == nil || !sess.Authenticated() {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"loggedIn": false})
+		return
+	}
+	ok, err := a.verifyUpstreamSession(r.Context(), sess)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{
+			"loggedIn": false,
+			"error":    "session_expired",
+		})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"loggedIn": true,

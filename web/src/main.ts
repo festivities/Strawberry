@@ -38,7 +38,7 @@ import { magazineScreen } from './ui/screens/magazine';
 import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens/profile';
 import { sellScreen } from './ui/screens/sell';
 import { CherryIntro } from './ui/intro';
-import { openLink, showPopups } from './ui/screens/menu';
+import { closeLoginPopups, openLink, popupDayKey, showPopups } from './ui/screens/menu';
 import { diaryExists } from './net/gameApi';
 import { loadVersions } from './net/versions';
 import { keepLink, keptLink, linkIn, type SharedLink } from './net/sharedLink';
@@ -112,6 +112,11 @@ let pendingGardenTarget: { aid: string; name?: string } | null = null;
 let pendingRoomTarget: { aid: string; name?: string } | null = null;
 /** The shared link this page was opened with, until its Diary or room stands open. */
 let sharedLink: SharedLink | null = null;
+/** Incremented on every sign-in and sign-out so stale async greetings/popups abort cleanly. */
+let loginEpoch = 0;
+/** Last JST game day checked for startup event popups for the active account. */
+let popupCheckedDay = 0;
+let popupCheckedAid = '';
 /** The chat session dropped and has not come back yet. */
 let sceneTimer: ReturnType<typeof setTimeout> | undefined;
 let sceneTries = 0;
@@ -220,6 +225,8 @@ function initShell(): void {
       if (state.account) {
         state.account = { ...state.account, aid, name, hasAvatar: true };
       }
+      popupCheckedAid = aid;
+      popupCheckedDay = popupDayKey();
       sessionStorage.removeItem(INTRO_SEEN); // the next new account in this tab meets Cherry too
       sessionWs?.connect();
       void refreshBalances();
@@ -245,6 +252,8 @@ function initShell(): void {
     },
     onKick: () => signedOut('This account was signed in on another device. Please log in again.'),
     onTaken: () => {
+      loginEpoch++;
+      transition.cancel();
       leaveScenes();
       void ask('The game is open in another tab.', 'Use here', null).then(() => location.reload());
     },
@@ -329,6 +338,7 @@ function initShell(): void {
 
   screens = new ScreenHost(document.getElementById('sb-screens')!, {
     aid: () => state.account?.aid ?? '',
+    brandName,
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     photo: () => state.photo,
     badges: () => state.badges,
@@ -411,7 +421,17 @@ function initShell(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !state.account) return;
     if (sceneWaits) enterSceneAgain();
-    void verifySession();
+    const epoch = loginEpoch;
+    void verifySession().then((ok) => {
+      if (!ok || !inMyGarden(epoch) || screens?.isOpen || document.querySelector('dialog[open]')) return;
+      const aid = state.account?.aid ?? '';
+      const day = popupDayKey();
+      if (aid && (aid !== popupCheckedAid || day !== popupCheckedDay)) {
+        popupCheckedAid = aid;
+        popupCheckedDay = day;
+        void showPopups(screens!, () => inMyGarden(epoch)).catch(() => undefined);
+      }
+    });
     sessionWs?.wake();
   });
 }
@@ -429,8 +449,9 @@ function enterSceneAgain(): void {
   if (!sceneWaits && state.account && state.activeTab !== 'dressup' && state.activeTab !== 'dm') render();
 }
 
-/** Closes every live room and screen. */
+/** Closes every live room, screen, and startup popup dialog. */
 function leaveScenes(): void {
+  closeLoginPopups();
   social?.reset();
   garden?.reset();
   roomCtrl?.reset();
@@ -440,7 +461,11 @@ function leaveScenes(): void {
 }
 
 function signedOut(message: string | null): void {
+  loginEpoch++;
+  popupCheckedDay = 0;
+  popupCheckedAid = '';
   sessionWs?.disconnect();
+  transition.cancel();
   leaveScenes();
   stage?.setAvatar(null);
   state.account = null;
@@ -463,24 +488,40 @@ async function verifySession(): Promise<boolean> {
   return false;
 }
 
-/** The original opens the attendance calendar on the first visit of a day. */
+/** Whether the active login is still standing in its own Garden (`NaGardenEventManager::CheckCurMainHomeScene` 0x1f4447c `[S]`). */
+function inMyGarden(epoch: number): boolean {
+  return (
+    epoch === loginEpoch &&
+    Boolean(state.account?.hasAvatar) &&
+    state.activeTab === 'garden' &&
+    document.body.dataset.gardenOwner !== 'other'
+  );
+}
+
+/** The original opens startup event popups and the attendance calendar on the first visit of a day in My Garden. */
 const INTRO_SEEN = 'strawberry.intro';
 
-async function greet(): Promise<void> {
-  if (state.account && !state.account.hasAvatar) {
+async function greet(epoch: number): Promise<void> {
+  if (epoch !== loginEpoch || !state.account) return;
+  if (!state.account.hasAvatar) {
     if (sessionStorage.getItem(INTRO_SEEN)) return;
     new CherryIntro(state.bootstrap?.cdnHost ?? '', () => sessionStorage.setItem(INTRO_SEEN, '1'));
     return;
   }
-  if (!state.account) return;
   await transition.done();
-  await showPopups(screens!).catch(() => undefined);
-  if ((await attendToday().catch(() => false)) && !screens?.isOpen) screens?.open(attendanceScreen);
+  if (!inMyGarden(epoch)) return;
+  popupCheckedAid = state.account.aid;
+  popupCheckedDay = popupDayKey();
+  await showPopups(screens!, () => inMyGarden(epoch)).catch(() => undefined);
+  if (!inMyGarden(epoch)) return;
+  const canAttend = await attendToday().catch(() => false);
+  if (canAttend && inMyGarden(epoch) && !screens?.isOpen) screens?.open(attendanceScreen);
 }
 
 /** After signing in: greetings first, then where a shared link leads. */
-async function arrive(): Promise<void> {
-  await greet();
+async function arrive(epoch: number): Promise<void> {
+  await greet(epoch);
+  if (epoch !== loginEpoch || !state.account) return;
   void refreshQuestBadge();
   await followLink();
 }
@@ -918,11 +959,12 @@ async function loadBootstrap(): Promise<void> {
     if (inside) transition.run('mygarden', render, () => garden?.ready ?? true, true);
     else render();
     if (boot.loggedIn && boot.account) {
+      const epoch = ++loginEpoch;
       sessionWs?.connect();
       void refreshBalances();
       void refreshBadges();
       void refreshPhoto();
-      void arrive();
+      void arrive(epoch);
     }
   } catch {
     state.error = 'Cannot connect to server. Please check your network.';
@@ -953,9 +995,14 @@ async function handleSignIn(): Promise<void> {
     state.error = errorText(err);
   }
   state.busy = false;
-  if (state.account?.hasAvatar) transition.run('mygarden', render, () => garden?.ready ?? true);
+  if (!state.account) {
+    render();
+    return;
+  }
+  const epoch = ++loginEpoch;
+  if (state.account.hasAvatar) transition.run('mygarden', render, () => garden?.ready ?? true);
   else render();
-  void arrive();
+  void arrive(epoch);
 }
 
 async function handleLogout(): Promise<void> {

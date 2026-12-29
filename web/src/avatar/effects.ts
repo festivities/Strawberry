@@ -19,15 +19,40 @@ export function paintPiece(ctx: CanvasRenderingContext2D, d: AnDrawCmd, img: HTM
   ctx.restore();
 }
 
-async function cutDisc(img: HTMLImageElement, size: number): Promise<HTMLImageElement> {
+export interface DiscCrop {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/** Source crop box for a circular portrait: head circle for Cherry's 260×260 whole-body render, centered cover otherwise. */
+export function discCropBox(w: number, h: number, headCrop = false): DiscCrop {
+  if (headCrop) {
+    // Matches `.sb-ava-circle img[src*='/cherry/avatar/']` in styles.css (circle 30.5% at 49.5%, 37%).
+    const r = 0.305 * Math.min(w, h);
+    const d = Math.min(w, h, 2 * r);
+    const sx = Math.max(0, Math.min(w - d, 0.495 * w - d / 2));
+    const sy = Math.max(0, Math.min(h - d, 0.37 * h - d / 2));
+    return { sx, sy, sw: d, sh: d };
+  }
+  const side = Math.min(w, h);
+  return { sx: (w - side) / 2, sy: (h - side) / 2, sw: side, sh: side };
+}
+
+async function cutDisc(img: HTMLImageElement, size: number, headCrop = false): Promise<HTMLImageElement> {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h) throw new Error('empty image');
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   ctx.arc(size / 2, size / 2, size / 2, 0, 2 * Math.PI);
   ctx.clip();
-  ctx.drawImage(img, 0, 0, size, size);
+  const { sx, sy, sw, sh } = discCropBox(w, h, headCrop);
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
   const out = new Image();
-  out.src = canvas.toDataURL();
+  out.src = canvas.toDataURL('image/png');
   await out.decode();
   return out;
 }
@@ -42,27 +67,46 @@ export function listedPictures(xml: string, file: string): Map<string, string> {
   return found;
 }
 
+export interface EffectSetHooks {
+  decode?: (bytes: Uint8Array) => Promise<HTMLImageElement>;
+  disc?: (img: HTMLImageElement, size: number, headCrop: boolean) => Promise<HTMLImageElement>;
+  parse?: (xml: string) => Map<string, AnSymbol>;
+}
+
 export class EffectSet {
   private readonly cache: AssetCache;
   private readonly cdn: () => string;
   private readonly file: string;
   private readonly pictures: string;
   private readonly address: (path: string) => string;
+  private readonly decode: (bytes: Uint8Array) => Promise<HTMLImageElement>;
+  private readonly disc: (img: HTMLImageElement, size: number, headCrop: boolean) => Promise<HTMLImageElement>;
+  private readonly parse: (xml: string) => Map<string, AnSymbol>;
   private symbols: Map<string, AnSymbol> | null | undefined;
   /** Where the file itself says each picture is, from its own place; the server adds some in a folder of its own. */
   private listed = new Map<string, string>();
   private readonly images = new Map<string, HTMLImageElement | null>();
+  private readonly gen = new Map<string, number>();
   private readonly missing = new Set<string>();
   /** Where the last drawing had the mark at the end of a fishing pole, in pixels of the canvas. */
   tip: { x: number; y: number } | null = null;
 
   /** `file` and the picture folder (with its slash) are relative to `address`. */
-  constructor(cache: AssetCache, cdn: () => string, file: string, pictures: string, address = animationUrl) {
+  constructor(cache: AssetCache, cdn: () => string, file: string, pictures: string, address = animationUrl, hooks?: EffectSetHooks) {
     this.address = address;
     this.cache = cache;
     this.cdn = cdn;
     this.file = file;
     this.pictures = pictures;
+    this.decode = hooks?.decode ?? decodePng;
+    this.disc = hooks?.disc ?? cutDisc;
+    this.parse = hooks?.parse ?? parseAniprojXml;
+  }
+
+  private nextGen(name: string): number {
+    const v = (this.gen.get(name) ?? 0) + 1;
+    this.gen.set(name, v);
+    return v;
   }
 
   private fetch(path: string): Promise<ArrayBuffer> {
@@ -76,7 +120,7 @@ export class EffectSet {
         (data) => {
           const xml = new TextDecoder().decode(data);
           this.listed = listedPictures(xml, this.file);
-          this.symbols = parseAniprojXml(xml);
+          this.symbols = this.parse(xml);
         },
         () => undefined, // not served: the scene goes on without the effect
       );
@@ -88,19 +132,47 @@ export class EffectSet {
     const hit = this.images.get(name);
     if (hit !== undefined) return hit;
     this.images.set(name, null);
+    const v = this.nextGen(name);
     void this.fetch(this.listed.get(name) ?? `${this.pictures}${name}`)
-      .then((b) => decodePng(new Uint8Array(b)))
-      .then((img) => this.images.set(name, img), () => this.missing.add(name));
+      .then((b) => this.decode(new Uint8Array(b)))
+      .then(
+        (img) => {
+          if (this.gen.get(name) === v) this.images.set(name, img);
+        },
+        () => {
+          if (this.gen.get(name) === v) this.missing.add(name);
+        },
+      );
     return null;
   }
 
+  /** Drops any picture in slot `name` without fetching the default placeholder; cancels any in-flight load for `name`. */
+  clear(name: string): void {
+    this.nextGen(name);
+    this.images.set(name, null);
+    this.missing.add(name);
+  }
+
   /** Shows the picture at `path` in place of the one the symbols name; as a disc of `disc` pixels when given. */
-  replace(name: string, path: string, disc = 0): void {
-    void this.cache
+  replace(name: string, path: string, disc = 0, options?: { headCrop?: boolean }): Promise<boolean> {
+    const v = this.nextGen(name);
+    this.missing.delete(name);
+    // Claim the slot synchronously so `draw()` -> `image(name)` cannot race with a competing fetch for the default asset.
+    this.images.set(name, null);
+    return this.cache
       .fetchBuffer(resolveAssetUrl(path, this.cdn()))
-      .then((b) => decodePng(new Uint8Array(b)))
-      .then((img) => (disc ? cutDisc(img, disc) : img))
-      .then((img) => this.images.set(name, img), () => undefined);
+      .then((b) => this.decode(new Uint8Array(b)))
+      .then((img) => (disc ? this.disc(img, disc, Boolean(options?.headCrop)) : img))
+      .then(
+        (img) => {
+          if (this.gen.get(name) === v) this.images.set(name, img);
+          return true;
+        },
+        () => {
+          if (this.gen.get(name) === v) this.missing.add(name);
+          return false;
+        },
+      );
   }
 
   /** Whether these symbols can be drawn whole; starts loading what is missing. A picture that is not served counts as there. */

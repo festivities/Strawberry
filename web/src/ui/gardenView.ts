@@ -58,6 +58,20 @@ function footprintWait(resetUnix: number): string {
     : 'You can leave Footprints very soon!';
 }
 
+function normalizePadPhoto(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return `${u.pathname}${u.search}`;
+    } catch {
+      return '';
+    }
+  }
+  return `/${s.replace(/^\/+/, '')}`;
+}
+
 function toAppearance(
   gender: string,
   skin: string,
@@ -101,6 +115,8 @@ export class GardenController {
   private visit = 0;
   private footprintModalRows: FootprintRow[] | null = null;
   private visitorPhotos = new Map<string, string>();
+  private padPhotoLoading = new Set<string>();
+  private padPhotoFailed = new Set<string>();
 
   constructor(deps: GardenControllerDeps) {
     this.deps = deps;
@@ -134,6 +150,7 @@ export class GardenController {
           } else this.deps.onProfile(actor.aid);
         },
         onButton: (b) => this.deps.onLink(b.linkType, b.detail),
+        onPadPhotoFailed: (photo) => this.handlePadPhotoFailed(photo),
       });
       this.renderer.setCdnHost(this.deps.cdnHost());
     }
@@ -244,6 +261,8 @@ export class GardenController {
     this.client?.disconnect();
     this.client = null;
     this.wsStatus = 'disconnected';
+    this.padPhotoLoading.clear();
+    this.padPhotoFailed.clear();
   }
 
   /** Syncs the HomeNew red dots without tearing down the overlay. */
@@ -262,6 +281,7 @@ export class GardenController {
 
   reset(): void {
     this.unmount();
+    this.arrived = false;
     this.selfAid = '';
     this.ownerAid = '';
     this.ownerName = '';
@@ -271,6 +291,7 @@ export class GardenController {
     this.notice = null;
     this.rewardPopup = null;
     this.footprintModalRows = null;
+    this.visitorPhotos.clear();
   }
 
   /** A request for the MENU's Garden screens, once the player's own Garden is open. */
@@ -416,9 +437,63 @@ export class GardenController {
 
   /** The bubble over the Footprint Pad: for a visitor until they left theirs, for the owner while there are new ones. */
   private showPad(): void {
-    const { viewIcon, newCount, photo = '' } = this.footprintPad;
+    const { viewIcon, newCount, lastAid = '', photo = '' } = this.footprintPad;
     const own = this.ownerAid === this.selfAid;
-    this.renderer?.setPad(viewIcon && (!own || newCount > 0) ? { count: own ? newCount : 0, photo: own && photo ? `/${photo.replace(/^\//, '')}` : '' } : null);
+    if (!viewIcon || (own && newCount <= 0)) {
+      this.renderer?.setPad(null);
+      return;
+    }
+    if (!own) {
+      this.renderer?.setPad({ count: 0, photo: '' });
+      return;
+    }
+    const direct = normalizePadPhoto(photo);
+    if (direct && !this.padPhotoFailed.has(direct)) {
+      if (lastAid) this.visitorPhotos.set(lastAid, direct);
+      this.renderer?.setPad({ count: newCount, photo: direct });
+      return;
+    }
+    if (lastAid) {
+      const cached = this.visitorPhotos.get(lastAid) ?? '';
+      if (cached && !this.padPhotoFailed.has(cached)) {
+        this.renderer?.setPad({ count: newCount, photo: cached });
+        return;
+      }
+      this.renderer?.setPad({ count: newCount, photo: '' });
+      this.loadPadVisitorPhoto(lastAid);
+      return;
+    }
+    this.renderer?.setPad({ count: newCount, photo: '' });
+  }
+
+  /** Resolves a visitor's profile/whole-body picture when FootprintIconInfo has no custom uploaded photo (or it 404d). */
+  private loadPadVisitorPhoto(aid: string): void {
+    if (!aid || this.padPhotoLoading.has(aid)) return;
+    this.padPhotoLoading.add(aid);
+    void fetchProfile(aid)
+      .then((p) => {
+        const primary = resolveProfilePhotoUrl(p.obsProfileImagePath, p.profileImageUrl);
+        const candidates = [primary, p.wholeBody].filter((u): u is string => Boolean(u));
+        const chosen = candidates.find((u) => !this.padPhotoFailed.has(u));
+        if (chosen) {
+          this.visitorPhotos.set(aid, chosen);
+          this.showPad();
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.padPhotoLoading.delete(aid);
+      });
+  }
+
+  private handlePadPhotoFailed(failedUrl: string): void {
+    if (!failedUrl) return;
+    this.padPhotoFailed.add(failedUrl);
+    const { lastAid = '' } = this.footprintPad;
+    if (lastAid && this.visitorPhotos.get(lastAid) === failedUrl) {
+      this.visitorPhotos.delete(lastAid);
+    }
+    this.showPad();
   }
 
   private async handleFootprintAction(): Promise<void> {

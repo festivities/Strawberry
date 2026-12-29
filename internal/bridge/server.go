@@ -155,6 +155,7 @@ func (s *Server) registerRoutes() {
 		"/notice/",
 		"/cherry/",
 		"/lineplay/",
+		"/r/lineplay/",
 		"/img/read/",
 		"/garden/",
 		"/world/",

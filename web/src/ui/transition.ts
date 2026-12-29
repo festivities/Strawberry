@@ -104,6 +104,17 @@ class SceneTransition {
     return this.now ? new Promise((r) => this.waiting.push(r)) : Promise.resolve();
   }
 
+  /** Drops an active transition immediately (e.g. when signed out mid-transition). */
+  cancel(): void {
+    if (!this.now) return;
+    this.canvas?.remove();
+    this.canvas = null;
+    this.still?.remove();
+    this.still = null;
+    this.now = null;
+    for (const done of this.waiting.splice(0)) done();
+  }
+
   /**
    * Covers the screen, calls `change`, and uncovers it when `ready` says so. `covered` starts with the screen already
    * covered. Without the pictures, or when the player asked for less motion, the change is immediate.

@@ -86,6 +86,19 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sess := s.sessions.Get(r)
+	// Cherry's /v4/popup/* returns active popups without checking or recording PopupDay when AV_AUTH is missing
+	// or unauthenticated, and marks PopupDay even for aid="0" (pre-avatar). Never forward unauthenticated or
+	// pre-avatar popup requests upstream.
+	if strings.HasPrefix(r.URL.Path, "/v4/popup/") {
+		if sess == nil || !sess.Authenticated() {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+			return
+		}
+		if _, _, aid := sess.Credentials(); aid == "" || aid == "0" {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "avatar_required"})
+			return
+		}
+	}
 	isMutation := strings.HasPrefix(r.URL.Path, "/v4/") && r.Method != http.MethodGet && r.Method != http.MethodHead
 	if sess != nil && isMutation {
 		// Native ADICMDThread=1 parity: serialize mutating API calls per player session.
@@ -184,6 +197,8 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", kind)
 			}
 		}
+	} else if (strings.HasPrefix(r.URL.Path, "/v4/") || strings.HasPrefix(r.URL.Path, "/v2/")) && w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 
 	// Inspect /v4/create/avatar 200 to keep BrowserSession's aid/name/sessionKey synchronized immediately.
