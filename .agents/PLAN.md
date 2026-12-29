@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30, 03:44 (`470585b` live; handoff initiated).
+Last revision: 2026-12-30, 03:47 (`470585b` live; handoff initiated).
 
 ---
 
@@ -10,18 +10,21 @@ Last revision: 2026-12-30, 03:44 (`470585b` live; handoff initiated).
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
 
-### HANDOFF INITIATED — 2026-12-30, 03:44 (`470585b` live: Closet 1:1, Room Music/Wallpapers, Scrollbars, ChatBar, Square Spawn & Entry Fixes — wait for the owner)
+### HANDOFF INITIATED — 2026-12-30, 03:47 (`470585b` live; expect Cherry's agent to have updated Cherry between sessions)
 
 **Resume here.**
 1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
-2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only; Cherry's worktree may hold uncommitted work of its own agent.
-3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Note: read-only Cherry DB/log authorization was granted per-session only — ask again if a new question needs Cherry logs/DB.)
+2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only.
+3. **Check Cherry (strictly read-only)** on resume (`git -C D:\Dev\projects\Cherry log --oneline -n 5` and Cherry's `.agents/{PLAN,CONTRACT}.md`): Cherry's agent is expected to have worked on Cherry between sessions (in particular, fixing Strawberry players showing as "Unknown" country in Cherry's staff panel — see below — and potentially other changes). Check if Cherry changed its expected bridge header, config, or contract, and conform Strawberry to Cherry if needed.
+4. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Note: read-only Cherry DB/log authorization was granted per-session only — ask again if a new question needs Cherry logs/DB.)
 
 **Where things stand.**
 - **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `470585b` (deployed 2026-12-30 03:43, externally verified `200` on `/`, `index-CQJ465_8.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`); this handoff commit touches only `.agents/PLAN.md`. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
 - **Asset minimalism verified live:** production serves only the APK-bundled `avatar-data` (~8.7 MB) and APK-only `ui` subset (~4.7 MB, 335 files + `preview.jpg`, no `sound-dir`); everything else (patcher UI, sounds, items, animations, maps, `/cherry/*`, `/lineplay/*`) is served by Cherry. Zero assets were added to the server or repo in this session.
 - **Gate green:** `scripts/gate.ps1` passes (`check-repo`, `gofmt`, `go vet`, Go race tests, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`, `tsc --noEmit`, 52 files / 182 Vitest tests, Vite build). Nothing runs in the lab, no background tasks are active, and no IDA `.i64` copy is left (only the old 2026-12-27 crash folder in `ida\`, untouched). Charlotte has only the owner's live `tab-1` open — never touch, click, or reload it without explicit approval.
-- **Cherry's half of the shared links** (`af03cc3`, setting `links.web-url`) was not checked this session; until Cherry deploys it, Share Diary and Share Your Room say "This feature is not offered." while incoming links already work in Strawberry. For Cherry's staff Geography "Unknown" country issue on web players, the owner was given a prompt for Cherry's agent (Cherry records raw loopback `127.77.0.x` in `player_ips` instead of reading Strawberry's `X-Strawberry` `ip=` on loopback HTTP sessions). Strawberry needs no changes there unless Cherry asks for a different header.
+- **Expected Cherry-side work between sessions:**
+  - **Staff Geography "Unknown" country for Strawberry players:** Owner was given a prompt for Cherry's agent explaining that Cherry records raw loopback `127.77.0.x` in `player_ips` (`internal/web/http.go` `handleCreateSession`/`handleCheckSession` and `internal/lpn/{login,transport}.go`) instead of reading Strawberry's real browser IP (`X-Strawberry: aid=<aid> ip=<client-ip>` from `internal/bridge/tag.go` on loopback `127.77.0.0/24` peers) and avoiding loopback overwrites on `:10000`/`:10123`. Verify what Cherry's agent chose on resume — if Cherry adopted `X-Strawberry` as-is, Strawberry needs no change; if Cherry chose a different header or bridge option, conform Strawberry to it.
+  - **Shared links (`af03cc3`, `links.web-url`):** Check if Cherry deployed it too; until deployed on Cherry, Share Diary and Share Your Room say "This feature is not offered." while incoming links already work in Strawberry.
 - **Players who reported faults** and drafted texts live in private memory (`player-reports`); the owner writes to them.
 
 **Done in this session (`7a0ec35`, `e01fedc`, `2662106`, `470585b` — all verified `[S]` in `libgame.so` + Cherry and `[V]` in isolated local lab via Charlotte; details in REFERENCE):**
