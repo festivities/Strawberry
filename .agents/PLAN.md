@@ -24,6 +24,8 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - **The owner wants the original's behaviour: ask BEFORE deviating, never decide it alone.** They noticed, and asked why.
 - The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
 
+**Fixed 2026-12-29, not live yet:** Recycle with more than 100 things sold nothing: Cherry refuses such a list whole (`maxShopBatch`), and the player only saw the general error. It now goes in hundreds, as the app's do (REFERENCE, "Recycle"), and the button rests during a sale (`ui/screens/sell.ts`). Nobody lost anything by it: a refused list takes no item.
+
 **Waiting for an answer from outside:**
 - The owner looks at Room Deco, the Face Shop and the News taps on a real phone. So far only emulated touch has tried them.
 - The two players who asked for these: one could not find where to buy face tickets, the other got an error with every face. Both causes are fixed live; neither has confirmed.
@@ -37,7 +39,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - Search in the Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
 
 **Seen on the way, not asked for. Offer, do not just do:**
-- Live, nine hours of web traffic on 2026-12-28/29 had refused requests nobody has looked into: 63 answers 400 on `purchase/gacha/multi`, 14 on `inven/recycle/closet/v2`. The Face Shop's 1,189 were the same kind and turned out to be a real fault. Cherry's log needs the owner's permission again; the last one was for one session.
+- Live, nine hours of web traffic on 2026-12-28/29 had 63 answers 400 on `purchase/gacha/multi` that nobody has looked into. The Face Shop's 1,189 and the Recycle ones were the same kind and turned out to be real faults. Cherry's log needs the owner's permission again; the last one was for one session.
 - A sideways swipe where a list ends can set off the browser's back gesture and leave the game; `overscroll-behavior` does not stop it. The Face Shop cancels it in `touchmove` (`ui/faceShop.ts`). Other sideways lists, such as Room Deco's drawer, are not checked.
 - `npm audit` names three packages of the test runner (`vitest`, `tinypool`); nothing of them reaches players. A newer Vitest fixes it.
 - `web/public/manifest.webmanifest` says "Strawberry" whatever `brand.name` is, and has no icon ("Add to Home Screen" on Android).

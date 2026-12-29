@@ -26,12 +26,16 @@ const load = {
     return all.filter((i) => !placed.has(i.seq)).map((i) => ({ code: i.cd, seq: i.seq, price: i.price }));
   },
 };
-const sell = (kind: keyof typeof load, rows: Sale[]) =>
-  api<{ balance: number }>(kind === 'closet' ? '/v4/inven/recycle/closet/v2' : '/v4/inven/recycle/interior', {
-    recycleItems: rows.map((r) =>
-      kind === 'closet' ? { invenSeq: Number(r.seq), itemCode: r.code, count: 1 } : { invenSeq: Number(r.seq), exepectedPrice: r.price, price: r.price },
-    ),
-  });
+/** In hundreds, one after the other [S] `ReqDeleteAndRecyclingSelectItems` 0x2042fb0: the server refuses a longer list whole. */
+export async function sell(kind: keyof typeof load, rows: Sale[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += 100) {
+    await api(kind === 'closet' ? '/v4/inven/recycle/closet/v2' : '/v4/inven/recycle/interior', {
+      recycleItems: rows.slice(i, i + 100).map((r) =>
+        kind === 'closet' ? { invenSeq: Number(r.seq), itemCode: r.code, count: 1 } : { invenSeq: Number(r.seq), exepectedPrice: r.price, price: r.price },
+      ),
+    });
+  }
+}
 
 /** Sells owned things back for Gems. The server refuses what is worn or placed. */
 export const sellScreen = (kindFirst: 'closet' | 'interior', sold: () => void): Screen => ({
@@ -45,9 +49,10 @@ export const sellScreen = (kindFirst: 'closet' | 'interior', sold: () => void): 
     const button = body.querySelector<HTMLButtonElement>('.sb-panel-footer button')!;
     const picked = new Set<Sale>();
     let kind: keyof typeof load = 'closet';
+    let selling = false;
     const sum = () => [...picked].reduce((n, r) => n + r.price, 0).toLocaleString();
     const count = () => {
-      button.disabled = picked.size === 0;
+      button.disabled = selling || picked.size === 0;
       button.innerHTML = `Recycle ${picked.size || ''} ${coin('GEM')}${sum()}`;
     };
     const show = async (id: keyof typeof load) => {
@@ -72,11 +77,14 @@ export const sellScreen = (kindFirst: 'closet' | 'interior', sold: () => void): 
     };
     button.addEventListener('click', guard(async () => {
       if (!(await ask(`Recycle ${picked.size} item(s) for ${sum()} Gems?`, 'Recycle'))) return;
+      selling = true; // a second tap would send what is already sold
+      count();
       try {
         await sell(kind, [...picked]);
-        sold();
         await tell('Recycle \ncomplete.');
       } finally {
+        selling = false;
+        sold(); // also after a failure: the hundreds before it are sold
         host.game.refreshBalances();
         await show(kind);
       }

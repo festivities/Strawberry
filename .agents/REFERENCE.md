@@ -219,6 +219,12 @@ The original draws every screen on a page 320 points wide from NHNArts `.plist` 
 - `[I]` a seat somebody has is not chosen; the side they stand on by the pond.
 - Cherry itself moves everybody in a visited Garden every 6 s (`garden.go` `gardenWanderTick`), app and browser alike: that is not this.
 
+## Recycle (2026-12-29) `[S]`
+
+- **Batches of at most 100**, one after the other: `CNaClosetDelLayer::ReqDeleteAndRecyclingSelectItems` 0x2042fb0, room `NaMyRoomItemDelLayer` 0x2143adc (Garden 0x1f81928, by Raspberry's notes). Two lists of chosen things fill one batch, the second takes the places the first left free.
+- The answer (`ResRecycleCloset` 0x1c1f1e4) sets the Gems from `balance` and posts message 11077. `MsgProc` 0x2071da4 (room 0x214e4fc) takes the sold things out of the lists and sends the next batch while any are left, else shows the toast 1279. When the answer's rates differ from the known ones: string 1028, and no further batch.
+- The button (`CButtonHandler` 0x204442c) first opens a list of what was chosen (`NaRecycleClosetListLayer::ShowLayer`); pressed there, it sells and shows the loading indicator. Strawberry asks in a popup instead.
+
 ## Room Deco, Face Shop tickets, What's NEW (2026-12-29) `[S]` `[V]`
 
 - **Touch** (`CInObjectManager::TouchBegan` 0x29ec1d4): first the ring's move button and the thing in hand (drag), then any other thing (it is taken in hand), else the camera. `TouchMoved` 0x29fd34c moves by finger distance / zoom, snaps, plays sound 53 at most every 0.1 s. Letting go outside the room (`eINBUILDABLETYPE` 2) puts it back. Taking another thing puts the old one down, or back where it was when its place is taken (`DoRevertWithLocate` 0x29fc534).
