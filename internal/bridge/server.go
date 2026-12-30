@@ -145,6 +145,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/api/social/pet", s.handlePetTouch)
 	s.mux.HandleFunc("/api/item-names", s.limited(s.apiLimiter, s.handleItemNames))
 	s.mux.HandleFunc("/api/profile/picture", s.limited(s.apiLimiter, s.handleProfilePicture))
+	s.mux.HandleFunc("/api/room/preset/save/", s.limited(s.apiLimiter, s.handleRoomPresetSave))
 
 	// WebSocket bridges
 	s.mux.HandleFunc("/ws/session", s.handleWSSession)

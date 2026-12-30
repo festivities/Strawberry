@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ClipClock } from '../avatar/avatarRenderer';
+import { ACTION_CLIPS } from '../avatar/colors';
 import { interiorFiles, interiorOrigin, parseInteriorInfo } from './interior';
-import { syncActorAnim, wrapText } from './isoView';
+import { RANDOM_IDLE_INTERVAL_MS, RANDOM_IDLE_STATES, RandomIdleClock, aniButtonSqueeze, syncActorAnim, wrapText } from './isoView';
 import { WALK_SPEED, dir4, nativeScale, simplifyPath, squareTileToPx, tileKey } from './iso';
 import { parseWorldGround } from './mworldpack';
-import { floorCell, wallOrigin } from './roomRenderer';
+import { GARDEN_BUTTON_STAGGER_MS, gardenButtonEntranceScale } from './gardenRenderer';
+import { ROOM_PRESET_THUMB_SIDE, floorCell, presetThumbnailFrame, wallOrigin } from './roomRenderer';
 
 describe('native walking', () => {
   it('moves 5 px per 20 ms (SbActor::GetSpeedFromNextPos)', () => {
@@ -62,6 +64,16 @@ describe('room surfaces', () => {
     const corner = { px: 480, py: 480 };
     expect(wallOrigin(corner, { tx: 5, ty: 0, dir: 3 }, 3, 2, 4)).toEqual({ left: 680, bottom: 340 });
     expect(wallOrigin(corner, { tx: 0, ty: 5, dir: 0 }, 3, 2, 4)).toEqual({ left: 200, bottom: 340 });
+  });
+
+  it('frames 200x200 room preset thumbnails matching SaveToFileRenderTextureImageFromMap (0x20fba78)', () => {
+    const f12 = presetThumbnailFrame(12);
+    expect(ROOM_PRESET_THUMB_SIDE).toBe(200);
+    expect(f12.camX).toBe(480);
+    expect(f12.camY).toBe((480 + 315) / 2);
+    expect(f12.scale).toBeCloseTo(200 / (((480 * 397.5) / Math.hypot(480, 240)) * Math.SQRT2), 5);
+    const f24 = presetThumbnailFrame(24);
+    expect(f24.scale).toBeLessThan(f12.scale);
   });
 });
 
@@ -192,5 +204,64 @@ describe('1:1 actor action restart lifecycle (ChangeAction 0x29d055c / MoveStop 
 
     const actionPeer = new ClipClock();
     expect(syncActorAnim(actionPeer, { mode: 'idle', dir: 0, clipKey: idleItem, now: 5000, wasWalking: false, isLocal: false, phase: 2300 })).toBe(5000);
+  });
+});
+
+describe('1:1 NaAniButton squeeze bounce and Garden sign-in button entrance', () => {
+  it('follows NaAniButton::ccTouchBegan (0x20c3ca0) 0.8 -> 1.1 -> 0.94 -> 1.0 keyframes', () => {
+    expect(aniButtonSqueeze(-10)).toBe(1);
+    expect(aniButtonSqueeze(0)).toBeCloseTo(1, 5);
+    expect(aniButtonSqueeze(150)).toBeCloseTo(0.8, 5);
+    expect(aniButtonSqueeze(300)).toBeCloseTo(1.1, 5);
+    expect(aniButtonSqueeze(400)).toBeCloseTo(0.94, 5);
+    expect(aniButtonSqueeze(500)).toBe(1);
+    expect(aniButtonSqueeze(999)).toBe(1);
+  });
+
+  it('follows mainhome_button/button_00 (0.1 -> 1.1 sin ease-out over 297ms, 1.1 -> 1.0 linear to 429ms) with 150ms stagger', () => {
+    expect(GARDEN_BUTTON_STAGGER_MS).toBe(150);
+    expect(gardenButtonEntranceScale(-1)).toBeNull();
+    expect(gardenButtonEntranceScale(0)).toBeCloseTo(0.1, 5);
+    // Midpoint of sin ease-out: 0.1 + 1.0 * sin(pi/4) = 0.8071...
+    expect(gardenButtonEntranceScale(148.5)).toBeCloseTo(0.1 + Math.SQRT1_2, 4);
+    expect(gardenButtonEntranceScale(297)).toBeCloseTo(1.1, 5);
+    expect(gardenButtonEntranceScale(363)).toBeCloseTo(1.05, 5);
+    expect(gardenButtonEntranceScale(429)).toBe(1);
+    expect(gardenButtonEntranceScale(1200)).toBe(1);
+  });
+});
+
+describe('1:1 Hero random idle animations (AvAvatar::UpdateRandomIdle 0x29ae4c0 / StartRandomIdle 0x29ae33c)', () => {
+  it('maps all 18 random-idle states plus sleep/situp follow-ups in ACTION_CLIPS', () => {
+    expect(RANDOM_IDLE_INTERVAL_MS).toBe(40_000);
+    expect(RANDOM_IDLE_STATES).toHaveLength(18);
+    expect(RANDOM_IDLE_STATES).toEqual([10, 12, 13, 14, 15, 53, 54, 55, 56, 57, 58, 43, 44, 35, 87, 88, 105, 116]);
+    for (const s of [...RANDOM_IDLE_STATES, 11, 59]) {
+      expect(ACTION_CLIPS[s]).toBeTruthy();
+    }
+  });
+
+  it('ticks every 40s, triggers only when idle, and resyncs stale gaps without firing on frame 1', () => {
+    let pick = 5; // case 5 -> 53 (away_dance_01)
+    const clock = new RandomIdleClock(() => pick / 18);
+    // First frame establishes baseline without firing
+    expect(clock.step(10_000, true)).toBeNull();
+    // Before 40s -> null
+    expect(clock.step(50_000, true)).toBeNull();
+    // Just after 40s while idle -> fires case 5 (53: away_dance_01)
+    expect(clock.step(50_016, true)).toBe(53);
+    // Next beat 40s later while busy (walking/sitting/sleeping) -> advances tick and skips
+    expect(clock.step(90_032, false)).toBeNull();
+    // Not ready yet 1s later even when back to idle (matches m_fRandomIdleTime = now)
+    expect(clock.step(91_000, true)).toBeNull();
+    // Next 40s beat while idle -> fires case 14 (87: idle_balloon)
+    pick = 14;
+    expect(clock.step(130_048, true)).toBe(87);
+    // Large gap (> 41s, e.g. returning from Closet/Shops or hidden tab) -> resyncs phase without instant burst
+    expect(clock.step(200_048, true)).toBeNull();
+    // Next beat fires at the aligned phase (200_048 - 70_000 % 40_000 = 170_048 -> +40s = 210_048)
+    expect(clock.step(210_048, true)).toBeNull();
+    pick = 0;
+    expect(clock.step(210_064, true)).toBe(10); // away_sleep
   });
 });

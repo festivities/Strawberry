@@ -223,6 +223,7 @@ export const attendanceScreen: Screen = {
       await api('/v4/dailybonus/attend');
       soundEngine.playSfx('reward');
       host.game.refreshBalances();
+      host.game.refreshBadges();
       if (today.bonusType === 'ITEM') await tell('Item received!', itemArt(today.itemCd, host.game.cdnHost()));
       else await tell(today.bonusType === 'CASH' ? `You got ${today.cash} Cash!` : today.bonusType === 'VOUCH' ? 'You got a Face Shop Ticket!' : `You got ${today.gem} Gems!`);
       host.show();

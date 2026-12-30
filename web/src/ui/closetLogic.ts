@@ -6,9 +6,13 @@
  */
 
 import { BASE_HEAD_ITEM, NATIVE_BASE_CODES } from '../avatar/colors';
+import type { AvatarRenderItem } from '../avatar/avatarRenderer';
 import { equip, type Places } from '../avatar/equip';
 import { itemSlot } from '../avatar/itemcode';
 import type { ClosetInventoryItem, StyleSlot } from '../net/avatarApi';
+
+/** [S] `arts_strings.ast` 10056: `NaClosetLayer::ShowSaveAvatarMessageBox` (0x1fef59c) & `NaFashionShopLayer::keyBackClicked` (0x169cf30). */
+export const UNSAVED_LEAVE_MESSAGE = 'Changes have not been\nsaved. Continue?';
 
 export type ClosetMajorTab = 'closet' | 'makeup' | 'styling';
 export type ClosetSubTab = 'ALL' | 'HAIR' | 'DRESS' | 'TOP' | 'BOTTOM' | 'SHOES' | 'ACC' | 'WEARING';
@@ -356,4 +360,92 @@ export function sortStyleSlots(slots: readonly StyleSlot[], sort: StylingSortMod
     return copy.sort((a, b) => Number(b.bookmarkYn) - Number(a.bookmarkYn) || b.slotId - a.slotId);
   }
   return copy.sort((a, b) => b.slotId - a.slotId);
+}
+
+export type StylingCellEntry =
+  | { kind: 'saved'; slot: StyleSlot }
+  | { kind: 'blank' }
+  | { kind: 'unlock' }
+  | { kind: 'locked' };
+
+/**
+ * 1:1 `NaClosetLayer::numberOfCellsInTableView` (0x1feaaa4) & `NaClosetStylingCell` (`Closet_StylingCell.plist` [S]):
+ * saved slots first, then usable empty slots up to `totalSlotCount`, then 1 unlockable slot if `totalSlotCount < maxSlotCount`,
+ * then locked slots up to `maxSlotCount`, padded to a multiple of 4 (minimum 4).
+ */
+export function stylingGridCells(
+  sortedSlots: readonly StyleSlot[],
+  totalSlotCount: number,
+  maxSlotCount: number,
+): StylingCellEntry[] {
+  const out: StylingCellEntry[] = sortedSlots.map((slot) => ({ kind: 'saved', slot }));
+  const total = Math.max(sortedSlots.length, totalSlotCount);
+  const max = Math.max(total, maxSlotCount);
+  while (out.length < total) out.push({ kind: 'blank' });
+  if (total < max) {
+    out.push({ kind: 'unlock' });
+    while (out.length < max) out.push({ kind: 'locked' });
+  }
+  const target = Math.max(4, Math.ceil(out.length / 4) * 4);
+  while (out.length < target) out.push({ kind: 'locked' });
+  return out;
+}
+
+/**
+ * 1:1 `NaClosetStylingCell::InitAvatar` (0x20414f4 [S]):
+ * merges a styling slot's items + dyes with the player's `basicFaceCodes` fallback (for face slots not overridden)
+ * and native preview base hair/fur (`withPreviewBase`).
+ */
+export function buildStylingAvatarItems(
+  slot: StyleSlot,
+  basicFaceCodes: readonly string[],
+  gender?: string,
+): AvatarRenderItem[] {
+  const dyeByCode = new Map<string, AvatarRenderItem['dyes']>();
+  const slotCodes: string[] = [];
+  const usedFaceSlots = new Set<string>();
+  for (const it of slot.styleSlotItems) {
+    slotCodes.push(it.itemCode);
+    const s = itemSlot(it.itemCode);
+    if (MAKEUP_SLOTS.has(s)) usedFaceSlots.add(s);
+    if (it.colorAndTransparencies && it.colorAndTransparencies.length > 0) {
+      dyeByCode.set(it.itemCode, it.colorAndTransparencies);
+    }
+  }
+  const fallbackFace = basicFaceCodes.filter((c) => !usedFaceSlots.has(itemSlot(c)));
+  const merged = withPreviewBase([...fallbackFace, ...slotCodes], gender);
+  return merged.map((code) => ({ code, dyes: dyeByCode.get(code) }));
+}
+
+function normalizedOutfitSet(codes: readonly string[]): Set<string> {
+  const set = new Set<string>();
+  for (const c of codes) {
+    if (c && !NATIVE_BASE_CODES.has(c)) set.add(c);
+  }
+  return set;
+}
+
+/** True when two item lists differ as sets (ignoring order and synthetic unowned native base items). */
+export function outfitsDiffer(a: readonly string[], b: readonly string[]): boolean {
+  const sa = normalizedOutfitSet(a);
+  const sb = normalizedOutfitSet(b);
+  if (sa.size !== sb.size) return true;
+  for (const c of sa) if (!sb.has(c)) return true;
+  return false;
+}
+
+/**
+ * 1:1 Closet unsaved-changes check (`NaClosetLayer::ShowSaveAvatarMessageBox` 0x1fef59c [S]):
+ * true whenever the currently equipped outfit/makeup differs from the avatar's last saved outfit.
+ */
+export function isClosetDirty(equippedCodes: readonly string[], savedCodes: readonly string[]): boolean {
+  return outfitsDiffer(equippedCodes, savedCodes);
+}
+
+/**
+ * 1:1 Fashion Shop unsaved-changes check (`NaFashionShopLayer::keyBackClicked` 0x169cf30 [S]):
+ * true whenever try-on items are selected in the cart or the avatar has been undressed for try-on.
+ */
+export function isFashionShopDirty(cartLength: number, fashionUndressed: boolean): boolean {
+  return cartLength > 0 || fashionUndressed;
 }

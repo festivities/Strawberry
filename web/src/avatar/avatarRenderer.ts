@@ -378,7 +378,7 @@ export class AvatarEngine {
     const key = `${set}_${view}_${name}`;
     const hit = this.extras.get(key);
     if (hit !== undefined) return hit ?? EMPTY_AVC;
-    if (name.includes('/') || (view === 'b' && name === 'idle')) {
+    if (name.includes('/') || (view === 'b' && (name === 'idle' || name === 'away_look'))) {
       this.extras.set(key, EMPTY_AVC);
       return EMPTY_AVC;
     }

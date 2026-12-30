@@ -515,8 +515,9 @@ export class SquareClient {
     this.sendData(8, pbBytes(1, new TextEncoder().encode(trimmed)));
   }
 
-  sendAction(actionType: number): void {
-    this.sendData(9, pbBytes(1, pbVarint(1, actionType)));
+  sendAction(actionType: number, dir?: number): void {
+    const inner = dir === undefined ? pbVarint(1, actionType) : pbConcat(pbVarint(1, actionType), pbVarint(2, dir));
+    this.sendData(9, pbBytes(1, inner));
   }
 
   sendPetRide(petId: string, on: boolean): void {

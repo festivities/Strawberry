@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Places } from '../avatar/equip';
 import type { ClosetInventoryItem, StyleSlot } from '../net/avatarApi';
 import {
+  buildStylingAvatarItems,
   buildWearingClosetList,
   buildWearingMakeupList,
   CLOSET_DEFAULT_DESCRIPT,
@@ -13,13 +14,18 @@ import {
   fashionUndressedCodes,
   filterClosetItems,
   filterMakeupItems,
+  isClosetDirty,
+  isFashionShopDirty,
   makeupEquipPriority,
   makeupSubTabs,
+  outfitsDiffer,
   restoreOriginalFace,
   restoreSavedCloset,
   sortStyleSlots,
   stripUnownedBaseCodes,
+  stylingGridCells,
   toggleClosetEquip,
+  UNSAVED_LEAVE_MESSAGE,
   withPreviewBase,
 } from './closetLogic';
 
@@ -212,5 +218,56 @@ describe('1:1 Closet / Makeup / Wearing / Styling logic', () => {
     expect(restoreSavedCloset(edited, saved, 'closet')).toEqual(['CUHE00001', 'CUEY00099', 'CUHA00010', 'CUTO00010']);
     expect(restoreSavedCloset(edited, saved, 'makeup')).toEqual(['CUHA00020', 'CUON00020', 'CUHE00001', 'CUEY00001']);
     expect(restoreSavedCloset(edited, saved, 'styling')).toEqual(saved);
+  });
+
+  it('builds 1:1 Closets_StylingCell grid cells and full-avatar items with basic face fallback and dyes', () => {
+    const slot: StyleSlot = {
+      slotId: 7,
+      bookmarkYn: true,
+      styleName: 'Street',
+      itemDeleteYn: false,
+      styleSlotItems: [
+        { itemCode: 'CUEY00099', inventorySeq: '1', dyeType: 0 },
+        {
+          itemCode: 'CUTO00055',
+          inventorySeq: '2',
+          dyeType: 1,
+          colorAndTransparencies: [{ colorCode: '#FF0066', transparency: 10 }],
+        },
+      ],
+    };
+    const basicFace = ['CUHE00001', 'CUEB00001', 'CUEY00001', 'CUNO00001', 'CUMO00001'];
+    const items = buildStylingAvatarItems(slot, basicFace, 'FEMALE');
+    // Keeps basic face parts except EY (overridden by CUEY00099), adds base hair CUHA00004, preserves dyes.
+    expect(items.map((i) => i.code)).toEqual([
+      'CUHE00001',
+      'CUEB00001',
+      'CUNO00001',
+      'CUMO00001',
+      'CUEY00099',
+      'CUTO00055',
+      'CUHA00004',
+    ]);
+    expect(items.find((i) => i.code === 'CUTO00055')?.dyes).toEqual([{ colorCode: '#FF0066', transparency: 10 }]);
+
+    // Grid padding to multiples of 4: 1 saved, 2 blank (total 3), 1 unlock (max 6), 2 locked -> 6 -> padded to 8.
+    const cells = stylingGridCells([slot], 3, 6);
+    expect(cells.map((c) => c.kind)).toEqual(['saved', 'blank', 'blank', 'unlock', 'locked', 'locked', 'locked', 'locked']);
+    // Empty styling list still pads to 4 cells minimum.
+    expect(stylingGridCells([], 3, 3).map((c) => c.kind)).toEqual(['blank', 'blank', 'blank', 'locked']);
+  });
+
+  it('detects unsaved changes in Closet and Fashion Shop (string 10056)', () => {
+    expect(UNSAVED_LEAVE_MESSAGE).toBe('Changes have not been\nsaved. Continue?');
+    const saved = ['CUHE00001', 'CUHA00010', 'CUTO00010'];
+    expect(isClosetDirty(['CUTO00010', 'CUHE00001', 'CUHA00010'], saved)).toBe(false);
+    // Synthetic unowned base codes do not trigger false dirty state
+    expect(isClosetDirty([...saved, 'CUTO0011X'], saved)).toBe(false);
+    expect(isClosetDirty(['CUHE00001', 'CUHA00010', 'CUON00020'], saved)).toBe(true);
+    expect(outfitsDiffer(['CUTO00010'], ['CUTO00010', 'CUSH00020'])).toBe(true);
+
+    expect(isFashionShopDirty(0, false)).toBe(false);
+    expect(isFashionShopDirty(1, false)).toBe(true);
+    expect(isFashionShopDirty(0, true)).toBe(true);
   });
 });

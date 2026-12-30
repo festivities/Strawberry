@@ -270,6 +270,7 @@ function initShell(): void {
 
   social = new SocialController({
     sessionWs,
+    cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onBack: () => go('garden'),
     onOpenProfile: (aid) => void profilePopup?.open(aid),
     onBadgesChanged: () => {
@@ -566,24 +567,42 @@ async function offerPicture(): Promise<void> {
   if (next === 'diary') shareLook();
 }
 
+/** Runs `run` after confirming unsaved Closet / Fashion Shop changes if currently leaving studio. */
+function guardDressupLeave(run: () => void): void {
+  if (state.activeTab === 'dressup' && dressup?.hasUnsavedChanges()) {
+    void dressup.confirmLeave().then((ok) => {
+      if (ok) run();
+    });
+    return;
+  }
+  run();
+}
+
 /** The Closet's screens, and the Face Shop, which stands over the scene it was opened from. */
 function openStudio(mode: StudioMode | 'faceshop'): void {
-  if (mode !== 'faceshop') {
-    dressup?.openAt(mode);
-    return go('dressup');
+  const enter = () => {
+    if (mode !== 'faceshop') {
+      dressup?.openAt(mode);
+      return goNow('dressup');
+    }
+    if (!state.account) return;
+    new FaceShop({
+      aid: state.account.aid,
+      cdnHost: state.bootstrap?.cdnHost ?? '',
+      onMoney: () => void refreshBalances(),
+      onClose: (saved, share) => {
+        if (!saved) return;
+        void refreshPhoto();
+        render(); // the scene shows the new face
+        if (share) shareLook();
+      },
+    });
+  };
+  if (state.activeTab === 'dressup' && dressup?.hasUnsavedChanges()) {
+    guardDressupLeave(enter);
+    return;
   }
-  if (!state.account) return;
-  new FaceShop({
-    aid: state.account.aid,
-    cdnHost: state.bootstrap?.cdnHost ?? '',
-    onMoney: () => void refreshBalances(),
-    onClose: (saved, share) => {
-      if (!saved) return;
-      void refreshPhoto();
-      render(); // the scene shows the new face
-      if (share) shareLook();
-    },
-  });
+  enter();
 }
 
 function shareLook(): void {
@@ -723,21 +742,25 @@ async function answerInvite(aid: string, text: string, raid: boolean): Promise<v
 }
 
 function chatWith(aid: string): void {
-  screens?.close();
-  social?.showTab('talks');
-  go('dm');
-  void social?.openChatWith(aid);
+  guardDressupLeave(() => {
+    screens?.close();
+    social?.showTab('talks');
+    goNow('dm');
+    void social?.openChatWith(aid);
+  });
 }
 
 function joinSquare(aid: string): void {
   if (!state.account) return;
-  profilePopup?.close();
-  screens?.close();
-  if (state.activeTab !== 'square') {
-    state.activeTab = 'square';
-    render();
-  }
-  squareCtrl?.acceptInvite(aid);
+  guardDressupLeave(() => {
+    profilePopup?.close();
+    screens?.close();
+    if (state.activeTab !== 'square') {
+      state.activeTab = 'square';
+      render();
+    }
+    squareCtrl?.acceptInvite(aid);
+  });
 }
 
 function renderDockBadges(): void {
@@ -810,6 +833,14 @@ function renderTopHud(): void {
 
 /** Changes the scene as the original does: leaves on a visit, clouds into or out of a room, else the ring. */
 function go(tab: NavTab): void {
+  if (tab !== 'dressup' && state.activeTab === 'dressup' && dressup?.hasUnsavedChanges()) {
+    guardDressupLeave(() => goNow(tab));
+    return;
+  }
+  goNow(tab);
+}
+
+function goNow(tab: NavTab): void {
   const other = Boolean(pendingGardenTarget && pendingGardenTarget.aid !== state.account?.aid);
   const change = () => {
     state.activeTab = tab;
@@ -957,9 +988,17 @@ function render(): void {
   });
   dockEl.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      screens?.close();
       const id = btn.dataset.tab as NavTab | undefined;
-      if (id) go(id);
+      if (!id) return;
+      if (id !== 'dressup' && state.activeTab === 'dressup' && dressup?.hasUnsavedChanges()) {
+        guardDressupLeave(() => {
+          screens?.close();
+          goNow(id);
+        });
+        return;
+      }
+      screens?.close();
+      go(id);
     });
   });
 }

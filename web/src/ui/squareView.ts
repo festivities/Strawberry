@@ -191,6 +191,9 @@ export class SquareController {
       onWalk: (curPx, curPy, targetPx, targetPy, dir) => {
         this.client?.sendMove(curPx, curPy, targetPx, targetPy, dir);
       },
+      onAction: (action, dir) => {
+        if (this.inSquare) this.client?.sendAction(action, dir);
+      },
       onGem: () => this.openList(),
       onNpc: (npc) => {
         if (npc.kind === NPC_FISHING_SPOT) this.startFishing(npc);
@@ -792,7 +795,16 @@ export class SquareController {
   private renderOverlay(): void {
     const overlay = this.container?.querySelector<HTMLElement>('#sb-sq-overlay');
     if (overlay) keepFocus(overlay, () => this.drawOverlay(overlay));
-    if (this.chat) this.chat.root.hidden = !this.inSquare || this.pickerOpen || this.rosterModalOpen;
+    if (this.chat) {
+      this.chat.root.hidden =
+        !this.inSquare ||
+        this.pickerOpen ||
+        this.rosterModalOpen ||
+        Boolean(this.actorPopup) ||
+        Boolean(this.fishing) ||
+        Boolean(this.raid) ||
+        Boolean(this.race);
+    }
   }
 
   private drawOverlay(overlay: HTMLElement): void {

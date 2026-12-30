@@ -42,6 +42,7 @@ export const mailbox: Screen = {
   async draw(body, host) {
     const mail = await mailList();
     if (mail.length === 0) {
+      host.game.refreshBadges();
       body.innerHTML = `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/gift_img_nomsg.png')}<span>You have no messages.</span></div>`;
       return;
     }
@@ -54,6 +55,7 @@ export const mailbox: Screen = {
         await tell(errorText(err));
       }
       host.game.refreshBalances();
+      host.game.refreshBadges();
       host.show();
     };
     const show = () => {

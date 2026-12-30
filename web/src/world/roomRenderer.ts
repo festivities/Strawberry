@@ -14,6 +14,24 @@ import type { Dir4, WorldPoint } from './iso';
 
 /** A wall item's `z` is its top row (z 3 = a door on the floor). */
 const WALL_HEIGHT = WALL_ROWS * WALL_ROW;
+/** 1:1 `RenderTextureCommon::SaveToFileRenderTextureImageFromMap` (0x20fba78 [S]) room preset thumbnail size & clear color. */
+export const ROOM_PRESET_THUMB_SIDE = 200;
+export const ROOM_PRESET_BG = 'rgb(240, 240, 240)';
+
+/**
+ * 1:1 `RenderTextureCommon::SaveToFileRenderTextureImageFromMap` (0x20fba78 [S]) framing for a room of `tileSize x tileSize`:
+ * matches `v29 = side / (((halfW * (mapH * 0.5)) / hypot(halfW, halfFloorH)) * sqrt(2))` centered on the room bounds.
+ */
+export function presetThumbnailFrame(tileSize: number, side = ROOM_PRESET_THUMB_SIDE): { camX: number; camY: number; scale: number } {
+  const n = Math.max(1, tileSize);
+  const mapW = 80 * n;
+  const mapH = 40 * n + WALL_HEIGHT;
+  const halfW = mapW * 0.5;
+  const halfFloorH = 20 * n;
+  const diag = Math.hypot(halfW, halfFloorH);
+  const scale = side / (((halfW * (mapH * 0.5)) / diag) * Math.SQRT2);
+  return { camX: halfW, camY: mapH * 0.5, scale };
+}
 /** A free place on the floor or a wall, a free one on other furniture, and one that is not free (`interior_data/mask_*`). */
 const [FREE, ON_TOP, TAKEN] = ['rgba(251, 195, 0, 0.7)', 'rgba(5, 129, 255, 0.7)', 'rgba(255, 0, 0, 0.7)'];
 /** How long the friendship gauge stands over a petted pet: the medal's animation. */
@@ -27,6 +45,8 @@ export interface RoomRendererCallbacks {
   onEdit: (what: 'done' | 'turn' | 'store' | 'outside') => void;
   onEditTouch: () => void;
   onLocalWalk: (move: PartyMoveState) => void;
+  /** The local hero started an automatic random-idle animation (`BeginStateAction` 0x29d22cc). */
+  onAction?: (state: number, dir: Dir4) => void;
   /** One of the player's pets sets off, or does something where it is. */
   onPetWalk: (move: PartyPetMove) => void;
   onPetPose: (id: string, clip: number, dir: number) => void;
@@ -90,6 +110,7 @@ export class RoomRenderer extends IsoView {
   private readonly petSigns = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
   private selectedSeq: string | null = null;
   private openDoor: RoomObject | null = null;
+  private capturingThumb = false;
   private readonly surfaces = new Map<string, HTMLImageElement | null>();
   private readonly wallCounts = new Map<string, number>();
 
@@ -113,6 +134,44 @@ export class RoomRenderer extends IsoView {
     this.mapSize = layout.tileSize;
     this.rebuild();
     if (recenter) this.frameRoom(this.editMode);
+  }
+
+  /**
+   * Captures a 1:1 200x200 PNG room thumbnail (`RenderTextureCommon::SaveToFileRenderTextureImageFromMap` 0x20fba78 [S])
+   * with actors, pets, edit grids, and selection rings hidden over the stock `rgb(240, 240, 240)` backdrop.
+   */
+  capturePresetThumbnail(): string | null {
+    if (!this.layout) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = ROOM_PRESET_THUMB_SIDE;
+    canvas.height = ROOM_PRESET_THUMB_SIDE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const prevSelected = this.selectedSeq;
+    const prevOpenDoor = this.openDoor;
+    this.capturingThumb = true;
+    this.openDoor = null;
+    if (prevSelected !== null) {
+      this.selectedSeq = null;
+      this.rebuild();
+    }
+    try {
+      const frame = presetThumbnailFrame(this.mapSize, ROOM_PRESET_THUMB_SIDE);
+      this.renderMapSnapshot(ctx, ROOM_PRESET_THUMB_SIDE, ROOM_PRESET_THUMB_SIDE, frame.camX, frame.camY, frame.scale);
+      const dataUrl = canvas.toDataURL('image/png');
+      const comma = dataUrl.indexOf(',');
+      return comma >= 0 ? dataUrl.slice(comma + 1) : null;
+    } catch {
+      return null;
+    } finally {
+      this.capturingThumb = false;
+      this.openDoor = prevOpenDoor;
+      if (prevSelected !== null) {
+        this.selectedSeq = prevSelected;
+        this.rebuild();
+      }
+    }
   }
 
   /** The point in the middle of the screen. */
@@ -218,6 +277,14 @@ export class RoomRenderer extends IsoView {
 
   private toPet = false;
 
+  protected override allowRandomIdle(): boolean {
+    return !this.editMode;
+  }
+
+  protected override onHeroRandomIdle(state: number, dir: Dir4): void {
+    this.cb.onAction?.(state, dir);
+  }
+
   protected override onHeroWalk(end: WorldPoint): void {
     this.notice(this.toPet ? 'come' : 'elsewhere', end);
   }
@@ -286,16 +353,32 @@ export class RoomRenderer extends IsoView {
 
   /** What stands over whom: a greeting to give, a heart, or the wait for the server. */
   buttons: ReadonlyMap<string, 'hi' | 'heart' | 'wait'> = new Map();
+  private readonly buttonWait = new Map<string, { kind: 'hi' | 'heart'; touchedAt: number }>();
 
   private drawButtons(ctx: CanvasRenderingContext2D, now: number): void {
     for (const [aid, kind] of this.buttons) {
       const actor = this.actors.get(aid);
       if (!actor) continue;
-      const symbol = { hi: '25_room_party_hi_r', heart: '08_heart_give_r', wait: '19_prograss' }[kind];
-      this.drawAniButton(ctx, this.petSigns, symbol, now, actor, this.scale, kind === 'wait' ? undefined : () => {
+      if (kind === 'wait') {
+        const prev = this.buttonWait.get(aid);
+        const baseSymbol = prev?.kind === 'heart' ? '08_heart_give_r' : '25_room_party_hi_r';
+        const touchedAt = prev?.touchedAt ?? now;
+        this.drawAniButton(ctx, this.petSigns, baseSymbol, now, actor, this.scale, undefined, {
+          touchedAt,
+          loading: { set: this.petSigns, startedAt: touchedAt },
+        });
+        continue;
+      }
+      this.buttonWait.delete(aid);
+      const symbol = kind === 'heart' ? '08_heart_give_r' : '25_room_party_hi_r';
+      this.drawAniButton(ctx, this.petSigns, symbol, now, actor, this.scale, () => {
         soundEngine.playSfx('click');
+        this.buttonWait.set(aid, { kind, touchedAt: performance.now() });
         this.cb.onButton(aid, kind);
       });
+    }
+    for (const aid of [...this.buttonWait.keys()]) {
+      if (!this.buttons.has(aid)) this.buttonWait.delete(aid);
     }
   }
 
@@ -615,7 +698,7 @@ export class RoomRenderer extends IsoView {
   }
 
   protected drawBackdrop(ctx: CanvasRenderingContext2D): void {
-    ctx.fillStyle = '#f3ece4';
+    ctx.fillStyle = this.capturingThumb ? ROOM_PRESET_BG : '#f3ece4';
     ctx.fillRect(0, 0, this.width, this.height);
     if (!this.layout) return;
     const v = this.corner();
@@ -654,7 +737,7 @@ export class RoomRenderer extends IsoView {
 
   protected override drawUnderlay(ctx: CanvasRenderingContext2D): void {
     // The cells of the floor or the walls, for the thing in hand [S] `AddGridLayer` 0x29faeac.
-    if (this.editMode && this.lifted) {
+    if (this.editMode && this.lifted && !this.capturingThumb) {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
       ctx.lineWidth = 1;
       ctx.beginPath();

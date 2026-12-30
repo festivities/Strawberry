@@ -113,6 +113,7 @@ export class GardenController {
   /** The server has let us into the Garden asked for last, or refused. */
   private arrived = false;
   private visit = 0;
+  private entranceEpoch = 0;
   private footprintModalRows: FootprintRow[] | null = null;
   private visitorPhotos = new Map<string, string>();
   private padPhotoLoading = new Set<string>();
@@ -153,6 +154,8 @@ export class GardenController {
         onPadPhotoFailed: (photo) => this.handlePadPhotoFailed(photo),
       });
       this.renderer.setCdnHost(this.deps.cdnHost());
+      this.renderer.setMailboxNew((this.deps.badges().POSTBOX || 0) > 0);
+      if (desiredOwner === this.selfAid) this.renderer.armButtonEntrance();
     }
 
     if (!this.client) {
@@ -181,9 +184,20 @@ export class GardenController {
           this.arrived = true;
           this.renderer?.dropHost();
           this.renderer?.setPad(null);
+          this.renderer?.setMailboxNew(isOwner && (this.deps.badges().POSTBOX || 0) > 0);
           this.renderer?.setContext(isOwner, this.mapStem, this.npcs);
           this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, spawnX, spawnY);
-          if (!isOwner) this.renderer?.playAction(this.selfAid, 68); // a visitor says hello (`SetAvatarDefaultSpawn` 0x1f47704)
+          if (isOwner) {
+            this.renderer?.armButtonEntrance();
+            const epoch = ++this.entranceEpoch;
+            void transition.done().then(() => {
+              if (epoch === this.entranceEpoch && this.ownerAid === this.selfAid) {
+                this.renderer?.startButtonEntrance();
+              }
+            });
+          } else {
+            this.renderer?.playAction(this.selfAid, 68); // a visitor says hello (`SetAvatarDefaultSpawn` 0x1f47704)
+          }
           this.loadPet(this.selfAid);
           this.renderOverlay();
         },
@@ -265,11 +279,12 @@ export class GardenController {
     this.padPhotoFailed.clear();
   }
 
-  /** Syncs the HomeNew red dots without tearing down the overlay. */
+  /** Syncs the HomeNew red dots and Mailbox NPC bubble without tearing down the overlay. */
   updateBadges(): void {
+    const b = this.deps.badges();
+    this.renderer?.setMailboxNew((b.POSTBOX || 0) > 0);
     const host = this.container?.querySelector<HTMLElement>('#sb-garden-overlay');
     if (!host) return;
-    const b = this.deps.badges();
     const show = (sel: string, on: boolean) => {
       const el = host.querySelector<HTMLElement>(sel);
       if (el) el.hidden = !on;

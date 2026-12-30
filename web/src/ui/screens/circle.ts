@@ -16,6 +16,7 @@ interface CircleInfo {
   joinType: string;
   memberCount: number;
   maxMemberCount: number;
+  createDate?: string;
 }
 
 interface Member {
@@ -30,10 +31,28 @@ interface Member {
 interface CircleDetail {
   circleMasterExt: CircleInfo;
   circleInterestList: Array<{ interestNumberCode: number }>;
+  roomskinDpImagePath?: string;
+  previousSeasonRank?: number;
   invitedYn: boolean;
   joinedCircleId: string;
   appliedJoinCircleId: string;
   circleMemberList: Member[];
+}
+
+/**
+ * 1:1 `NaCircleInfoTopCell::SetCreateDate` (0x24cad30 [S], string 5398 `"Circle formation date"` + `YYYY/MM/DD`).
+ * Accepts epoch milliseconds (Cherry `circleInfoView`) or seconds; returns `''` when absent/invalid.
+ */
+export function formatCircleCreateDate(raw?: string | number): string {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const ms = n < 1e12 ? n * 1000 : n;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `Circle formation date ${y}/${m}/${day}`;
 }
 
 interface Logo {
@@ -133,7 +152,10 @@ const circleList: Screen = {
         const rows = await load();
         list.innerHTML =
           rows
-            .map((c, i) => `<button class="lp-cell lp-cell-circle" type="button" data-i="${i}">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<b>${esc(c.circleName)}</b><p>${esc(c.circleIntroduce)}</p><small>${c.memberCount}/${c.maxMemberCount}</small><i>Visit</i></button>`)
+            .map((c, i) => {
+              const noIntro = !c.circleIntroduce.trim();
+              return `<button class="lp-cell lp-cell-circle${noIntro ? ' is-no-intro' : ''}" type="button" data-i="${i}">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<b>${esc(c.circleName)}</b>${noIntro ? '' : `<p>${esc(c.circleIntroduce)}</p>`}<small>${c.memberCount} / ${c.maxMemberCount}</small><i>Visit</i></button>`;
+            })
             .join('') || `<div class="sb-empty lp-art-empty">${art('/ui_assets/UIImage_hd/circle_search_noresult.png')}</div>`;
         list.querySelectorAll<HTMLElement>('[data-i]').forEach((b) =>
           b.addEventListener('click', () => {
@@ -190,7 +212,7 @@ export const circleInfo = (id: string): Screen => ({
   draw: (body, host) => drawCircle(body, host, id),
 });
 
-/** Circle profile: emblem, members, and what this player may do. */
+/** Circle profile (`Circle_Info.plist` + `Circle_Info_Top_Cell.plist` + `Circle_Info_interest_Cell.plist` + `Circle_Info_Subtitle_Cell.plist` [S]). */
 async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Promise<void> {
   const me = host.game.aid();
   const d = await api<CircleDetail>(`/v4/circle/visit/${id}`);
@@ -200,6 +222,12 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
   const rank = (m?: Member) => m?.memberLevel || m?.level || '';
   const level = rank(d.circleMemberList.find((m) => m.avatarId === me));
   const applies = own && level === 'MASTER' ? (await api<{ applyJoinList: Member[] }>(`/v4/circle/apply/invite/${id}`)).applyJoinList : [];
+  const headTitle = body.closest('.lp-sheet')?.querySelector<HTMLElement>('.lp-sheet-head h2');
+  if (headTitle && c.circleName) headTitle.textContent = c.circleName;
+  const skinRaw = d.roomskinDpImagePath || '';
+  const skinUrl = skinRaw ? resolveAssetUrl(`/${skinRaw.replace(/^\//, '')}`, host.game.cdnHost()) : '';
+  const createdText = formatCircleCreateDate(c.createDate);
+  const seasonRank = d.previousSeasonRank && d.previousSeasonRank >= 1 && d.previousSeasonRank <= 3 ? d.previousSeasonRank : 0;
   const row = (m: Member, extra: string) =>
     `<div class="lp-cell"><button type="button" data-aid="${esc(m.avatarId)}" aria-label="${esc(m.avatarName)}">${face(m.obsProfileImagePath)}</button><b>${badge(m.badgeIcon)}${esc(m.avatarName)}</b>${extra}</div>`;
   const button = own
@@ -211,10 +239,26 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
         : d.joinedCircleId && d.joinedCircleId !== '0'
           ? ''
           : `<button class="lp-btn lp-btn-coral" type="button" data-act="join">Send Request</button>`;
+  // [S] `NaCircleInfoTopCell::InitUI` (0x24f7b5c): `L_FLAG` places member count (`#12`) LEFT + 6pt gap + Invite Restrictions (`#10`) RIGHT (hidden when OPEN).
+  const isRestricted = c.joinType !== 'OPEN';
   body.innerHTML = `
-    <div class="lp-circle-top">${emblem(c.logoImgPath, c.logoBgImgPath, host)}<h3>${esc(c.circleName)}</h3><p>${esc(c.circleIntroduce)}</p>
+    <div class="lp-circle-top">
+      <div class="lp-circle-top-bg" aria-hidden="true">${skinUrl ? art(skinUrl, 'lp-circle-skin-img') : ''}<span class="lp-circle-top-dim"></span></div>
       ${own && level === 'MASTER' ? '<button class="lp-circle-edit" type="button" data-edit>Circle Profile</button>' : ''}
-      <span class="lp-circle-flags">${c.joinType === 'INVITE' ? '<i>Invite Restrictions</i>' : ''}<i>${art('/ui_assets/UIImage_hd/circle_deco_ico_member_flag.png')}${c.memberCount}/${c.maxMemberCount}</i></span></div>
+      <div class="lp-circle-top-inner">
+        <div class="lp-circle-badge-wrap">
+          ${emblem(c.logoImgPath, c.logoBgImgPath, host)}
+          ${seasonRank ? art(`${UI}circle_ranking_${seasonRank}st_icon_big.png`, 'lp-circle-rank-emblem') : ''}
+        </div>
+        <h3>${esc(c.circleName)}</h3>
+        ${c.circleIntroduce ? `<p class="lp-circle-intro">${esc(c.circleIntroduce)}</p>` : ''}
+        ${createdText ? `<small class="lp-circle-date">${esc(createdText)}</small>` : ''}
+        <div class="lp-circle-flags">
+          <span class="lp-circle-flag lp-circle-flag-member">${art(`${UI}circle_deco_ico_member_flag.png`)}<span>${c.memberCount} / ${c.maxMemberCount}</span></span>
+          ${isRestricted ? '<span class="lp-circle-flag lp-circle-flag-info">Invite Restrictions</span>' : ''}
+        </div>
+      </div>
+    </div>
     <div class="lp-list lp-grow">
       ${
         codes.length
@@ -224,11 +268,16 @@ async function drawCircle(body: HTMLElement, host: ScreenHost, id: string): Prom
               .join('')}</dl>`
           : ''
       }
-      ${applies.length ? `<h3 class="sb-list-heading">Manage Applications</h3>${applies.map((m) => row(m, `<span class="lp-cell-end"><button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-refuse="${esc(m.avatarId)}">Decline</button><button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-approve="${esc(m.avatarId)}">Approve</button></span>`)).join('')}` : ''}
-      <h3 class="sb-list-heading">Members ${c.memberCount}/${c.maxMemberCount}</h3>
-      ${d.circleMemberList.map((m) => row(m, `<p>${LEVELS[rank(m)] ?? ''}</p>`)).join('')}
+      ${applies.length ? `<h3 class="lp-circle-subhead">Manage Applications <span>${applies.length}</span></h3>${applies.map((m) => row(m, `<span class="lp-cell-end"><button class="lp-btn lp-btn-white lp-btn-sm" type="button" data-refuse="${esc(m.avatarId)}">Decline</button><button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-approve="${esc(m.avatarId)}">Approve</button></span>`)).join('')}` : ''}
+      <h3 class="lp-circle-subhead">Members <span>${c.memberCount}/${c.maxMemberCount}</span></h3>
+      ${d.circleMemberList
+        .map((m) => {
+          const role = LEVELS[rank(m)] ?? '';
+          return row(m, role ? `<p>${role}</p>` : '');
+        })
+        .join('')}
     </div>
-    ${button ? `<div class="sb-panel-footer">${button}</div>` : ''}`;
+    ${button ? `<div class="sb-panel-footer lp-circle-footer">${button}</div>` : ''}`;
   openProfiles(body, host);
   const on = (name: string, run: () => Promise<unknown>) =>
     body.querySelector(`[data-act="${name}"]`)?.addEventListener('click', act(host, run));

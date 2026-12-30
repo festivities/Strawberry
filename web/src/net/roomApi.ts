@@ -353,7 +353,7 @@ export async function fetchRoomPresets(): Promise<{
   };
 }
 
-export async function saveRoomPreset(slot: number, layout: RoomLayoutData): Promise<boolean> {
+export async function saveRoomPreset(slot: number, layout: RoomLayoutData, thumbnailBase64?: string | null): Promise<boolean> {
   const additionItems: RoomSavePayload['additionItems'] = [];
   if (Number(layout.floor.seq) > 0) {
     additionItems.push({ seq: Number(layout.floor.seq), cd: layout.floor.cd });
@@ -362,17 +362,18 @@ export async function saveRoomPreset(slot: number, layout: RoomLayoutData): Prom
     additionItems.push({ seq: Number(layout.wall.seq), cd: layout.wall.cd });
   }
   for (const p of allPlacedItems(layout)) additionItems.push(saveRow(p, layout));
-  const res = await roomJson<boolean>(`/v4/room/preset/save/${slot}`, {
+  const payload = {
+    groundLevel: layout.groundLevel,
+    tileSize: layout.tileSize,
+    representImagePath: '',
+    deleteItems: [],
+    modifiedItems: [],
+    additionItems,
+  };
+  const res = await roomJson<boolean>(`/api/room/preset/save/${slot}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      groundLevel: layout.groundLevel,
-      tileSize: layout.tileSize,
-      representImagePath: '',
-      deleteItems: [],
-      modifiedItems: [],
-      additionItems,
-    }),
+    body: JSON.stringify({ payload, thumbnail: thumbnailBase64 || '' }),
   });
   return Boolean(res);
 }

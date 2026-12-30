@@ -53,6 +53,7 @@ export const NODE_Z_BACK: Record<'h' | 'a', readonly number[]> = {
 /** Animation clip by actor state id, for the states players can trigger ([S] record order of `ct_actor.awd`). */
 export const ACTION_CLIPS: Readonly<Record<number, string>> = {
   10: 'away_sleep',
+  11: 'away_sleep_idle',
   12: 'away_look',
   13: 'away_stretching',
   14: 'away_joy',
@@ -76,6 +77,7 @@ export const ACTION_CLIPS: Readonly<Record<number, string>> = {
   56: 'away_dance_04',
   57: 'away_dance_05',
   58: 'away_situp',
+  59: 'away_situp_idle',
   68: 'hello',
   69: 'sulk',
   70: 'good',
@@ -93,8 +95,11 @@ export const ACTION_CLIPS: Readonly<Record<number, string>> = {
   82: 'failure',
   83: 'soul',
   84: 'pride',
+  87: 'idle_balloon',
+  88: 'idle_newspaper',
   89: 'highfive',
   105: 'idle_soul',
+  116: 'idle_paperplane',
   146: 'pet_pat',
   210: 'room_hi',
   289: 'action_preview',

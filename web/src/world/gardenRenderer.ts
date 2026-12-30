@@ -8,12 +8,13 @@ import {
   type GardenNpc,
 } from '../net/gardenWs';
 import { soundEngine } from '../audio/soundEngine';
+import { anInterp } from '../avatar/aniproj';
 import { EffectSet } from '../avatar/effects';
 import { animationUrl } from '../net/versions';
 import { isPhone } from '../ui/dom';
 import { GatherGame, PondGame, type SceneGame } from './gatherGame';
 import { interiorCorner, interiorFootprint } from './interior';
-import { IsoView, type IsoActor, type PlacedObject } from './isoView';
+import { aniButtonSqueeze, IsoView, type IsoActor, type PlacedObject } from './isoView';
 import type { MapPackObject } from './mworldpack';
 import { GARDEN_GRID_N, gardenPxToTile, gardenTileToPx, nativeScale, tileKey, type TileCoord, type WorldPoint } from './iso';
 import { Wallpaper } from './wallpaper';
@@ -92,6 +93,23 @@ interface NpcObject extends PlacedObject {
 const FISH_MOVES = 12_000;
 const FISH_REACH = 3; // the water tiles are 3 x 3
 
+/** Stagger delay per column slot (`NaGardenEventManager::ShowEventAniButton` 0x1f862ec [S]: `150 * idx` ms). */
+export const GARDEN_BUTTON_STAGGER_MS = 150;
+
+/**
+ * 1:1 `mainhome_button.aniproj` `button_00` (`dwTotalFrame=14`, `dwFrameTime=33` ms [S]):
+ * - `elapsedMs < 0`: hidden (waiting for per-slot stagger delay), returns `null`.
+ * - `0..297 ms` (frames 0..9): scale `0.1 → 1.1` with `eInterpolate=2` (`sin(t * π/2)`).
+ * - `297..429 ms` (frames 9..13): scale `1.1 → 1.0` linear (`eInterpolate=0`).
+ * - `>= 429 ms`: settles at `1.0`.
+ */
+export function gardenButtonEntranceScale(elapsedMs: number): number | null {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  if (elapsedMs < 297) return anInterp(2, 0.1, 1.1, elapsedMs / 297);
+  if (elapsedMs < 429) return anInterp(0, 1.1, 1.0, (elapsedMs - 297) / 132);
+  return 1;
+}
+
 /**
  * Exact 1:1 `HomeNew_VisiterBalloon_count.plist` + `NaAniButton::AttachUnknownCount` (0x20c33bc) +
  * `arts::CImageNumber` (0x2b4ca98, 0x2b4d2f0, 0x2b60b68) layout in `@2x` HD pixels (`1 pt = 2 px`):
@@ -131,6 +149,9 @@ export class GardenRenderer extends IsoView {
   private readonly gathering = new EffectSet(this.cache, () => this.cdnHost, 'ncraft_effect.aniproj', 'ncraft_effect/');
   private readonly wallpaper = new Wallpaper(this.cache, () => this.cdnHost);
   private buttons: GardenButton[] = [];
+  private buttonEntranceState: 'idle' | 'armed' | 'waiting' | 'playing' = 'idle';
+  private buttonEntranceStart = 0;
+  private buttonSoundsPlayed = new Set<string>();
   private readonly icons = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
   private pad: { count: number; photo: string } | null = null;
   /** Whose picture the owner's bubble holds; without one it keeps its blank face. */
@@ -138,6 +159,10 @@ export class GardenRenderer extends IsoView {
   private padTouchedAt = -Infinity;
   /** Where the bubble's foot stands on the screen in this frame. */
   private padAt: { x: number; y: number; npc: GardenNpc } | null = null;
+  /** [S] `NaGardenInNpcMailBox::SetExistPost` (0x1f46d60): unread mail indicator (`icon_effect/23_n_icon`) in own Garden. */
+  private mailboxNew = false;
+  private mailTouchedAt = -Infinity;
+  private mailAt: { x: number; y: number; npc: GardenNpc } | null = null;
   private stamp: { owner: string; start: number } | null = null;
   private readonly count = new Map<string, HTMLImageElement>();
   private readonly buttonArt = new Map<string, EffectSet>();
@@ -208,6 +233,33 @@ export class GardenRenderer extends IsoView {
 
   setButtons(buttons: GardenButton[]): void {
     this.buttons = buttons;
+    if (this.buttonEntranceState === 'waiting' && buttons.length > 0) {
+      this.buttonEntranceState = 'playing';
+      this.buttonEntranceStart = performance.now();
+      this.buttonSoundsPlayed.clear();
+    }
+  }
+
+  /** Holds Garden event buttons hidden until the scene curtain clears (`ShowEventAniButton` 0x1f862ec [S]). */
+  armButtonEntrance(): void {
+    this.buttonEntranceState = 'armed';
+    this.buttonSoundsPlayed.clear();
+  }
+
+  /** Starts the staggered `mainhome_button/button_00` pop-in entrance for Garden event buttons. */
+  startButtonEntrance(now = performance.now()): void {
+    this.buttonSoundsPlayed.clear();
+    if (this.buttons.length === 0) {
+      this.buttonEntranceState = 'waiting';
+      return;
+    }
+    this.buttonEntranceState = 'playing';
+    this.buttonEntranceStart = now;
+  }
+
+  /** Shows or hides the 1:1 Mailbox NPC new-mail bubble (`NaGardenInNpcMailBox::SetExistPost` 0x1f46d60 [S]). */
+  setMailboxNew(hasMail: boolean): void {
+    this.mailboxNew = hasMail;
   }
 
   /**
@@ -217,6 +269,7 @@ export class GardenRenderer extends IsoView {
    */
   private drawButtons(ctx: CanvasRenderingContext2D, now: number): void {
     if (!this.isOwner || this.buttons.length === 0) return;
+    if (this.buttonEntranceState === 'armed' || this.buttonEntranceState === 'waiting') return;
     const phone = isPhone();
     const pt = phone
       ? Math.min(this.width / 320, this.height / 480)
@@ -231,6 +284,19 @@ export class GardenRenderer extends IsoView {
       if (!art) this.buttonArt.set(file, (art = new EffectSet(this.cache, () => this.cdnHost, `${file}.aniproj`, `${file}/`)));
       const isLeft = b.side === 'left';
       const idx = isLeft ? leftIdx++ : rightIdx++;
+      let popScale = 1;
+      if (this.buttonEntranceState === 'playing') {
+        const elapsed = now - (this.buttonEntranceStart + idx * GARDEN_BUTTON_STAGGER_MS);
+        const s = gardenButtonEntranceScale(elapsed);
+        if (s === null) continue;
+        popScale = s;
+        const key = `${isLeft ? 'L' : 'R'}:${idx}`;
+        if (!this.buttonSoundsPlayed.has(key)) {
+          this.buttonSoundsPlayed.add(key);
+          // [S] `NaGardenUILayer::OnPlanEventIconAnimation` (0x1f46044) & `OnPlanAnimation` (0x1f859e0): sound 0x45 (69 = `fx_av_move_6`).
+          if (elapsed < 450) soundEngine.playClipSound(69);
+        }
+      }
       const x = isLeft ? 34 * pt : this.width - 34 * pt;
       const y = isLeft
         ? safeTop + (138.5 + idx * 58) * pt
@@ -239,7 +305,7 @@ export class GardenRenderer extends IsoView {
           : safeTop + 130 + (48 + idx * 62) * pt; // under NEWS and QUEST, which stand below the pills there
       ctx.save();
       ctx.translate(x, y);
-      ctx.scale(pt / 2, pt / 2);
+      ctx.scale((pt / 2) * popScale, (pt / 2) * popScale);
       art.draw(ctx, symbol, now);
       ctx.restore();
       this.addHitBox(x - 28 * pt, y - 28 * pt, 56 * pt, 56 * pt, () => this.cb.onButton(b));
@@ -288,45 +354,59 @@ export class GardenRenderer extends IsoView {
   }
 
   /**
-   * 40 points wide whatever the zoom, its foot on the spot the pad names. It is a child of the pad's own object, so it has the
-   * pad's depth among the avatars [S] `CreateAnimationButton` 0x18759c8, `CInObject::AddChild` 0x29e1150.
+   * 40 points wide whatever the zoom, anchored to `info.icon[dir]` of the NPC's own object (`CInObject::AddChild` 0x29e1150):
+   * - Footprint Pad (`NPC_FOOTPRINTS`): `61_footstamp_visitor_r` / `60_footstamp_r` (`0x1f4961c [S]`).
+   * - Mailbox NPC (`NPC_MAILBOX`, own Garden with unread mail): `23_n_icon` (`NaGardenInNpcMailBox` `0x1ed7638` -> type `501` `0x20c4914 [S]`).
    */
   protected override drawAbove(ctx: CanvasRenderingContext2D, o: PlacedObject, now: number): void {
+    if (this.game) return;
     const { npc } = o as Partial<NpcObject>;
     const info = this.sprites.get(o.code, o.dir)?.info;
-    if (!this.pad || this.game || npc?.npcIndex !== NPC_FOOTPRINTS || !info) return;
+    if (!npc || !info) return;
+    const showPad = npc.npcIndex === NPC_FOOTPRINTS && this.pad !== null;
+    const showMail = npc.npcIndex === NPC_MAILBOX && this.isOwner && this.mailboxNew;
+    if (!showPad && !showMail) return;
     const c = this.tilePx(o.tx, o.ty);
     const corner = interiorCorner(info, c.px, c.py);
     const tiles = info.sizeX + info.sizeY;
     const at = info.icon?.[o.dir] ?? { x: tiles * 20 + 10, y: tiles * 20 + 10 + info.height };
     const p = this.toScreen(corner.left + at.x, corner.bottom + at.y);
     const { pt } = this;
-    // A touch squeezes it: 0.8, 1.1, 0.94 and back [S] `NaAniButton::ccTouchBegan` 0x20c3ca0.
-    const steps = [[0, 1], [150, 0.8], [300, 1.1], [400, 0.94], [500, 1]];
-    const t = now - this.padTouchedAt;
-    const i = steps.findIndex(([ms]) => t < ms);
-    const squeeze = i < 1 ? 1 : steps[i - 1][1] + ((steps[i][1] - steps[i - 1][1]) * (t - steps[i - 1][0])) / (steps[i][0] - steps[i - 1][0]);
+    const squeeze = aniButtonSqueeze(now - (showPad ? this.padTouchedAt : this.mailTouchedAt));
     ctx.save();
     ctx.translate(p.x, p.y - 20 * pt);
     ctx.scale(pt / 2, pt / 2);
     ctx.save();
     ctx.scale(squeeze, squeeze);
-    this.icons.draw(ctx, this.pad.count ? '61_footstamp_visitor_r' : '60_footstamp_r', now);
+    if (showPad) {
+      this.icons.draw(ctx, this.pad!.count ? '61_footstamp_visitor_r' : '60_footstamp_r', now);
+    } else {
+      this.icons.draw(ctx, '23_n_icon', now);
+    }
     ctx.restore();
-    if (this.pad.count) this.drawCount(ctx, this.pad.count);
+    if (showPad && this.pad!.count) this.drawCount(ctx, this.pad!.count);
     ctx.restore();
-    this.padAt = { ...p, npc };
+    if (showPad) this.padAt = { ...p, npc };
+    else this.mailAt = { ...p, npc };
   }
 
-  /** A touch reaches the bubble also through whoever stands before it: `NaAniButton` is a touch layer of its own [S] 0x20c3ca0. */
-  private touchPad(): void {
-    const { padAt, pt } = this;
+  /** A touch reaches object bubbles also through whoever stands before them: `NaAniButton` is a touch layer of its own [S] 0x20c3ca0. */
+  private touchAbove(): void {
+    const { padAt, mailAt, pt } = this;
     this.padAt = null;
-    if (!padAt) return;
-    this.addHitBox(padAt.x - 20 * pt, padAt.y - 40 * pt, 40 * pt, 40 * pt, () => {
-      this.padTouchedAt = performance.now();
-      this.use(padAt.npc);
-    });
+    this.mailAt = null;
+    if (padAt) {
+      this.addHitBox(padAt.x - 20 * pt, padAt.y - 40 * pt, 40 * pt, 40 * pt, () => {
+        this.padTouchedAt = performance.now();
+        this.use(padAt.npc);
+      });
+    }
+    if (mailAt) {
+      this.addHitBox(mailAt.x - 20 * pt, mailAt.y - 40 * pt, 40 * pt, 40 * pt, () => {
+        this.mailTouchedAt = performance.now();
+        this.use(mailAt.npc);
+      });
+    }
   }
 
   /** `HomeNew_VisiterBalloon_count.plist`, up to 99+; overlapPixel = 3.0 pt (6 px @2x) [S] `AttachUnknownCount` 0x20c33bc. */
@@ -534,6 +614,10 @@ export class GardenRenderer extends IsoView {
     this.game = this.grab = this.floatAt = null;
   }
 
+  protected override allowRandomIdle(): boolean {
+    return !this.game;
+  }
+
   protected override objects(): Iterable<PlacedObject> {
     return this.npcs;
   }
@@ -568,7 +652,7 @@ export class GardenRenderer extends IsoView {
       if (float) this.drawLine(ctx, this.actors.get(this.localAid), float);
       game.play.draw(ctx, this.width, this.height, now, { ...p, top: this.toScreen(0, game.at.top).y }, this.scale);
     } else {
-      this.touchPad();
+      this.touchAbove();
       this.drawButtons(ctx, now);
     }
     const owner = this.stamp && this.actors.get(this.stamp.owner);

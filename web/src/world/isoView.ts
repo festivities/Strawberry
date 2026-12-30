@@ -55,6 +55,28 @@ const tileBox = (o: PlacedObject, s: InteriorSprite): TileBox => {
   return { x0: o.tx, y0: o.ty, x1: o.tx + f.w - 1, y1: o.ty + f.h - 1 };
 };
 
+/**
+ * 1:1 `NaAniButton::ccTouchBegan` (0x20c3ca0 [S]) tap squeeze bounce curve:
+ * 0 ms: 1.0 → 150 ms: 0.8 → 300 ms: 1.1 → 400 ms: 0.94 → 500 ms: 1.0.
+ */
+export function aniButtonSqueeze(elapsedMs: number): number {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0 || elapsedMs >= 500) return 1;
+  if (elapsedMs < 150) return 1 + ((0.8 - 1) * elapsedMs) / 150;
+  if (elapsedMs < 300) return 0.8 + ((1.1 - 0.8) * (elapsedMs - 150)) / 150;
+  if (elapsedMs < 400) return 1.1 + ((0.94 - 1.1) * (elapsedMs - 300)) / 100;
+  return 0.94 + ((1 - 0.94) * (elapsedMs - 400)) / 100;
+}
+
+export interface AniButtonDrawOptions {
+  /** Timestamp (`performance.now()`) when the button was tapped, for the 0.8→1.1→0.94→1.0 squeeze bounce. */
+  touchedAt?: number;
+  /**
+   * 1:1 `NaAniButton::AttachLoadingAni` (0x20c3af0 [S]): draws `icon_effect/19_prograss` ON TOP OF the
+   * still-visible underlying button (never replacing it) and disables touch while active.
+   */
+  loading?: { set: EffectSet; startedAt: number };
+}
+
 export interface IsoActor {
   aid: string;
   name: string;
@@ -79,8 +101,19 @@ export interface IsoActor {
   poleEnd?: { x: number; y: number } | null;
   /** So that not everybody blinks at once. */
   phase: number;
-  /** A clip held until it is changed, such as fishing; the avatar does not walk meanwhile. */
-  pose?: { clip: string; start: number; /** Follows once the clip has played. */ then?: string; /** With the clip's own sounds. */ audible?: boolean } | null;
+  /** A clip held until it is changed, such as fishing; the avatar does not walk meanwhile unless `cancelOnMove` is set. */
+  pose?: {
+    clip: string;
+    start: number;
+    /** Follows once the clip has played. */
+    then?: string;
+    /** With the clip's own sounds. */
+    audible?: boolean;
+    /** True for `away_sleep` / `away_sleep_idle` (states 10/11): wakes cleanly on walk, emote, sit, or ride. */
+    cancelOnMove?: boolean;
+    /** Since when `clip` has been waited on before advancing to `then`. */
+    asked?: number;
+  } | null;
   /** How far the sounds of `action` or `pose` have been played, in seconds. */
   heard?: { start: number; to: number };
   /** Sitting: where the avatar stands up again, and its chair. */
@@ -199,7 +232,74 @@ const LINE_OUT = new Set(['fish_casting_2', 'fish_wait', 'fish_hit', 'fish_hitin
 /** Clips that are also drawn from behind; all others are seen from the front. */
 const TURNED = /^(idle|away_|sit_|hello)/;
 const sameThing = (a: PlacedObject | undefined, b: PlacedObject): boolean => a?.code === b.code && a.tx === b.tx && a.ty === b.ty;
-const FOLLOW_UP: Readonly<Record<string, string>> = { w_pass_r: 'w_pass', w_shoot_r: 'w_shoot', w_s_shoot_r: 'w_s_shoot' };
+const FOLLOW_UP: Readonly<Record<string, string>> = {
+  w_pass_r: 'w_pass',
+  w_shoot_r: 'w_shoot',
+  w_s_shoot_r: 'w_s_shoot',
+  away_situp: 'away_situp_idle',
+};
+
+/**
+ * 1:1 hero random-idle interval and 18-state table [S]:
+ * `AvAvatar::UpdateRandomIdle` (0x29ae4c0, `m_fRandomIdleTime + 40.0 < now`, `GetCustomAniState(3)`)
+ * and `AvAvatar::StartRandomIdle` (0x29ae33c, `rand() % 18`, `jpt_29AE3E4`).
+ * Only the hero avatar has bits `0x18` (`GetCustomAniState(3)` & `(4)`) set in `AvActorPool::CreateHero` (0x29a9a34).
+ */
+export const RANDOM_IDLE_INTERVAL_MS = 40_000;
+export const RANDOM_IDLE_STATES: readonly number[] = [
+  10, // away_sleep -> away_sleep_idle (loop until player moves/acts)
+  12, // away_look
+  13, // away_stretching
+  14, // away_joy
+  15, // away_sneeze
+  53, // away_dance_01
+  54, // away_dance_02
+  55, // away_dance_03
+  56, // away_dance_04
+  57, // away_dance_05
+  58, // away_situp -> away_situp_idle -> idle
+  43, // away_wave
+  44, // away_gym
+  35, // idle_joy
+  87, // idle_balloon
+  88, // idle_newspaper
+  105, // idle_soul
+  116, // idle_paperplane
+];
+
+/**
+ * 1:1 `AvAvatar::UpdateRandomIdle` (0x29ae4c0) 40-second heartbeat.
+ * Advances every 40 s unconditionally (not reset on walk); if the hero is in plain `idle` (state 1) at that beat,
+ * picks uniformly from `RANDOM_IDLE_STATES`. Large frame gaps (> 1 s past a beat, e.g. returning from Closet/Shops or
+ * a backgrounded tab) resync phase without firing immediately on frame 1 (matching `AvActorPool::Update` ticking off-screen).
+ */
+export class RandomIdleClock {
+  private lastTick: number | null = null;
+  private readonly random: () => number;
+
+  constructor(random: () => number = Math.random) {
+    this.random = random;
+  }
+
+  step(now: number, isIdle: boolean): number | null {
+    if (this.lastTick === null) {
+      this.lastTick = now;
+      return null;
+    }
+    const elapsed = now - this.lastTick;
+    if (elapsed <= RANDOM_IDLE_INTERVAL_MS) return null;
+    if (elapsed > RANDOM_IDLE_INTERVAL_MS + 1000) {
+      this.lastTick = now - (elapsed % RANDOM_IDLE_INTERVAL_MS);
+      return null;
+    }
+    this.lastTick = now;
+    if (!isIdle) return null;
+    return RANDOM_IDLE_STATES[Math.floor(this.random() * RANDOM_IDLE_STATES.length) % RANDOM_IDLE_STATES.length];
+  }
+}
+
+/** Shared across live `IsoView` scenes to match the persistent singleton hero (`AvHero::GetHero` 0x29df588). */
+const heroRandomIdle = new RandomIdleClock();
 
 /** The yellow gem, the one that stands in every Square [S] `NaWorldStoneInterior::Create` 0x1866c54. */
 export const SQUARE_GEM = idToCode(122800010);
@@ -605,12 +705,30 @@ export abstract class IsoView {
     if (actor) actor.bubble = { text, until: performance.now() + 6500, whisper };
   }
 
-  /** Plays the original animation of an actor state id once. */
-  playAction(aid: string, state: number): void {
+  /** Plays the original animation of an actor state id (1:1 `ct_actor.awd` `link` for `away_sleep` / `away_situp`). */
+  playAction(aid: string, state: number, start = performance.now()): void {
     const actor = this.actors.get(aid);
     const clip = ACTION_CLIPS[state];
-    if (actor && clip) actor.action = { clip, start: performance.now(), then: FOLLOW_UP[clip] };
+    if (!actor || !clip) return;
+    if (actor.pose?.cancelOnMove) actor.pose = null;
+    if (state === 10) {
+      actor.action = null;
+      actor.pose = { clip: 'away_sleep', start, then: 'away_sleep_idle', audible: true, cancelOnMove: true };
+    } else if (state === 11) {
+      actor.action = null;
+      actor.pose = { clip: 'away_sleep_idle', start, audible: true, cancelOnMove: true };
+    } else {
+      actor.action = { clip, start, then: FOLLOW_UP[clip] };
+    }
   }
+
+  /** Whether the local hero may trigger 40 s random-idle animations in this scene state. */
+  protected allowRandomIdle(): boolean {
+    return true;
+  }
+
+  /** Called when the local hero starts a random-idle animation (`AvActorManager::BeginStateAction` 0x29d22cc). */
+  protected onHeroRandomIdle(_state: number, _dir: Dir4): void {}
 
   /** Plays a clip once by its name. */
   protected playClip(actor: IsoActor, clip: string): void {
@@ -665,8 +783,10 @@ export abstract class IsoView {
   private tapPet(tapped: PetLook): void {
     const pet = this.pets.touch(tapped);
     const me = this.actors.get(this.localAid);
-    if (pet && me && !me.pose) this.onRide(pet, !pet.riding);
-    else if (tapped.owner !== this.localAid) this.onPetTap(tapped);
+    if (pet && me && (!me.pose || me.pose.cancelOnMove)) {
+      if (me.pose?.cancelOnMove) me.pose = null;
+      this.onRide(pet, !pet.riding);
+    } else if (tapped.owner !== this.localAid) this.onPetTap(tapped);
   }
 
   /** A tap on somebody else's pet [S] `NaPetStrokeMgr::OnEndPetTouchHandler` 0x20b156c. */
@@ -739,6 +859,7 @@ export abstract class IsoView {
     if (local.seat) {
       Object.assign(local, local.seat.up, { pose: null, seat: undefined });
     }
+    if (local.pose?.cancelOnMove) local.pose = null;
     if (local.pose) return;
     const route = this.wayTo(local, target);
     this.panned = false;
@@ -800,6 +921,17 @@ export abstract class IsoView {
       }
     }
     if (actor.bubble && now > actor.bubble.until) actor.bubble = null;
+    if (actor.route.length > 0 && actor.pose?.cancelOnMove) actor.pose = null;
+
+    const mount = this.pets.mount(actor.aid)?.code ?? '';
+    if (actor.isLocal && !this.mapLoading) {
+      const heroIdle = !mount && actor.route.length === 0 && !actor.action && !actor.pose && this.allowRandomIdle();
+      const idleState = heroRandomIdle.step(now, heroIdle);
+      if (idleState !== null) {
+        this.playAction(actor.aid, idleState, now);
+        this.onHeroRandomIdle(idleState, actor.dir);
+      }
+    }
 
     const a = actor.appearance;
     a.facingRight = actor.dir <= 1;
@@ -830,15 +962,25 @@ export abstract class IsoView {
       }
     } else if (actor.pose) {
       const { pose } = actor;
-      const seconds = pose.then && this.avatars.clipDuration(a.animal, pose.clip);
-      if (seconds && now - pose.start > seconds * 1000) actor.pose = { clip: pose.then!, start: now };
-      if (actor.pose.audible) this.hear(actor, actor.pose.clip, actor.pose.start, now);
-      mode = 'pose';
-      clip = actor.pose.clip;
-      explicitStart = actor.pose.start;
+      if (pose.then) {
+        const seconds = this.avatars.clipDuration(a.animal, pose.clip, a.back);
+        this.avatars.clipDuration(a.animal, pose.then, a.back);
+        if (seconds === null) {
+          pose.asked ??= now;
+          pose.start = now;
+          if (now - pose.asked > 3000) actor.pose = null;
+        } else if (now - pose.start >= seconds * 1000) {
+          actor.pose = { clip: pose.then, start: pose.start + seconds * 1000, audible: pose.audible, cancelOnMove: pose.cancelOnMove };
+        }
+      }
+      if (actor.pose) {
+        if (actor.pose.audible) this.hear(actor, actor.pose.clip, actor.pose.start, now);
+        mode = 'pose';
+        clip = actor.pose.clip;
+        explicitStart = actor.pose.start;
+      }
     }
 
-    const mount = this.pets.mount(actor.aid)?.code ?? '';
     if (mount) {
       const glad = actor.action?.clip === 'heart_get';
       mode = glad ? 'ride_action' : 'ride';
@@ -1028,16 +1170,32 @@ export abstract class IsoView {
   }
 
   /** The button over an avatar's head [S] `NaAniButton`: 80 x 80, standing 200 above the feet; `size` is screen px to one of its own. */
-  protected drawAniButton(ctx: CanvasRenderingContext2D, set: EffectSet, symbol: string, now: number, over: WorldPoint, size: number, hit?: () => void): void {
+  protected drawAniButton(
+    ctx: CanvasRenderingContext2D,
+    set: EffectSet,
+    symbol: string,
+    now: number,
+    over: WorldPoint,
+    size: number,
+    hit?: () => void,
+    opts?: AniButtonDrawOptions,
+  ): void {
     const p = this.toScreen(over.px, over.py + 200);
     const y = p.y - 40 * size;
+    const squeeze = opts?.touchedAt !== undefined ? aniButtonSqueeze(now - opts.touchedAt) : 1;
     ctx.save();
     ctx.translate(p.x, y);
     ctx.scale(size, size);
+    ctx.save();
+    ctx.scale(squeeze, squeeze);
     set.draw(ctx, symbol, now);
     ctx.restore();
+    if (opts?.loading) {
+      opts.loading.set.draw(ctx, '19_prograss', Math.max(0, now - opts.loading.startedAt));
+    }
+    ctx.restore();
     const reach = Math.max(22, 40 * size);
-    this.addHitBox(p.x - reach, y - reach, 2 * reach, 2 * reach, hit ?? (() => undefined));
+    this.addHitBox(p.x - reach, y - reach, 2 * reach, 2 * reach, opts?.loading ? () => undefined : hit ?? (() => undefined));
   }
 
   protected addHitBox(x: number, y: number, w: number, h: number, hit: () => void, solid?: HitBox['solid'], hold?: HitBox['hold']): void {
@@ -1260,6 +1418,63 @@ export abstract class IsoView {
 
   private depth: { of: SceneObject[]; key: string; flat: SceneObject[]; solid: SceneObject[] } | null = null;
 
+  /**
+   * Renders the bare map (backdrop, ground, underlay, flat & solid placed objects — no actors, pets, labels,
+   * marks, overlays, or hitboxes) into an offscreen 2D context for 1:1 room preset thumbnails
+   * (`RenderTextureCommon::SaveToFileRenderTextureImageFromMap` 0x20fba78).
+   */
+  protected renderMapSnapshot(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    camX: number,
+    camY: number,
+    scale: number,
+    now = performance.now(),
+  ): void {
+    const prev = {
+      width: this.width,
+      height: this.height,
+      camX: this.camX,
+      camY: this.camY,
+      scale: this.scale,
+      showActors: this.showActors,
+      hitBoxes: this.hitBoxes,
+    };
+    this.width = w;
+    this.height = h;
+    this.camX = camX;
+    this.camY = camY;
+    this.scale = scale;
+    this.showActors = false;
+    this.hitBoxes = [];
+    try {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.drawBackdrop(ctx);
+      this.drawGround(ctx);
+      this.drawUnderlay(ctx);
+      const shownObjects: SceneObject[] = [];
+      for (const list of [this.mapObjects, this.objects()]) {
+        for (const o of list) {
+          const s = this.sprites.get(o.code, o.dir);
+          if (s) shownObjects.push({ o, s });
+        }
+      }
+      const { flat, solid } = this.inDepth(shownObjects);
+      for (const { o, s } of flat) this.drawSprite(ctx, s, o);
+      this.drawOnFloor(ctx, now);
+      for (const { o, s } of solid) this.drawSprite(ctx, s, o);
+    } finally {
+      this.width = prev.width;
+      this.height = prev.height;
+      this.camX = prev.camX;
+      this.camY = prev.camY;
+      this.scale = prev.scale;
+      this.showActors = prev.showActors;
+      this.hitBoxes = prev.hitBoxes;
+    }
+  }
+
   /** What lies on the ground and what stands on it, each from back to front. Sorted again only when something changed. */
   private inDepth(all: SceneObject[]): { flat: SceneObject[]; solid: SceneObject[] } {
     const was = this.depth;
@@ -1325,6 +1540,7 @@ export abstract class IsoView {
         boxes.push(...this.hitBoxes.splice(from));
       });
       this.hitBoxes.push(...boxes); // a tap reaches the sitter, not the seat
+      this.drawAbove(ctx, o, now);
     }
     for (const a of actors) a.draw();
     // Labels stay readable above scenery, as the original's bubble layer does.

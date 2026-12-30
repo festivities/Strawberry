@@ -1,5 +1,9 @@
 import { soundEngine } from '../audio/soundEngine';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { skinNumber } from '../avatar/colors';
+import { fetchAvatarInfo } from '../net/avatarApi';
 import type { PushNotification, SessionSocket } from '../net/sessionWs';
+import { withPreviewBase } from './closetLogic';
 import {
   REL_BLOCKED,
   REL_FRIENDS,
@@ -37,6 +41,7 @@ type SocialSubTab = 'talks' | 'friends' | 'find';
 
 export interface SocialControllerDeps {
   sessionWs: SessionSocket;
+  cdnHost: () => string;
   onBack: () => void;
   onOpenProfile: (aid: string) => void;
   onBadgesChanged: () => void;
@@ -88,6 +93,15 @@ export class SocialController {
   private draft = '';
   private sending = false;
 
+  // 1:1 `AvatarChatRoom.plist` live standing avatars (`L_L_AVATAR_POS` peer, `L_R_AVATAR_POS` self)
+  private dmEngine: AvatarEngine | null = null;
+  private dmAvatars = new Map<string, AvatarAppearance | null>();
+  private dmPeerClock = new ClipClock();
+  private dmSelfClock = new ClipClock();
+  private dmRafId = 0;
+  private dmStageEl: HTMLElement | null = null;
+  private dmCanvas: HTMLCanvasElement | null = null;
+
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
   constructor(deps: SocialControllerDeps) {
@@ -119,13 +133,20 @@ export class SocialController {
     } else {
       this.render();
     }
+    void this.ensureDmAvatar(this.selfAid);
   }
 
   unmount(): void {
+    this.stopDmAvatarLoop();
     this.container = null;
   }
 
   reset(): void {
+    this.stopDmAvatarLoop();
+    this.dmEngine = null;
+    this.dmAvatars.clear();
+    this.dmStageEl = null;
+    this.dmCanvas = null;
     this.mounted = false;
     this.selfAid = '';
     this.rooms = [];
@@ -298,6 +319,9 @@ export class SocialController {
       loading: true,
     };
     this.notice = null;
+    this.dmPeerClock.reset();
+    void this.ensureDmAvatar(this.selfAid);
+    void this.ensureDmAvatar(peerAid);
     this.render();
 
     try {
@@ -424,8 +448,143 @@ export class SocialController {
   }
 
   private closeThread(): void {
+    this.stopDmAvatarLoop();
     this.thread = null;
     this.threadMenuOpen = false;
+  }
+
+  private async ensureDmAvatar(aid: string): Promise<void> {
+    if (!aid || this.dmAvatars.has(aid)) return;
+    this.dmAvatars.set(aid, null);
+    try {
+      const info = await fetchAvatarInfo(aid);
+      const animal = (info.gender ?? 'FEMALE').toUpperCase() === 'ANIMAL';
+      const codes = withPreviewBase(
+        (info.items ?? []).map((i) => i.cd),
+        info.gender,
+      );
+      const dyeByCode = new Map(
+        (info.items ?? [])
+          .filter((i) => i.colorAndTransparencies && i.colorAndTransparencies.length > 0)
+          .map((i) => [i.cd, i.colorAndTransparencies!]),
+      );
+      const appearance: AvatarAppearance = {
+        animal,
+        skin: skinNumber(info.skin),
+        items: codes.map((code) => ({ code, dyes: dyeByCode.get(code) })),
+        facingRight: aid !== this.selfAid,
+        animation: 'idle',
+      };
+      this.dmAvatars.set(aid, appearance);
+      if (this.thread && (aid === this.selfAid || aid === this.thread.peerAid)) {
+        this.startDmAvatarLoop();
+      }
+    } catch {
+      this.dmAvatars.delete(aid);
+    }
+  }
+
+  private stopDmAvatarLoop(): void {
+    if (this.dmRafId) {
+      cancelAnimationFrame(this.dmRafId);
+      this.dmRafId = 0;
+    }
+  }
+
+  /**
+   * 1:1 `NaAvatarChatRoomLayer::_SetFriendAvatarDisplay` (0x170a04c) & `_SetMyAvatarDisplay` (0x16db038) [S]:
+   * renders both full-body live animated avatars at the bottom of the 1:1 chat room (`L_L_AVATAR_POS` peer facing right,
+   * `L_R_AVATAR_POS` self facing left, scale `GetUIImageFactor() * 0.5`).
+   */
+  private mountDmStage(root: HTMLElement): void {
+    const slot = root.querySelector<HTMLElement>('#dm-avatar-stage-slot');
+    const active = this.thread;
+    if (!slot || !active) {
+      this.stopDmAvatarLoop();
+      return;
+    }
+    if (!this.dmStageEl || !this.dmCanvas) {
+      const el = document.createElement('div');
+      el.className = 'lp-dm-stage';
+      el.innerHTML = `
+        <canvas class="lp-dm-canvas" aria-hidden="true"></canvas>
+        <button class="lp-dm-avatar-hit is-left" type="button" data-dm-avatar="peer"></button>
+        <button class="lp-dm-avatar-hit is-right" type="button" data-dm-avatar="self"></button>
+      `;
+      this.dmStageEl = el;
+      this.dmCanvas = el.querySelector<HTMLCanvasElement>('.lp-dm-canvas');
+      el.querySelector('[data-dm-avatar="peer"]')?.addEventListener('click', () => {
+        if (this.thread) {
+          soundEngine.playSfx('click');
+          this.deps.onOpenProfile(this.thread.peerAid);
+        }
+      });
+      el.querySelector('[data-dm-avatar="self"]')?.addEventListener('click', () => {
+        if (this.selfAid) {
+          soundEngine.playSfx('click');
+          this.deps.onOpenProfile(this.selfAid);
+        }
+      });
+    }
+    const leftBtn = this.dmStageEl.querySelector<HTMLButtonElement>('[data-dm-avatar="peer"]');
+    const rightBtn = this.dmStageEl.querySelector<HTMLButtonElement>('[data-dm-avatar="self"]');
+    if (leftBtn) leftBtn.setAttribute('aria-label', `${active.peerName} profile`);
+    if (rightBtn) rightBtn.setAttribute('aria-label', 'My profile');
+    slot.replaceWith(this.dmStageEl);
+    this.startDmAvatarLoop();
+  }
+
+  private startDmAvatarLoop(): void {
+    if (this.dmRafId || !this.dmCanvas || !this.thread) return;
+    if (!this.dmEngine) this.dmEngine = new AvatarEngine();
+    const engine = this.dmEngine;
+    engine.setCdnHost(this.deps.cdnHost());
+
+    const tick = (now: number) => {
+      const canvas = this.dmCanvas;
+      const active = this.thread;
+      if (!canvas || !canvas.isConnected || !active) {
+        this.dmRafId = 0;
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.round(rect.width * dpr);
+        const h = Math.round(rect.height * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, w, h);
+          // `AvatarChatRoom.plist`: `L_L_AVATAR_POS` / `L_R_AVATAR_POS` at `posX=45 pt`, `posY=62 pt` (23 pt above 39 pt input),
+          // scale = `GetUIImageFactor() * 0.5` (`0.5 * pt` in canvas pixels).
+          const pt = Math.min(w / 320, h / 128);
+          const scale = 0.5 * pt;
+          const marginX = Math.max(45 * pt, Math.min(w * 0.16, 86 * pt));
+          const footY = h - 10 * pt;
+
+          const peerLook = this.dmAvatars.get(active.peerAid);
+          if (peerLook) {
+            const look: AvatarAppearance = { ...peerLook, facingRight: true, animation: 'idle' };
+            look.animationStart = this.dmPeerClock.sync(engine.activeClipKey(look), now);
+            engine.setAppearance(look);
+            engine.draw(ctx, now, marginX, footY, scale);
+          }
+          const selfLook = this.dmAvatars.get(this.selfAid);
+          if (selfLook) {
+            const look: AvatarAppearance = { ...selfLook, facingRight: false, animation: 'idle' };
+            look.animationStart = this.dmSelfClock.sync(engine.activeClipKey(look), now);
+            engine.setAppearance(look);
+            engine.draw(ctx, now, w - marginX, footY, scale);
+          }
+        }
+      }
+      this.dmRafId = requestAnimationFrame(tick);
+    };
+    this.dmRafId = requestAnimationFrame(tick);
   }
 
   private async handleApplyFriend(aid: string): Promise<void> {
@@ -762,11 +921,6 @@ export class SocialController {
               const isRead = mine && (active.peerAckMsgSn >= m.msgSn || m.unreadCnt === 0);
               return `
                 <div class="sb-msg-row" data-mine="${mine}">
-                  ${
-                    !mine
-                      ? this.renderAvatarCircle(active.peerName, active.peerPhoto, false)
-                      : ''
-                  }
                   <div class="sb-msg-col">
                     <div class="sb-msg-bubble">${esc(m.msg)}</div>
                     <div class="sb-msg-meta">
@@ -780,7 +934,7 @@ export class SocialController {
             .join('');
 
     return `
-      <section class="sb-chat-pane">
+      <section class="sb-chat-pane lp-dm-pane">
         <header class="sb-chat-head">
           <button id="dm-btn-back" class="lp-chat-head-btn sb-mobile-only" type="button" aria-label="Back"><img src="/ui_assets/UIImage_hd/chatting_btn_back.png" alt="" /></button>
           <button class="sb-chat-peer" type="button" data-profile="${esc(active.peerAid)}">
@@ -803,8 +957,12 @@ export class SocialController {
           </div>
         </header>
 
-        <div class="sb-chat-messages">
-          ${msgHtml}
+        <div class="lp-dm-body">
+          <div class="lp-dm-gra" aria-hidden="true"></div>
+          <div class="sb-chat-messages" data-keep="dm-${esc(active.roomId)}">
+            ${msgHtml}
+          </div>
+          <div id="dm-avatar-stage-slot"></div>
         </div>
 
         <form id="dm-composer-form" class="sb-chat-composer">
@@ -831,12 +989,16 @@ export class SocialController {
 
   private draw(container: HTMLElement): void {
     const threadOpen = Boolean(this.thread);
+    if (this.dmStageEl?.isConnected) {
+      this.dmStageEl.remove();
+    }
     container.innerHTML = `
       <div class="sb-social-shell" data-thread-open="${threadOpen}">
         ${this.renderLeftPane()}
         ${this.renderThreadPane()}
       </div>
     `;
+    this.mountDmStage(container);
     this.bindEvents();
   }
 

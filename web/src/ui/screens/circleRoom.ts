@@ -47,6 +47,7 @@ const shot = (path: string, host: ScreenHost): string => (path ? art(resolveAsse
 export function circleRoom(circle: { id: string; name: string }, profile: Screen, search: Screen): Screen {
   let link: AgentLink | null = null;
   let view: SquareRenderer | null = null;
+  let activeChat: ChatBar | null = null;
   let points: CirclePoints | null = null;
   let role = 0;
   let shown = false;
@@ -95,6 +96,7 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
       const scene = new SquareRenderer(body.querySelector('canvas')!, {
         onActorTap: (a) => a.aid !== host.game.aid() && host.game.profile(a.aid),
         onWalk: (cx, cy, tx, ty, dir) => live.send(5, encodeSquareMove(cx, cy, tx, ty, dir)),
+        onAction: (action, dir) => live.send(7, pbBytes(1, pbConcat(pbVarint(1, action), pbVarint(2, dir)))),
       });
       view = scene;
       scene.setCdnHost(host.game.cdnHost());
@@ -113,6 +115,8 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
           scene.playAction(host.game.aid(), action);
         },
       });
+      activeChat?.destroy();
+      activeChat = chat;
       body.querySelector('.lp-circle-room')!.append(chat.root);
       const paint = () => {
         chat.lines(lines!);
@@ -154,6 +158,8 @@ export function circleRoom(circle: { id: string; name: string }, profile: Screen
     hide(gone, host) {
       shown = false;
       refresh = null;
+      activeChat?.destroy();
+      activeChat = null;
       view?.destroy();
       view = null;
       if (!gone) return;

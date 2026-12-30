@@ -8,7 +8,7 @@
  */
 
 import { soundEngine } from '../audio/soundEngine';
-import type { AvatarAppearance, AvatarRenderItem } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance, type AvatarRenderItem } from '../avatar/avatarRenderer';
 import { HUMAN_SKIN_COLORS, NATIVE_BASE_CODES, skinNumber, type DyeTone } from '../avatar/colors';
 import { equip, learnPlaces, type Places } from '../avatar/equip';
 import { faceOnly, itemAssetBasePath, itemSlot } from '../avatar/itemcode';
@@ -33,6 +33,8 @@ import {
   fetchDyePalette,
   fetchDyeShop,
   fetchStyleSlots,
+  modifyStyleSlot,
+  purchaseStyleSlot,
   saveAvatarOutfit,
   saveStyleSlot,
   type AvatarInfo,
@@ -41,10 +43,12 @@ import {
   type CreationSetItem,
   type DyeBaseItem,
   type DyeShopItem,
+  type StyleSlot,
   type StyleSlotListResponse,
 } from '../net/avatarApi';
 import { resolveAssetUrl } from '../net/urls';
 import {
+  buildStylingAvatarItems,
   buildWearingClosetList,
   buildWearingMakeupList,
   CLOSET_DEFAULT_DESCRIPT,
@@ -55,13 +59,18 @@ import {
   fashionUndressedCodes,
   filterClosetItems,
   filterMakeupItems,
+  isClosetDirty,
+  isFashionShopDirty,
   MAKEUP_EMPTY_TEXT,
   makeupSubTabs,
+  outfitsDiffer,
   restoreOriginalFace,
   restoreSavedCloset,
   sortStyleSlots,
   stripUnownedBaseCodes,
+  stylingGridCells,
   toggleClosetEquip,
+  UNSAVED_LEAVE_MESSAGE,
   withPreviewBase,
   type ClosetMajorTab,
   type ClosetSubTab,
@@ -173,6 +182,10 @@ export class DressupController {
   private readonly files = new AssetCache();
   itemDyes = new Map<string, DyeTone[]>();
   styleSlots: StyleSlotListResponse | null = null;
+  private stylingEngine: AvatarEngine | null = null;
+  private stylingRafId = 0;
+  private stylingRenderEpoch = 0;
+  private leaveConfirmPending: Promise<boolean> | null = null;
 
   // Fashion Shop state: rows of the open tab, and the ones tried on
   fashionTab = 'TOPS';
@@ -243,15 +256,76 @@ export class DressupController {
   }
 
   unmount(): void {
+    this.stopStylingLoop();
     this.shopObserver?.disconnect();
     this.shopObserver = null;
     if (typeof document !== 'undefined') delete document.body.dataset.studioMode;
     this.container = null;
   }
 
+  /**
+   * True when the player has unsaved outfit/makeup changes in Closet or try-on/undressed state in Fashion Shop
+   * (`NaClosetLayer::ShowSaveAvatarMessageBox` 0x1fef59c, `NaFashionShopLayer::keyBackClicked` 0x169cf30 [S]).
+   */
+  hasUnsavedChanges(): boolean {
+    if (!this.avatar) return false;
+    if (this.mode === 'closet') {
+      return isClosetDirty(this.equippedCodes, this.savedAvatarCodes());
+    }
+    if (this.mode === 'fashion') {
+      return isFashionShopDirty(this.cart.length, this.fashionUndressed);
+    }
+    return false;
+  }
+
+  /** Discards unsaved Closet / Fashion Shop changes back to the last saved outfit (`ResetAvatar(true)`). */
+  discardUnsavedChanges(): void {
+    if (!this.avatar) return;
+    if (this.mode === 'closet') {
+      this.equippedCodes = this.savedAvatarCodes();
+      this.restoreItemDyes();
+      this.activeSlotId = null;
+      this.selectedDescript = '';
+      this.refreshWearingSnapshots();
+    } else if (this.mode === 'fashion') {
+      this.cart = [];
+      this.fashionUndressed = false;
+    }
+    this.emitAppearance();
+  }
+
+  /**
+   * Shows the 1:1 `"Changes have not been\nsaved. Continue?"` prompt (string 10056) if dirty.
+   * Resolves true (and discards unsaved state) when the player confirms or there are no unsaved changes.
+   */
+  async confirmLeave(askFn: (text: string) => Promise<boolean> = ask): Promise<boolean> {
+    if (!this.hasUnsavedChanges()) return true;
+    if (this.leaveConfirmPending) return this.leaveConfirmPending;
+    const task = (async () => {
+      const ok = await askFn(UNSAVED_LEAVE_MESSAGE);
+      if (ok) this.discardUnsavedChanges();
+      return ok;
+    })();
+    this.leaveConfirmPending = task;
+    try {
+      return await task;
+    } finally {
+      if (this.leaveConfirmPending === task) this.leaveConfirmPending = null;
+    }
+  }
+
+  private stopStylingLoop(): void {
+    this.stylingRenderEpoch++;
+    if (this.stylingRafId) {
+      cancelAnimationFrame(this.stylingRafId);
+      this.stylingRafId = 0;
+    }
+  }
+
   /** Clears session-scoped studio state and cached Fashion tabs on sign-out. */
   reset(): void {
     this.unmount();
+    this.stylingEngine = null;
     this.aid = '0';
     this.avatar = null;
     this.closetItems = [];
@@ -783,6 +857,7 @@ export class DressupController {
 
   private draw(): void {
     if (!this.container) return;
+    this.stopStylingLoop();
     this.shopObserver?.disconnect();
     this.shopObserver = null;
     document.body.dataset.studioMode = this.mode;
@@ -847,7 +922,9 @@ export class DressupController {
 
     this.bindStageControls();
     this.container.querySelector('#sb-substudio-closet')?.addEventListener('click', () => {
-      void this.switchStudioTab('closet', false);
+      void this.confirmLeave().then((ok) => {
+        if (ok) void this.switchStudioTab('closet', false);
+      });
     });
     if (this.mode === 'fashion') this.bindFashionEvents();
     else this.bindDyeEvents();
@@ -998,52 +1075,199 @@ export class DressupController {
     `;
   }
 
+  /**
+   * 1:1 `Closet_StylingCell.plist` + `NaClosetStylingCell::Init` (0x2046520) / `InitAvatar` (0x20414f4):
+   * 4-column `80×189` pt cells rendering the player's actual live avatar wearing each saved styling
+   * (with `basicFaceCodes` fallback, dyes, skin tone, `shop_idle` pose, facing dir 3), plus usable blank
+   * and unlockable/locked slots padded to multiples of 4.
+   */
   private renderStylingBody(): string {
-    const rows = sortStyleSlots(this.styleSlots?.styleSlotResponses ?? [], this.stylingSort);
-    if (rows.length === 0) {
-      return '<div class="lp-closet-empty-makeup"><p>No registered styles found.<br />Tap Add styling to save your current look.</p></div>';
-    }
+    const info = this.styleSlots;
+    const rows = sortStyleSlots(info?.styleSlotResponses ?? [], this.stylingSort);
+    const cells = stylingGridCells(rows, info?.totalSlotCount ?? rows.length, info?.maxSlotCount ?? rows.length);
+    const canReplace = (slot: StyleSlot): boolean =>
+      this.activeSlotId === slot.slotId &&
+      outfitsDiffer(
+        this.equippedCodes,
+        slot.styleSlotItems.map((i) => i.itemCode),
+      );
     return `
       <div class="lp-styling-grid">
-        ${rows
-          .map((s) => {
-            const on = this.activeSlotId === s.slotId;
-            const thumbs = s.styleSlotItems.slice(0, 4);
-            return `
-              <article class="lp-style-card" data-active="${on}">
-                <div class="lp-style-card-top">
+        ${cells
+          .map((cell) => {
+            if (cell.kind === 'saved') {
+              const s = cell.slot;
+              const on = this.activeSlotId === s.slotId;
+              const replace = canReplace(s);
+              return `
+                <article class="lp-style-cell" data-kind="saved" data-active="${on}">
+                  <button class="lp-style-apply" type="button" data-apply-slot="${s.slotId}" aria-label="${esc(s.styleName)}">
+                    <span class="lp-style-clip">
+                      <canvas class="lp-style-canvas" data-style-canvas="${s.slotId}"></canvas>
+                    </span>
+                  </button>
                   <button class="lp-style-fav" type="button" data-fav-slot="${s.slotId}" aria-pressed="${s.bookmarkYn}" aria-label="Favorite">
                     <img src="/ui_assets/UIImage_hd/closet_styling_icon_fav_${s.bookmarkYn ? 'on' : 'off'}.png" alt="" />
                   </button>
                   <button class="lp-style-del" type="button" data-del-slot="${s.slotId}" aria-label="Delete">
                     <img src="/ui_assets/UIImage_hd/closet_styling_icon_del.png" alt="" />
                   </button>
-                </div>
-                <button class="lp-style-apply" type="button" data-apply-slot="${s.slotId}">
-                  <span class="lp-style-thumbs">
-                    ${thumbs
-                      .map((it) => {
-                        const url = this.dpUrl(it.itemCode);
-                        const part = url.replace(/dp\.png$/, '0_0.png');
-                        return `<img src="${esc(url)}" alt="" loading="lazy" onerror="this.onerror=()=>this.remove();this.src='${esc(part)}'" />`;
-                      })
-                      .join('')}
-                  </span>
-                  <span class="lp-style-name">${esc(s.styleName)}</span>
-                </button>
-              </article>`;
+                  ${
+                    replace
+                      ? `<button class="lp-style-action lp-style-replace" type="button" data-replace-slot="${s.slotId}">Replace</button>`
+                      : `<span class="lp-style-name">${esc(s.styleName)}</span>`
+                  }
+                </article>`;
+            }
+            if (cell.kind === 'blank') {
+              return `
+                <button class="lp-style-cell lp-style-empty" type="button" data-style-blank aria-label="Add styling">
+                  <img class="lp-style-placeholder" src="/ui_assets/UIImage_hd/closet_styling_blank.png" alt="" />
+                </button>`;
+            }
+            if (cell.kind === 'unlock') {
+              return `
+                <article class="lp-style-cell lp-style-locked">
+                  <img class="lp-style-placeholder" src="/ui_assets/UIImage_hd/closet_styling_lock.png" alt="" />
+                  <button class="lp-style-action lp-style-unlock" type="button" data-style-unlock ${this.busy ? 'disabled' : ''}>Unlock</button>
+                </article>`;
+            }
+            return `
+              <div class="lp-style-cell lp-style-locked" aria-hidden="true">
+                <img class="lp-style-placeholder" src="/ui_assets/UIImage_hd/closet_styling_lock2.png" alt="" />
+              </div>`;
           })
           .join('')}
       </div>
     `;
   }
 
+  /**
+   * Drives all visible Styling tab avatar preview canvases through a single shared `AvatarEngine`
+   * (`NaClosetStylingCell::Init` 0x2046520: scale 0.86 human / 0.92 animal, state 290 `shop_idle`, dir 3).
+   */
+  private startStylingPreviews(): void {
+    const root = this.container;
+    if (!root || this.mode !== 'closet' || this.majorTab !== 'styling' || !this.avatar) return;
+    const byId = new Map((this.styleSlots?.styleSlotResponses ?? []).map((s) => [s.slotId, s]));
+    const animal = this.isAnimal;
+    const skin = skinNumber(this.avatar.skin);
+    const gender = this.avatar.gender;
+
+    if (!this.stylingEngine) {
+      this.stylingEngine = new AvatarEngine();
+    }
+    const engine = this.stylingEngine;
+    engine.setCdnHost(this.cb.cdnHost());
+
+    const entries: Array<{ canvas: HTMLCanvasElement; appearance: AvatarAppearance; clock: ClipClock }> = [];
+    root.querySelectorAll<HTMLCanvasElement>('canvas[data-style-canvas]').forEach((canvas) => {
+      const slot = byId.get(Number(canvas.dataset.styleCanvas));
+      if (!slot) return;
+      const appearance: AvatarAppearance = {
+        animal,
+        skin,
+        items: buildStylingAvatarItems(slot, this.basicFaceCodes, gender),
+        facingRight: false, // [S] `NaClosetStylingCell::InitAvatar` (0x20414f4): state 290, dir 3 (front-left)
+        animation: 'shop_idle',
+      };
+      engine.setAppearance(appearance);
+      entries.push({ canvas, appearance, clock: new ClipClock() });
+    });
+    if (entries.length === 0) return;
+
+    const epoch = ++this.stylingRenderEpoch;
+    const avatarFactor = animal ? 0.46 : 0.43; // [S] 0.92 / 2 and 0.86 / 2 in pt-scaled canvas coords
+    const tick = (now: number) => {
+      if (epoch !== this.stylingRenderEpoch || !entries.some((e) => e.canvas.isConnected)) {
+        this.stylingRafId = 0;
+        return;
+      }
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (const entry of entries) {
+        const { canvas, appearance, clock } = entry;
+        if (!canvas.isConnected) continue;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) continue;
+        const w = Math.round(rect.width * dpr);
+        const h = Math.round(rect.height * dpr);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
+        ctx.clearRect(0, 0, w, h);
+        // `Closet_StylingCell.plist`: cell is 80×189 pt, `L_AVATAR` bottom at 143.25 pt from top.
+        const pt = w / 80;
+        appearance.animationStart = clock.sync(engine.activeClipKey(appearance), now);
+        engine.setAppearance(appearance);
+        engine.draw(ctx, now, w / 2, 143.25 * pt, avatarFactor * pt);
+      }
+      this.stylingRafId = requestAnimationFrame(tick);
+    };
+    this.stylingRafId = requestAnimationFrame(tick);
+  }
+
   private async openShopSheet(): Promise<void> {
-    // [S] `NaClosetLayer::CButtonHandler` #18 & `MsgProc` 10417 (popup 7002: Fashion, Gacha; plus Face Shop; Select/Story World omitted)
+    // [S] `NaClosetLayer::CButtonHandler` #18 & `OnGoShop` (0x2064f38): choose destination, confirm leave if unsaved.
     const pick = await choose('', ['Fashion', 'Gacha', 'Face Shop']);
+    if (pick < 0) return;
+    if (!(await this.confirmLeave())) return;
     if (pick === 0) void this.switchStudioTab('fashion', true);
     else if (pick === 1) this.cb.onOpenGacha();
     else if (pick === 2) this.cb.onOpenFaceShop();
+  }
+
+  private async handleReplaceStyling(slot: StyleSlot): Promise<void> {
+    if (!(await ask('Overwrite this styling with your current outfit?', 'OK', 'CANCEL'))) return;
+    const chosen = await promptText('Replace', 'Name your own styling!', slot.styleName, 'Save', 40);
+    if (chosen === null) return;
+    const styleName = chosen || slot.styleName;
+    this.busy = true;
+    this.notice = null;
+    this.render();
+    try {
+      const seqByCode = new Map(this.closetItems.map((it) => [it.itemCode, parseInt(it.invenSeq, 10)]));
+      const items = this.equippedCodes
+        .filter((itemCode) => !NATIVE_BASE_CODES.has(itemCode))
+        .map((itemCode) => ({ itemCode, inventorySeq: seqByCode.get(itemCode) ?? 0 }));
+      await modifyStyleSlot(slot.slotId, styleName, items);
+      soundEngine.playSfx('save');
+      this.styleSlots = await fetchStyleSlots();
+      this.notice = { kind: 'ok', text: 'Saved.' };
+    } catch (err) {
+      this.notice = { kind: 'err', text: errorText(err) };
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  private async handleUnlockStylingSlot(): Promise<void> {
+    const info = this.styleSlots;
+    if (!info || info.totalSlotCount >= info.maxSlotCount) return;
+    const unitLabel = info.coinUnit === 'CASH' ? 'Cash' : 'Gems';
+    if (!(await ask(`Unlock 1 styling slot for ${info.price.toLocaleString()} ${unitLabel}?`, 'OK', 'CANCEL'))) return;
+    this.busy = true;
+    this.notice = null;
+    this.render();
+    try {
+      const res = await purchaseStyleSlot(info.coinUnit, info.price);
+      soundEngine.playSfx('save');
+      this.styleSlots = await fetchStyleSlots();
+      if (typeof res.balance === 'number' && info.coinUnit === 'GEM') {
+        this.gems = res.balance;
+        this.cb.onBalanceChange(res.balance);
+      } else {
+        this.cb.onPurchase();
+      }
+    } catch (err) {
+      this.notice = { kind: 'err', text: errorText(err) };
+    } finally {
+      this.busy = false;
+      this.render();
+    }
   }
 
   private async handleAddStyling(): Promise<void> {
@@ -1059,10 +1283,12 @@ export class DressupController {
     this.render();
     try {
       const seqByCode = new Map(this.closetItems.map((it) => [it.itemCode, parseInt(it.invenSeq, 10)]));
-      const items = this.equippedCodes.map((itemCode) => ({
-        itemCode,
-        inventorySeq: seqByCode.get(itemCode) ?? 0,
-      }));
+      const items = this.equippedCodes
+        .filter((itemCode) => !NATIVE_BASE_CODES.has(itemCode))
+        .map((itemCode) => ({
+          itemCode,
+          inventorySeq: seqByCode.get(itemCode) ?? 0,
+        }));
       await saveStyleSlot(styleName, items);
       soundEngine.playSfx('save');
       this.styleSlots = await fetchStyleSlots();
@@ -1104,7 +1330,9 @@ export class DressupController {
     if (!root) return;
 
     root.querySelector('#closet-btn-color')?.addEventListener('click', () => {
-      void this.switchStudioTab('dye', true);
+      void this.confirmLeave().then((ok) => {
+        if (ok) void this.switchStudioTab('dye', true);
+      });
     });
     root.querySelector('#closet-btn-shop')?.addEventListener('click', () => {
       void this.openShopSheet();
@@ -1169,7 +1397,6 @@ export class DressupController {
         const wasWorn = this.equippedCodes.includes(code);
         await this.learn([code, ...this.equippedCodes]);
         this.equippedCodes = toggleClosetEquip(code, this.equippedCodes, this.places, this.basicFaceCodes);
-        this.activeSlotId = null;
         this.updateDescriptForCode(wasWorn ? null : code);
         this.triggerActionPreview();
         this.emitAppearance();
@@ -1183,7 +1410,9 @@ export class DressupController {
         const slot = this.styleSlots?.styleSlotResponses.find((s) => s.slotId === id);
         if (!slot) return;
         this.activeSlotId = slot.slotId;
-        this.equippedCodes = slot.styleSlotItems.map((i) => i.itemCode);
+        const usedFace = new Set(slot.styleSlotItems.map((i) => itemSlot(i.itemCode)));
+        const fallbackFace = this.basicFaceCodes.filter((c) => !usedFace.has(itemSlot(c)));
+        this.equippedCodes = [...fallbackFace, ...slot.styleSlotItems.map((i) => i.itemCode)];
         for (const it of slot.styleSlotItems) {
           if (it.colorAndTransparencies && it.colorAndTransparencies.length > 0) {
             this.itemDyes.set(it.itemCode, it.colorAndTransparencies);
@@ -1235,11 +1464,32 @@ export class DressupController {
       });
     });
 
-    root.querySelector('#closet-btn-recycle')?.addEventListener('click', () => this.cb.onRecycle());
+    root.querySelectorAll<HTMLButtonElement>('[data-replace-slot]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const id = Number(b.dataset.replaceSlot);
+        const slot = this.styleSlots?.styleSlotResponses.find((s) => s.slotId === id);
+        if (slot) void this.handleReplaceStyling(slot);
+      });
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-style-blank]').forEach((b) => {
+      b.addEventListener('click', () => void this.handleAddStyling());
+    });
+
+    root.querySelectorAll<HTMLButtonElement>('[data-style-unlock]').forEach((b) => {
+      b.addEventListener('click', () => void this.handleUnlockStylingSlot());
+    });
+
+    root.querySelector('#closet-btn-recycle')?.addEventListener('click', () => {
+      void this.confirmLeave().then((ok) => {
+        if (ok) this.cb.onRecycle();
+      });
+    });
     root.querySelector('#closet-btn-reset')?.addEventListener('click', () => void this.handleClosetReset());
     root.querySelector('#sb-btn-save-outfit')?.addEventListener('click', () => {
       void this.handleSaveOutfit();
     });
+    if (this.majorTab === 'styling') this.startStylingPreviews();
   }
 
   private renderCreation(noticeHtml: string): void {
@@ -1615,11 +1865,14 @@ export class DressupController {
 
   private bindStageControls(): void {
     this.container?.querySelector('#sb-studio-back')?.addEventListener('click', () => {
-      if (this.returnToCloset && this.mode !== 'closet') {
-        void this.switchStudioTab('closet', false);
-      } else {
-        this.cb.onBack();
-      }
+      void this.confirmLeave().then((ok) => {
+        if (!ok) return;
+        if (this.returnToCloset && this.mode !== 'closet') {
+          void this.switchStudioTab('closet', false);
+        } else {
+          this.cb.onBack();
+        }
+      });
     });
     this.container?.querySelector('#sb-ctrl-flip')?.addEventListener('click', () => this.toggleFacing());
     this.container?.querySelector('#sb-ctrl-anim')?.addEventListener('click', () => this.toggleAnimation());

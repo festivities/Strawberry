@@ -127,14 +127,30 @@ export function choose(text: string, options: readonly string[]): Promise<number
       <button class="lp-btn lp-btn-white" value="-1">Close</button>
     </form>`;
   document.body.append(box);
-  box.addEventListener('click', (e) => e.target === box && !text && box.close('-1'));
   box.showModal();
-  return new Promise((resolve) =>
-    box.addEventListener('close', () => {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (raw: string) => {
+      if (settled) return;
+      settled = true;
+      if (box.open) box.close(raw);
       box.remove();
-      resolve(Number(box.returnValue || -1));
-    }),
-  );
+      resolve(Number(raw || -1));
+    };
+    box.addEventListener('click', (e) => {
+      if (e.target === box && !text) finish('-1');
+    });
+    box.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const by = (e as SubmitEvent).submitter;
+      finish(by instanceof HTMLButtonElement ? by.value : '-1');
+    });
+    box.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      finish('-1');
+    });
+    box.addEventListener('close', () => finish(box.returnValue || '-1'));
+  });
 }
 
 export type SavedNextChoice = 'camera' | 'diary' | 'close';

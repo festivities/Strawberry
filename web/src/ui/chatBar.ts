@@ -54,6 +54,37 @@ interface ChatBarOptions {
  * the last message that opens to the whole talk, and a yellow button that brings the field and the emote pictures.
  * It lives beside a scene's overlay, not in it, so drawing the overlay again never takes the player's field away.
  */
+/**
+ * QoL shortcut guard: returns true when pressing `Enter` in a live avatar scene (Square, Room Party, Circle Room)
+ * should open and focus the scene's `ChatBar` without interfering with dialogs, overlays, or focused controls.
+ */
+export function canOpenChatOnEnter(e: KeyboardEvent, root: HTMLElement): boolean {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.repeat) return false;
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
+  if (!root.isConnected || root.hidden || root.dataset.mode === 'keys') return false;
+  if (root.closest('[hidden], [inert]')) return false;
+  if (document.querySelector('dialog[open]')) return false;
+  const profile = document.getElementById('sb-profile-popup');
+  if (profile && !profile.hidden && profile.childElementCount > 0) return false;
+  const screens = document.getElementById('sb-screens');
+  if (screens && !screens.hidden && !screens.contains(root)) return false;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement) {
+    if (
+      active instanceof HTMLInputElement ||
+      active instanceof HTMLTextAreaElement ||
+      active instanceof HTMLSelectElement ||
+      active instanceof HTMLButtonElement ||
+      active instanceof HTMLAnchorElement ||
+      active.isContentEditable ||
+      active.matches('[role="button"], [role="menuitem"], [role="tab"], [role="textbox"]')
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export class ChatBar {
   readonly root = document.createElement('div');
   private readonly field: HTMLInputElement;
@@ -160,12 +191,22 @@ export class ChatBar {
     }, { signal: this.abort.signal, capture: true });
     document.addEventListener('keydown', (e) => {
       if (!this.root.isConnected) return this.abort.abort();
-      if (e.key !== 'Escape' || this.root.hidden) return;
-      if (document.querySelector('dialog[open]')) return;
-      if (this.root.dataset.mode) this.show(null);
-      else if (this.root.hasAttribute('data-tall')) setTall(false);
+      if (e.key === 'Escape') {
+        if (this.root.hidden || document.querySelector('dialog[open]')) return;
+        if (this.root.dataset.mode) this.show(null);
+        else if (this.root.hasAttribute('data-tall')) setTall(false);
+        return;
+      }
+      if (canOpenChatOnEnter(e, this.root)) {
+        e.preventDefault();
+        this.show('keys');
+      }
     }, { signal: this.abort.signal });
     this.lines([]);
+  }
+
+  destroy(): void {
+    this.abort.abort();
   }
 
   private show(mode: 'keys' | 'emotes' | null): void {

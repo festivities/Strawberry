@@ -194,6 +194,27 @@ export async function saveStyleSlot(
   });
 }
 
+export async function modifyStyleSlot(
+  slotId: number,
+  styleName: string,
+  items: Array<{ itemCode: string; inventorySeq: number }>,
+): Promise<StyleSlotListResponse> {
+  return cherryJson<StyleSlotListResponse>('/v4/style/slot/modify', {
+    method: 'POST',
+    body: JSON.stringify({ slotId, styleName, items }),
+  });
+}
+
+export async function purchaseStyleSlot(
+  coinUnit: string,
+  price: number,
+): Promise<StyleSlotListResponse & { balance?: number; balanceUnit?: string }> {
+  return cherryJson<StyleSlotListResponse & { balance?: number; balanceUnit?: string }>('/v4/style/slot/purchase', {
+    method: 'POST',
+    body: JSON.stringify({ coinUnit, price }),
+  });
+}
+
 export async function deleteStyleSlot(slotId: number): Promise<void> {
   await cherryJson(`/v4/style/slot/delete/${slotId}`, {
     method: 'POST',

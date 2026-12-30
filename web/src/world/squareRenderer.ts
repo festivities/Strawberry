@@ -23,6 +23,8 @@ export function themeMapSize(themeId: number): number {
 export interface SquareRendererCallbacks {
   onActorTap: (actor: IsoActor) => void;
   onWalk: (curPx: number, curPy: number, targetPx: number, targetPy: number, dir: Dir4) => void;
+  /** The local hero started an automatic random-idle animation (`BeginStateAction` 0x29d22cc). */
+  onAction?: (state: number, dir: Dir4) => void;
   /** The player reached a fishing spot or the bait shop they tapped. */
   onNpc?: (npc: SquareNpc) => void;
   /** The map is here, with its music if it has any. */
@@ -149,13 +151,14 @@ export class SquareRenderer extends IsoView {
 
   /** Those the player can still give a high five; the view keeps the list. */
   highFives: ReadonlySet<string> = new Set();
-  /** Tapped, and whether the server has been asked; until its answer the button turns. */
-  private readonly asked = new Map<string, boolean>();
+  /** Tapped, when it was tapped, and whether the server has been asked (`NaAniButton::AttachLoadingAni` 0x20c3af0). */
+  private readonly asked = new Map<string, { sent: boolean; touchedAt: number }>();
 
   /** Goes to stand beside a player, then asks for the high five [S] `NaLogicWorldMap::TouchedHifiveAniButton` 0x18eeca8. */
   highFive(aid: string): void {
     const [me, other] = [this.actors.get(this.localAid), this.actors.get(aid)];
     if (!me || !other || this.asked.has(aid)) return;
+    const touchedAt = performance.now();
     const t = this.pxTile(other.px, other.py);
     const blocked = this.blockedNow();
     for (const a of this.actors.values()) if (a !== me) blocked.add(tileKey(Math.round(this.pxTile(a.px, a.py).tx), Math.round(this.pxTile(a.px, a.py).ty)));
@@ -163,14 +166,14 @@ export class SquareRenderer extends IsoView {
     const beside = BESIDE.map(([x, y]) => (right ? { tx: t.tx + 2 + x, ty: t.ty - 2 + y } : { tx: t.tx - 2 + y, ty: t.ty + 2 + x }))
       .find((c) => !blocked.has(tileKey(Math.round(c.tx), Math.round(c.ty))));
     this.walkTo(beside ? this.tilePx(beside.tx, beside.ty) : other, () => {
-      this.asked.set(aid, true);
+      this.asked.set(aid, { sent: true, touchedAt });
       this.cb.onHighFive?.(aid);
     }, other);
-    if (!this.asked.has(aid)) this.asked.set(aid, false);
+    if (!this.asked.has(aid)) this.asked.set(aid, { sent: false, touchedAt });
   }
 
   override walkTo(target: WorldPoint, onArrive?: () => void, over?: WorldPoint): void {
-    for (const [aid, sent] of this.asked) if (!sent) this.asked.delete(aid); // on the way to somebody, and now elsewhere
+    for (const [aid, state] of this.asked) if (!state.sent) this.asked.delete(aid); // `ClearHifiveMeetState` 0x1869ed0
     super.walkTo(target, onArrive, over);
   }
 
@@ -186,20 +189,34 @@ export class SquareRenderer extends IsoView {
     }
   }
 
+  /**
+   * 1:1 `NaLogicWorldMap::ShowHifiveAniButton` (0x18760f4) + `NaAniButton::AttachLoadingAni` (0x20c3af0 [S]):
+   * the High Five bubble stays visible with its tap squeeze bounce while `19_prograss` spins on top of it.
+   */
   private drawHighFives(ctx: CanvasRenderingContext2D, now: number): void {
-    const busy = (a?: IsoActor) => !a || (a.pose && !a.seat);
+    const busy = (a?: IsoActor) => !a || Boolean(a.pose && !a.seat && !a.pose.cancelOnMove);
     if (busy(this.actors.get(this.localAid))) return;
     const size = this.scale / this.zoom; // the same on the screen however far the map is
+    const symbol = HIGH_FIVE[this.theme] ?? '01_h_five_r';
     for (const aid of this.highFives) {
       const actor = this.actors.get(aid);
       if (!actor || busy(actor)) continue;
-      if (this.asked.has(aid)) this.drawAniButton(ctx, this.icons, '19_prograss', now, actor, size);
-      else {
-        this.drawAniButton(ctx, this.signs, HIGH_FIVE[this.theme] ?? '01_h_five_r', now, actor, size, () => {
-          soundEngine.playSfx('click');
-          this.highFive(aid);
-        });
-      }
+      const pending = this.asked.get(aid);
+      this.drawAniButton(
+        ctx,
+        this.signs,
+        symbol,
+        now,
+        actor,
+        size,
+        pending
+          ? undefined
+          : () => {
+              soundEngine.playSfx('click');
+              this.highFive(aid);
+            },
+        pending ? { touchedAt: pending.touchedAt, loading: { set: this.icons, startedAt: pending.touchedAt } } : undefined,
+      );
     }
   }
 
@@ -322,9 +339,13 @@ export class SquareRenderer extends IsoView {
     }, over);
   }
 
+  protected override onHeroRandomIdle(state: number, dir: Dir4): void {
+    this.cb.onAction?.(state, dir);
+  }
+
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
     const me = this.actors.get(this.localAid);
-    if (me?.pose && !me.seat) return undefined; // fishing
+    if (me?.pose && !me.seat && !me.pose.cancelOnMove) return undefined; // fishing
     if (o.code === SQUARE_GEM && this.cb.onGem) {
       const open = this.cb.onGem;
       const c = this.tilePx(o.tx, o.ty);
@@ -388,7 +409,8 @@ export class SquareRenderer extends IsoView {
     ctx.rotate(((ball.turn + spin) * Math.PI) / 180);
     ctx.drawImage(img, -25.5 * scale, -25.5 * scale, 51 * scale, 51 * scale);
     ctx.restore();
-    if (ball.kick || this.actors.get(this.localAid)?.pose) return;
+    const localPose = this.actors.get(this.localAid)?.pose;
+    if (ball.kick || (localPose && !localPose.cancelOnMove)) return;
     const reach = BALL_REACH * scale;
     this.addHitBox(p.x - reach, p.y - reach, 2 * reach, 2 * reach, () => {
       this.walkTo(ball, () => {
@@ -445,7 +467,8 @@ export class SquareRenderer extends IsoView {
       const img = n.kind === NPC_EXCHANGE ? uiImage('fishing_exchangeoffice_fishcoin_m') : marker();
       const p = this.toScreen(n.px, n.py);
       if (!img || p.x < -size || p.x > this.width + size || p.y < 0 || p.y > this.height + 80) continue;
-      if (this.actors.get(this.localAid)?.pose) continue;
+      const localPose = this.actors.get(this.localAid)?.pose;
+      if (localPose && !localPose.cancelOnMove) continue;
       const y = p.y - 34 - 14 * (1 + Math.sin(now / 320) * 0.2);
       ctx.drawImage(img, p.x - size / 2, y - size / 2, size, size);
       this.addHitBox(p.x - 24, y - 24, 48, 48, () => this.approach(n));

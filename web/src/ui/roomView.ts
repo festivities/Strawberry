@@ -34,6 +34,7 @@ import {
   type PartyMemberInfo,
 } from '../net/roomPartyWs';
 import { REL_FRIENDS, fetchFriendsSync, fetchProfile, sendHeart, type BuddyEntry } from '../net/socialApi';
+import { resolveAssetUrl } from '../net/urls';
 import { ChatBar } from './chatBar';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, badge, choose, errorText, esc, icon, keepFocus, tell } from './dom';
 import { bindHScrollStrip, hscrollChromeHtml, roomEditFillerCount } from './hscroll';
@@ -194,6 +195,9 @@ export class RoomController {
         onDoor: () => this.deps.onGarden(this.hostAid || this.selfAid, this.hostName),
         onLocalWalk: (move) => {
           this.party?.sendMove(move);
+        },
+        onAction: (action, dir) => {
+          this.party?.sendAction(action, dir);
         },
         onPetWalk: (move) => this.party?.sendPetMove(move),
         onPetPose: (id, clip, dir) => this.party?.sendPetPose(id, clip, dir),
@@ -540,7 +544,8 @@ export class RoomController {
         if (!(await saveRoomLayout(buildRoomSavePayload(this.savedLayout, l)))) return void tell('Please try again later.');
         this.savedLayout = cloneLayout(l);
       }
-      if (!(await saveRoomPreset(slot, l))) return void tell('Unable to save to Quick Picks. \nPlease wait a moment before trying again.');
+      const thumbnail = this.renderer.capturePresetThumbnail();
+      if (!(await saveRoomPreset(slot, l, thumbnail))) return void tell('Unable to save to Quick Picks. \nPlease wait a moment before trying again.');
       soundEngine.playSfx('save');
       this.presets = (await fetchRoomPresets()).slots;
       this.showPanel(null);
@@ -947,8 +952,8 @@ export class RoomController {
         <div class="lp-presets" data-keep="edit-presets">
           ${Array.from({ length: 9 }, (_, i) => {
             const slot = this.presets.find((s) => s.presetSeq === i + 1);
-            const shot = slot?.representImagePath;
-            return `<div><button type="button" data-preset="${i + 1}" data-full="${Boolean(slot)}" aria-label="Presets ${i + 1}"><b>${i + 1}</b>${slot ? (shot ? art(`/${shot.replace(/^\//, '')}`) : `<span>${slot.tileSize}×${slot.tileSize}</span>`) : ui('roomedit_preset_empty')}</button>${slot ? `<button class="lp-preset-x" type="button" data-preset-x="${i + 1}" aria-label="Delete ${i + 1}">${ui('roomedit_preset_btn_delete')}</button>` : ''}</div>`;
+            const shot = slot?.representImagePath ? resolveAssetUrl(slot.representImagePath, '') : '';
+            return `<div><button type="button" data-preset="${i + 1}" data-full="${Boolean(slot)}" aria-label="Presets ${i + 1}"><b>${i + 1}</b>${slot ? (shot ? art(shot) : `<span>${slot.tileSize}×${slot.tileSize}</span>`) : ui('roomedit_preset_empty')}</button>${slot ? `<button class="lp-preset-x" type="button" data-preset-x="${i + 1}" aria-label="Delete ${i + 1}">${ui('roomedit_preset_btn_delete')}</button>` : ''}</div>`;
           }).join('')}
         </div>`;
     }
@@ -973,7 +978,10 @@ export class RoomController {
   private renderOverlay(): void {
     const host = this.container?.querySelector<HTMLElement>('#sb-room-overlay');
     if (host) keepFocus(host, () => this.drawOverlay(host));
-    if (this.chat) this.chat.root.hidden = this.partyStatus !== 'live' || this.editMode;
+    if (this.chat) {
+      this.chat.root.hidden =
+        this.partyStatus !== 'live' || this.editMode || this.visitModalOpen || this.inviteModalOpen;
+    }
   }
 
   private drawOverlay(host: HTMLElement): void {

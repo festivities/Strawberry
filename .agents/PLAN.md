@@ -88,6 +88,13 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` grants currencies/tickets.
 - For shared links use `lab-links.ps1` (`cherry-links.exe` / `data-links`).
 
+### HANDOFF ACCEPTED — 2026-12-31, 02:35 (`44bc53d` clean)
+
+- **Context read:** `.agents/{AGENTS,PLAN,CONTRACT,REFERENCE,MASTERPROMPT}.md` and top of `HISTORY.md`.
+- **Git & hygiene verified:** `main` = `origin/main` at `44bc53d`, working tree clean; `.opencode/line-play-artifacts` confirmed ignored by `.gitignore:17`. Cherry and Raspberry untouched (read-only).
+- **Charlotte check:** `tab-2` holds the owner's authenticated session (`LINE REPLAY`), explicitly offered by the owner for read-only cross-reference if needed.
+- **Next:** Investigate and reconstruct 1:1 from `libgame.so` + `.plist` layouts the 8 items requested by the owner (Closet Styling tab avatar preview, High Five bubble tap visual, 1:1 chat message avatars, Enter key to chat in live avatar rooms, Circles UI 1:1 alignment & layout, Garden buttons sign-in animation, unsaved-changes leave prompts in Closet/Fashion Shop/other shops, and Garden Mailbox NPC new-mail bubble).
+
 ---
 
 ## State of the Client (2026-12-29)
@@ -126,7 +133,7 @@ Measured: 150 walking players = at most 92 MB and about 12 % of one core for the
 - **Start screen (2026-12-29):** plain white name on a deeper sky, no outline; "Dress up, hang out, make friends." above the button. The text of the link preview stays as it is and does not say "fan-run"; its picture is the owner's own banner on the server.
 - **Left out on purpose:** VIP, Charge, Notices, LINE Official Account, "Cherry's Special Lesson", "Cherry's Tips", Story and Select in the shop, "Visit Gardens", the "My Garden" title. 1:1 chat is text only, as in the original.
 - **The Riding Pet Race stays hidden** until the owner has found its Square. It opens from an NPC `0x3010035` with event 4.
-- Order NEWS, then QUEST. A tap on the gramophone does nothing. No bubbles over the Garden's things, **except the Footprint Pad** (owner, 2026-12-29).
+- Order NEWS, then QUEST. A tap on the gramophone does nothing. No bubbles over the Garden's things, **except the Footprint Pad** (owner, 2026-12-29) and **the Mailbox NPC new-mail bubble** (`23_n_icon`, owner, 2026-12-31).
 - **Never open the reference screenshots and recordings** in the archives (AGENTS).
 - Many sign-ins of the app from few addresses are players trading Hearts, not a fault to chase.
 - Work directly without subagents unless the owner says otherwise. Commit, push and deploy only when asked, each time.
