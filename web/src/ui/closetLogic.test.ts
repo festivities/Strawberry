@@ -9,13 +9,18 @@ import {
   closetEquipPriority,
   closetFillerCount,
   closetSubTabs,
+  FASHION_RESET_OPTIONS,
+  fashionUndressedCodes,
   filterClosetItems,
   filterMakeupItems,
   makeupEquipPriority,
   makeupSubTabs,
   restoreOriginalFace,
+  restoreSavedCloset,
   sortStyleSlots,
+  stripUnownedBaseCodes,
   toggleClosetEquip,
+  withPreviewBase,
 } from './closetLogic';
 
 const inv = (code: string, seq: number, dyeType = 0): ClosetInventoryItem => ({
@@ -176,5 +181,36 @@ describe('1:1 Closet / Makeup / Wearing / Styling logic', () => {
     expect(sortStyleSlots(slots, 'newest').map((s) => s.slotId)).toEqual([3, 2, 1]);
     expect(sortStyleSlots(slots, 'oldest').map((s) => s.slotId)).toEqual([1, 2, 3]);
     expect(sortStyleSlots(slots, 'favorite').map((s) => s.slotId)).toEqual([2, 3, 1]);
+  });
+
+  it('implements 1:1 Fashion Shop reset options, undressed baselines, preview base hair/fur, and tab-scoped Closet restore', () => {
+    expect(FASHION_RESET_OPTIONS).toEqual(['Restore last saved version', 'Remove all hair and clothes']);
+
+    // Fashion Shop DefaultAvatarSet (0x170ada0): human keeps HE/EB/EY/NO/MO, animal keeps EY/NO/MO only.
+    const humanOutfit = ['CUHE00001', 'CUEB00001', 'CUEY00001', 'CUNO00001', 'CUMO00001', 'CUHA00099', 'CUTO00099', 'CUON00001'];
+    expect(fashionUndressedCodes(humanOutfit, false)).toEqual(['CUHE00001', 'CUEB00001', 'CUEY00001', 'CUNO00001', 'CUMO00001']);
+
+    const animalOutfit = ['CAFA00099', 'CAEA00001', 'CATL00001', 'CAEY00001', 'CANO00001', 'CAMO00001', 'CATO00099'];
+    expect(fashionUndressedCodes(animalOutfit, true)).toEqual(['CAEY00001', 'CANO00001', 'CAMO00001']);
+
+    // Base hair / fur preview fallback (InitAvatarBaseItem 0x29a7f84 / _FillEquipBaseSlot 0x29b0728).
+    expect(withPreviewBase(['CUHE00001'], 'FEMALE')).toEqual(['CUHE00001', 'CUHA00004']);
+    expect(withPreviewBase(['CUHE00001'], 'MALE')).toEqual(['CUHE00001', 'CUHA00001']);
+    expect(withPreviewBase(['CAEY00001'], 'ANIMAL')).toEqual(['CAEY00001', 'CAFA0005O']);
+    // Does not duplicate when hair or animal head is already worn.
+    expect(withPreviewBase(['CUHE00001', 'CUHA00099'], 'FEMALE')).toEqual(['CUHE00001', 'CUHA00099']);
+    expect(withPreviewBase(['CAEY00001', 'CAFA00099'], 'ANIMAL')).toEqual(['CAEY00001', 'CAFA00099']);
+
+    // Synthetic unowned base codes injected by Cherry AppearanceItemCodes are stripped from inventory/Wearing.
+    const withSynth = ['CUHE00001', 'CUTO0011X', 'CUPA000LO', 'CUSH0009Q', 'CUHA00004', 'CUTO00099'];
+    expect(stripUnownedBaseCodes(withSynth, [inv('CUTO00099', 1)])).toEqual(['CUHE00001', 'CUTO00099']);
+    expect(buildWearingClosetList(withSynth, [inv('CUTO00099', 1)]).map((r) => r.itemCode)).toEqual(['CUTO00099']);
+
+    // Tab-scoped Closet Restore last saved version (NaClosetLayer::ResetAvatar 0x2046d2c).
+    const saved = ['CUHE00001', 'CUEY00001', 'CUHA00010', 'CUTO00010'];
+    const edited = ['CUHE00001', 'CUEY00099', 'CUHA00020', 'CUON00020'];
+    expect(restoreSavedCloset(edited, saved, 'closet')).toEqual(['CUHE00001', 'CUEY00099', 'CUHA00010', 'CUTO00010']);
+    expect(restoreSavedCloset(edited, saved, 'makeup')).toEqual(['CUHA00020', 'CUON00020', 'CUHE00001', 'CUEY00001']);
+    expect(restoreSavedCloset(edited, saved, 'styling')).toEqual(saved);
   });
 });

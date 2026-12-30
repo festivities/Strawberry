@@ -409,10 +409,11 @@ p {
   bottom: calc(3 * var(--pt));
   left: 50%;
   display: flex;
+  align-items: center;
   justify-content: center;
   min-width: calc(48.5 * var(--pt));
   height: calc(22 * var(--pt));
-  padding: 0 calc(6 * var(--pt));
+  padding: 0 calc(5.5 * var(--pt));
   transform: translateX(-50%);
 }
 
@@ -420,19 +421,23 @@ p {
   content: '';
   position: absolute;
   inset: 0;
-  border-style: solid;
-  border-width: 0 calc(12 * var(--pt));
-  border-image: url('/ui_assets/UIImage_hd/homenew_profile_counting_bg.png') 0 24 fill / 0 calc(12 * var(--pt)) stretch;
+  border: 0 solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/homenew_profile_counting_bg.png') 0 25 fill / 0 calc(13 * var(--pt)) stretch;
 }
 
-/* One picture holds the ten digits. */
+/* 1:1 HomeNew.plist VISIT_COUNTING_NUM #616: overlapPixel = 5.0 pt, posY = +1.5 pt, 9,999+ cap (`arts::CImageNumber` 0x2b4ca98). */
 .lp-prints i {
   position: relative;
   flex: none;
   width: calc(10 * var(--pt));
   height: 100%;
-  margin: 0 calc(-0.75 * var(--pt));
+  margin-right: calc(-5 * var(--pt));
+  transform: translateY(calc(-1.5 * var(--pt)));
   background: url('/ui_assets/UIImage_hd/homenew_profile_counting_num.png') calc(-10 * var(--n) * var(--pt)) 0 / calc(100 * var(--pt)) 100% no-repeat;
+}
+
+.lp-prints i:last-child {
+  margin-right: 0;
 }
 
 .lp-prints i[data-n='c'] {
@@ -443,6 +448,11 @@ p {
 .lp-prints i[data-n='f'] {
   width: calc(12 * var(--pt));
   background: url('/ui_assets/UIImage_hd/homenew_profile_counting_icon.png') center / 100% 100%;
+}
+
+.lp-prints i[data-n='p'] {
+  width: calc(9 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/homenew_profile_counting_plus.png') center / 100% 100%;
 }
 
 .lp-hud-warn {
@@ -4955,16 +4965,66 @@ button.lp-row {
   white-space: nowrap;
 }
 
-/* Shop search, and an item's name while the mouse is on its tile. */
+/* Shop search + sort toggle, and an item's name while the mouse is on its tile. */
+.lp-shop-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 20px);
+  margin: 10px 10px 0;
+}
+
+.sb-studio-scroll > .lp-shop-tools {
+  width: 100%;
+  margin: 0;
+}
+
 .lp-shop-search {
   flex: none;
   width: calc(100% - 20px);
   margin: 10px 10px 0;
 }
 
+.lp-shop-tools > .lp-shop-search {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+}
+
 .sb-studio-scroll > .lp-shop-search {
   width: 100%;
   margin: 0;
+}
+
+.lp-shop-sort {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #d5d0cc;
+  border-radius: 13px;
+  background: #fff;
+  color: #4a3f3c;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+}
+
+.lp-shop-sort[data-sort='desc'] {
+  border-color: var(--coral);
+  background: #fff4f6;
+  color: #c2354e;
+}
+
+.lp-shop-sort:active {
+  transform: translateY(1px);
 }
 
 .lp-shop-tile {
@@ -8290,9 +8350,9 @@ button.lp-set-row:active {
   place-items: center;
   min-width: calc(27 * var(--pt));
   height: calc(24 * var(--pt));
+  padding: 0 calc(6 * var(--pt));
   border: 0 solid transparent;
-  border-width: 0 12px;
-  border-image: url('/ui_assets/UIImage_hd/recycle_num_bg.png') 0 26 fill / 0 12px stretch;
+  border-image: url('/ui_assets/UIImage_hd/recycle_num_bg.png') 0 26 fill / 0 calc(13 * var(--pt)) stretch;
   font-size: calc(10 * var(--pt));
   text-shadow: none;
 }
@@ -10503,6 +10563,107 @@ button.lp-set-row:active {
   color: rgb(32, 32, 32);
   font-size: calc(19 * var(--pt));
   font-weight: 700;
+}
+
+/* 1:1 NaProfileSaveAndDiarySharePopup (`profile_avatar_background_popup.plist`) */
+.lp-saved-pop {
+  box-sizing: border-box;
+  position: relative;
+  width: calc(300 * var(--pt));
+  max-width: calc(100vw - 20px);
+  min-height: calc(215 * var(--pt));
+  margin: auto;
+  padding: calc(37.5 * var(--pt)) calc(5 * var(--pt));
+  border: 0 solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/common_bg_popup.png') 39 fill / calc(20 * var(--pt)) stretch;
+  background: transparent;
+  outline: none;
+}
+
+.lp-saved-pop::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.lp-saved-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.lp-saved-x {
+  position: absolute;
+  top: calc(5 * var(--pt));
+  right: calc(5 * var(--pt));
+  display: grid;
+  place-items: center;
+  width: calc(30 * var(--pt));
+  height: calc(30 * var(--pt));
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.lp-saved-x img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lp-saved-msg {
+  width: min(100%, calc(290 * var(--pt)));
+  margin: 0 0 calc(10 * var(--pt));
+  color: #000;
+  font-size: calc(16 * var(--pt));
+  font-weight: 400;
+  line-height: 1.25;
+  white-space: pre-line;
+}
+
+.lp-saved-actions {
+  display: grid;
+  gap: calc(7 * var(--pt));
+}
+
+.lp-saved-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: calc(168 * var(--pt));
+  height: calc(42 * var(--pt));
+  padding: 0 calc(8 * var(--pt)) calc(2 * var(--pt));
+  border: 0 solid transparent;
+  background: transparent;
+  color: #fff;
+  font-size: calc(16 * var(--pt));
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lp-saved-btn-camera {
+  border-image: url('/ui_assets/UIImage_hd/profile_btn_go_camera.png') 39 28 fill / calc(19.5 * var(--pt)) calc(14 * var(--pt)) stretch;
+}
+
+.lp-saved-btn-diary {
+  border-image: url('/ui_assets/UIImage_hd/profile_btn_go_share_diary.png') 39 28 fill / calc(19.5 * var(--pt)) calc(14 * var(--pt)) stretch;
+}
+
+.lp-saved-btn:active {
+  filter: brightness(0.95);
+  transform: translateY(1px);
+}
+
+.lp-saved-btn:focus-visible,
+.lp-saved-x:focus-visible {
+  outline: 2px solid rgba(0, 188, 226, 0.75);
+  outline-offset: 2px;
+  border-radius: calc(14 * var(--pt));
 }
 
 .lp-busy {
@@ -14506,8 +14667,8 @@ button.lp-set-row:active {
   left: 24px;
   min-width: 17px;
   height: 16px;
+  padding: 0 4px;
   border: 0 solid transparent;
-  border-width: 0 8px;
   border-image: url('/ui_assets/UIImage_hd/news_notice_numbg.png') 0 16 fill / 0 8px stretch;
   color: #fff;
   font-size: 9px;

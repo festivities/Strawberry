@@ -5,6 +5,7 @@
  * `CButtonHandler` 0x2078b80) and `Closet.plist` / `ClosetCell.plist`.
  */
 
+import { BASE_HEAD_ITEM, NATIVE_BASE_CODES } from '../avatar/colors';
 import { equip, type Places } from '../avatar/equip';
 import { itemSlot } from '../avatar/itemcode';
 import type { ClosetInventoryItem, StyleSlot } from '../net/avatarApi';
@@ -38,6 +39,12 @@ export const CLOSET_RESET_OPTIONS: Readonly<Record<ClosetMajorTab, readonly [str
   makeup: ['Restore last saved version', "your avatar's original face"],
   styling: ['Restore last saved version', 'Take off all items'],
 };
+
+/** [S] `NaFashionShopLayer::CButtonHandler` 0x173f130 case 506 (strings 1117, 1116). */
+export const FASHION_RESET_OPTIONS: readonly [string, string] = [
+  'Restore last saved version',
+  'Remove all hair and clothes',
+];
 
 const MAKEUP_SLOTS = new Set(['HE', 'EB', 'EY', 'NO', 'MO']);
 const ANIMAL_MAKEUP_SLOTS = new Set(['EY', 'NO', 'MO']);
@@ -182,6 +189,7 @@ export function buildWearingClosetList(
   const rows: ClosetInventoryItem[] = [];
   for (const code of equippedCodes) {
     if (!isClosetItemCode(code) || seen.has(code)) continue;
+    if (NATIVE_BASE_CODES.has(code) && !byCode.has(code)) continue;
     seen.add(code);
     rows.push(
       byCode.get(code) ?? {
@@ -285,6 +293,59 @@ export function restoreOriginalFace(
   const basicBySlot = new Map(basicFaceCodes.map((c) => [itemSlot(c), c]));
   const kept = worn.filter((c) => !basicBySlot.has(itemSlot(c)));
   return [...kept, ...basicBySlot.values()];
+}
+
+/**
+ * 1:1 tab-scoped `"Restore last saved version"` (`NaClosetLayer::ResetAvatar(false)` 0x2046d2c [S]):
+ * - Closet tab restores saved clothes/hair while keeping unsaved Makeup changes.
+ * - Makeup tab restores saved Makeup slots while keeping unsaved Closet changes.
+ * - Styling tab restores the entire saved outfit.
+ */
+export function restoreSavedCloset(
+  current: readonly string[],
+  saved: readonly string[],
+  majorTab: ClosetMajorTab,
+): string[] {
+  if (majorTab === 'styling') return [...saved];
+  const keepCurrent =
+    majorTab === 'closet'
+      ? current.filter((c) => MAKEUP_SLOTS.has(itemSlot(c)))
+      : current.filter((c) => !MAKEUP_SLOTS.has(itemSlot(c)));
+  const fromSaved =
+    majorTab === 'closet'
+      ? saved.filter((c) => !MAKEUP_SLOTS.has(itemSlot(c)))
+      : saved.filter((c) => MAKEUP_SLOTS.has(itemSlot(c)));
+  return [...new Set([...keepCurrent, ...fromSaved])];
+}
+
+/**
+ * 1:1 Fashion Shop `"Remove all hair and clothes"` baseline (`NaFashionShopLayer::DefaultAvatarSet` 0x170ada0 [S]):
+ * strips clothes, hair (and animal fur/ears/tail), leaving only custom face slots (`HE/EB/EY/NO/MO` human, `EY/NO/MO` animal).
+ */
+export function fashionUndressedCodes(codes: readonly string[], animal: boolean): string[] {
+  const keep = animal ? ANIMAL_MAKEUP_SLOTS : MAKEUP_SLOTS;
+  return codes.filter((c) => keep.has(itemSlot(c)));
+}
+
+/**
+ * Fills the native base hair (`CUHA00001`/`CUHA00004`) or animal base fur (`CAFA0005O`) for live preview rendering
+ * when the head/hair slot is empty (`AvAvatar::_FillEquipBaseSlot` 0x29b0728, `InitAvatarBaseItem` 0x29a7f84 [S]).
+ */
+export function withPreviewBase(codes: readonly string[], gender?: string): string[] {
+  const norm = (gender ?? 'FEMALE').toUpperCase();
+  const key: 'MALE' | 'FEMALE' | 'ANIMAL' = norm === 'ANIMAL' ? 'ANIMAL' : norm === 'MALE' ? 'MALE' : 'FEMALE';
+  const needSlot = key === 'ANIMAL' ? 'FA' : 'HA';
+  if (codes.some((c) => itemSlot(c) === needSlot)) return [...codes];
+  return [...codes, BASE_HEAD_ITEM[key]];
+}
+
+/** Strips synthetic unowned native base items injected by Cherry's `AppearanceItemCodes` for rendering. */
+export function stripUnownedBaseCodes(
+  codes: readonly string[],
+  inventory: readonly Pick<ClosetInventoryItem, 'itemCode'>[],
+): string[] {
+  const owned = new Set(inventory.map((i) => i.itemCode));
+  return codes.filter((c) => !NATIVE_BASE_CODES.has(c) || owned.has(c));
 }
 
 /** Styling tab sort order (`Closet.plist` `CATEGORY_03`: Newest / Oldest / Favorites). */

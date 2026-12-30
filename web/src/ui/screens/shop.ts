@@ -91,8 +91,30 @@ async function purchase(host: ScreenHost, rows: ShopRow[], buy: () => Promise<un
   return true;
 }
 
+export type ShopOrder = 'asc' | 'desc';
+
+/** Applies ascending (catalog default) or descending (reversed) order without mutating `rows`. */
+export function orderRows<T>(rows: readonly T[], order: ShopOrder): T[] {
+  return order === 'desc' ? [...rows].reverse() : [...rows];
+}
+
 export const searchBox = (value = '', id = ''): string =>
   `<input class="sb-input lp-shop-search" ${id && `id="${id}"`} type="search" enterkeyhint="search" maxlength="60" placeholder="Search" aria-label="Search" value="${esc(value)}" />`;
+
+/** Compact shop toolbar: search box paired with an ascending/descending order toggle. */
+export function shopToolsHtml(value = '', order: ShopOrder = 'asc', searchId = ''): string {
+  const desc = order === 'desc';
+  return `<div class="lp-shop-tools">${searchBox(value, searchId)}<button class="lp-shop-sort" type="button" data-shop-sort data-sort="${order}" aria-label="Sort order: ${desc ? 'Descending' : 'Ascending'}" title="Switch to ${desc ? 'ascending' : 'descending'} order">${desc ? '↓ Desc' : '↑ Asc'}</button></div>`;
+}
+
+/** Updates a shop sort button's label and attributes in place after toggling order. */
+export function syncSortButton(btn: HTMLButtonElement, order: ShopOrder): void {
+  const desc = order === 'desc';
+  btn.dataset.sort = order;
+  btn.textContent = desc ? '↓ Desc' : '↑ Asc';
+  btn.setAttribute('aria-label', `Sort order: ${desc ? 'Descending' : 'Ascending'}`);
+  btn.setAttribute('title', `Switch to ${desc ? 'ascending' : 'descending'} order`);
+}
 
 /** Calls `run` with the text once typing pauses; a word still being composed waits. */
 export function onSearch(input: HTMLInputElement, run: (query: string) => void): void {
@@ -126,7 +148,7 @@ export function createTileShopLoader(
 }
 
 /** A shop with tabs of tiles that are bought one at a time; the search looks through every tab. */
-function tileShop(
+export function tileShop(
   title: string,
   tabList: ReadonlyArray<readonly [string, string]>,
   load: (tab: string) => Promise<ShopRow[]>,
@@ -134,35 +156,107 @@ function tileShop(
   look = 'lp-theme-navy',
 ): Screen {
   const loader = createTileShopLoader(tabList, load);
+  /** Remembered while another screen (e.g. Gift Send or Minipet Book) temporarily covers this shop. */
+  let saved: { tab: string; query: string; order: ShopOrder; shown: number; scrollTop: number } | null = null;
+  let currentBody: HTMLElement | null = null;
+  let currentTab = '';
+  let currentQuery = '';
+  let currentOrder: ShopOrder = 'asc';
+  let currentShown = 48;
+
   return {
     title,
     look,
+    hide(gone) {
+      if (gone) {
+        saved = null;
+      } else if (currentBody) {
+        saved = {
+          tab: currentTab,
+          query: currentQuery,
+          order: currentOrder,
+          shown: currentShown,
+          scrollTop: currentBody.scrollTop,
+        };
+      }
+      currentBody = null;
+    },
     async draw(body, host) {
-      body.innerHTML = `${searchBox()}<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>`;
-      const [box, bar, grid] = [...body.children] as [HTMLInputElement, HTMLElement, HTMLElement];
+      const restore = saved;
+      saved = null;
+      currentBody = body;
+      currentQuery = restore?.query ?? '';
+      currentOrder = restore?.order ?? 'asc';
+      currentShown = restore?.shown ?? 48;
+      body.innerHTML = `${shopToolsHtml(currentQuery, currentOrder)}<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>`;
+      const [tools, bar, grid] = [...body.children] as [HTMLElement, HTMLElement, HTMLElement];
+      const box = tools.querySelector<HTMLInputElement>('.lp-shop-search')!;
+      const sortBtn = tools.querySelector<HTMLButtonElement>('[data-shop-sort]');
       const aid = () => host.game.aid();
       let turn = 0;
-      const fill = async (rows: () => Promise<readonly ShopRow[]>, empty?: string) => {
+      const fill = async (rows: () => Promise<readonly ShopRow[]>, empty?: string, initialCount = 48, restoreTop = 0) => {
         const mine = ++turn;
         grid.innerHTML = '<div class="sb-empty">Loading</div>';
         try {
-          const list = await rows();
-          if (mine === turn) pagedGrid(grid, list, (r) => shopTile(r, host.game.cdnHost()), (r) => void onTap(r, host), empty);
+          const list = orderRows(await rows(), currentOrder);
+          if (mine !== turn) return;
+          pagedGrid(
+            grid,
+            list,
+            (r) => shopTile(r, host.game.cdnHost()),
+            (r) => void onTap(r, host),
+            empty,
+            (n) => {
+              currentShown = n;
+            },
+            initialCount,
+          );
+          if (restoreTop > 0) body.scrollTop = restoreTop;
         } catch (err) {
           if (mine === turn) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
         }
       };
-      let tab = '';
-      tabs(bar, tabList, (id) => {
-        tab = id;
-        void fill(() => loader.tab(id, aid()));
+      const loadActive = () => {
+        currentShown = 48;
+        body.scrollTop = 0;
+        if (!currentQuery) return fill(() => loader.tab(currentTab, aid()));
+        return fill(() => loader.search(currentQuery, aid()), 'No results found.');
+      };
+      let initial = restore;
+      let firstLoad: Promise<void> = Promise.resolve();
+      tabs(
+        bar,
+        tabList,
+        (id) => {
+          currentTab = id;
+          if (initial) {
+            const snap = initial;
+            initial = null;
+            if (snap.query) {
+              bar.hidden = true;
+              firstLoad = fill(() => loader.search(snap.query, aid()), 'No results found.', snap.shown, snap.scrollTop);
+            } else {
+              firstLoad = fill(() => loader.tab(id, aid()), undefined, snap.shown, snap.scrollTop);
+            }
+            return;
+          }
+          currentShown = 48;
+          firstLoad = fill(() => loader.tab(id, aid()));
+        },
+        restore?.tab,
+      );
+      bar.hidden = Boolean(currentQuery) || tabList.length < 2;
+      sortBtn?.addEventListener('click', () => {
+        currentOrder = currentOrder === 'asc' ? 'desc' : 'asc';
+        syncSortButton(sortBtn, currentOrder);
+        void loadActive();
       });
-      bar.hidden = tabList.length < 2;
       onSearch(box, (query) => {
+        currentQuery = query;
         bar.hidden = Boolean(query) || tabList.length < 2;
-        if (!query) void fill(() => loader.tab(tab, aid()));
-        else void fill(() => loader.search(query, aid()), 'No results found.');
+        void loadActive();
       });
+      await firstLoad;
     },
   };
 }
@@ -205,17 +299,21 @@ const petTiles = tileShop(
       await tell('Item already purchased.');
       return;
     }
-    await purchase(host, [r], () => buyRows('interior', [r]), 'Purchase complete!\nTry placing a pet item in your room and call over your new furry friend.');
+    if (await purchase(host, [r], () => buyRows('interior', [r]), 'Purchase complete!\nTry placing a pet item in your room and call over your new furry friend.')) {
+      r.existInven = true;
+    }
   },
 );
 
 export const petShop: Screen = {
   title: petTiles.title,
   look: 'lp-theme-navy',
+  hide: (gone, host) => petTiles.hide?.(gone, host),
   draw(body, host) {
-    void petTiles.draw(body, host);
+    const done = petTiles.draw(body, host);
     body.insertAdjacentHTML('afterbegin', '<button class="lp-bar" type="button" data-book><span>Minipet Book</span></button>');
     body.querySelector('[data-book]')!.addEventListener('click', () => host.open(petBookScreen));
+    return done;
   },
 };
 
@@ -235,12 +333,14 @@ export const petBookScreen: Screen = {
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-petbook"></div>';
     const [bar, grid] = [...body.children] as HTMLElement[];
     let current = '';
-    const show = async (kind: string) => {
+    const show = async (kind: string, keepScroll = false) => {
       current = kind;
-      grid.innerHTML = '<div class="sb-empty">Loading</div>';
+      if (!keepScroll) grid.innerHTML = '<div class="sb-empty">Loading</div>';
       try {
         const rows = await petBook(kind);
         if (current !== kind) return;
+        const bodyTop = keepScroll ? body.scrollTop : 0;
+        const gridTop = keepScroll ? grid.scrollTop : 0;
         const own = (p: PetSpecies) => p.petId !== '0';
         grid.innerHTML = rows.length
           ? rows
@@ -264,16 +364,18 @@ export const petBookScreen: Screen = {
           el.addEventListener('click', guard(async () => {
             if (!(await petInfo(rows[Number(el.dataset.more)].petId, { cdn: host.game.cdnHost(), own: true }))) return;
             host.game.refreshBalances();
-            await show(kind);
+            await show(kind, true);
           })),
         );
         grid.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
           el.addEventListener('click', guard(async () => {
             const p = rows[Number(el.dataset.i)];
             await setMainPet(p.representYn ? null : p.petId);
-            await show(kind);
+            await show(kind, true);
           })),
         );
+        if (bodyTop > 0) body.scrollTop = bodyTop;
+        if (gridTop > 0) grid.scrollTop = gridTop;
       } catch (err) {
         if (current === kind) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
       }
@@ -337,7 +439,7 @@ export const remodelShop: Screen = {
   async draw(body, host) {
     body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-list"></div>';
     const [bar, list] = [...body.children] as HTMLElement[];
-    const show = async (kind: string) => {
+    const show = async (kind: string, keepScroll = false) => {
       let rows: ShopRow[] = [];
       try {
         rows = await remodelItems(kind);
@@ -345,6 +447,7 @@ export const remodelShop: Screen = {
         list.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
         return;
       }
+      const top = keepScroll ? body.scrollTop : 0;
       list.innerHTML = rows
         .map(
           (r, i) => `
@@ -358,10 +461,11 @@ export const remodelShop: Screen = {
           </div>`,
         )
         .join('');
+      if (top > 0) body.scrollTop = top;
       list.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) =>
         b.addEventListener('click', async () => {
           const r = rows[Number(b.dataset.i)];
-          if (await purchase(host, [r], () => buyRows('interior', [r]))) void show(kind);
+          if (await purchase(host, [r], () => buyRows('interior', [r]))) void show(kind, true);
         }),
       );
     };
@@ -450,35 +554,43 @@ export const gachaShop: Screen = {
 };
 
 /** `GachaShopNew_collection`: the machine, its two buttons and all it holds, three to a row. */
-const gachaMachine = (g: GachaRow): Screen => ({
-  title: g.gachaName,
-  look: 'lp-gc',
-  async draw(body, host) {
-    const items = await gachaItems(g.gachaId).catch(() => []);
-    const cost = (bundle: boolean) => {
-      const { price, was } = gachaCost(g, bundle);
-      return `${price < was ? `<s>${was.toLocaleString()}</s>` : ''}${price.toLocaleString()}`;
-    };
-    const play = (n: number, bundle: string) =>
-      `<div class="lp-gc-play"><p>${n}x</p><button type="button" data-play="${bundle}">${art(`${UI}gachaplay_deco_gem.png`)}${cost(Boolean(bundle))}</button></div>`;
-    const own = items.filter((i) => i.gather).length;
-    body.innerHTML = `
-      <div class="lp-gc-head"><span>${banner(g, host)}</span><h3>${esc(g.gachaName)}</h3><p>${esc(g.gachaDesc)}<br />Gacha machines may dispense the same item.</p></div>
-      ${play(1, '')}${play(g.bundleGachaQuantity, '1')}
-      ${items.length ? `<h4>Item List ${own}/${items.length}</h4><div class="lp-gc-items"></div>` : ''}`;
-    const grid = body.querySelector<HTMLElement>('.lp-gc-items');
-    if (grid) {
-      pagedGrid(
-        grid,
-        items,
-        (i) => `<figure data-item="${esc(i.itemCode)}" data-own="${i.gather}">${itemArt(i.itemCode, host.game.cdnHost())}${i.grade ? '<em class="lp-rare">RARE</em>' : ''}</figure>`,
-        () => undefined,
-      );
-    }
-    const buttons = [...body.querySelectorAll<HTMLButtonElement>('[data-play]')];
-    for (const b of buttons) b.addEventListener('click', () => void spinGacha(host, g, Boolean(b.dataset.play), buttons));
-  },
-});
+const gachaMachine = (g: GachaRow): Screen => {
+  let shown = 48;
+  return {
+    title: g.gachaName,
+    look: 'lp-gc',
+    async draw(body, host) {
+      const items = await gachaItems(g.gachaId).catch(() => []);
+      const cost = (bundle: boolean) => {
+        const { price, was } = gachaCost(g, bundle);
+        return `${price < was ? `<s>${was.toLocaleString()}</s>` : ''}${price.toLocaleString()}`;
+      };
+      const play = (n: number, bundle: string) =>
+        `<div class="lp-gc-play"><p>${n}x</p><button type="button" data-play="${bundle}">${art(`${UI}gachaplay_deco_gem.png`)}${cost(Boolean(bundle))}</button></div>`;
+      const own = items.filter((i) => i.gather).length;
+      body.innerHTML = `
+        <div class="lp-gc-head"><span>${banner(g, host)}</span><h3>${esc(g.gachaName)}</h3><p>${esc(g.gachaDesc)}<br />Gacha machines may dispense the same item.</p></div>
+        ${play(1, '')}${play(g.bundleGachaQuantity, '1')}
+        ${items.length ? `<h4>Item List ${own}/${items.length}</h4><div class="lp-gc-items"></div>` : ''}`;
+      const grid = body.querySelector<HTMLElement>('.lp-gc-items');
+      if (grid) {
+        pagedGrid(
+          grid,
+          items,
+          (i) => `<figure data-item="${esc(i.itemCode)}" data-own="${i.gather}">${itemArt(i.itemCode, host.game.cdnHost())}${i.grade ? '<em class="lp-rare">RARE</em>' : ''}</figure>`,
+          () => undefined,
+          'Empty',
+          (n) => {
+            shown = n;
+          },
+          shown,
+        );
+      }
+      const buttons = [...body.querySelectorAll<HTMLButtonElement>('[data-play]')];
+      for (const b of buttons) b.addEventListener('click', () => void spinGacha(host, g, Boolean(b.dataset.play), buttons));
+    },
+  };
+};
 
 /** Asks, pays and shows what came out. `again`: from the result page, which the next result replaces. */
 async function spinGacha(host: ScreenHost, g: GachaRow, bundle: boolean, buttons: HTMLButtonElement[], again = false): Promise<void> {

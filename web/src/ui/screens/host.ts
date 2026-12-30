@@ -48,11 +48,65 @@ export interface Screen {
   hide?(gone: boolean, host: ScreenHost): void;
 }
 
-/** The stack of MENU screens over the current scene. Going back draws the screen below afresh. */
+type ScrollSnap = Map<string, [number, number]>;
+
+interface StackEntry {
+  screen: Screen;
+  scrolls: ScrollSnap;
+}
+
+function scrollKey(el: HTMLElement, seen: Map<string, number>): string {
+  const keep = el.dataset?.keep;
+  if (keep) return `keep:${keep}`;
+  const base = `${el.tagName}.${el.className ?? ''}`;
+  const idx = seen.get(base) ?? 0;
+  seen.set(base, idx + 1);
+  return `${base}#${idx}`;
+}
+
+/** Captures non-zero scroll positions of `.lp-screen-body` and any scrolled descendants. */
+export function captureScrolls(body: HTMLElement): ScrollSnap {
+  const snap: ScrollSnap = new Map();
+  if (body.scrollTop > 0 || body.scrollLeft > 0) {
+    snap.set('__body__', [body.scrollLeft, body.scrollTop]);
+  }
+  const seen = new Map<string, number>();
+  for (const el of body.querySelectorAll<HTMLElement>('*')) {
+    const key = scrollKey(el, seen);
+    if (el.scrollTop > 0 || el.scrollLeft > 0) {
+      snap.set(key, [el.scrollLeft, el.scrollTop]);
+    }
+  }
+  return snap;
+}
+
+/** Restores previously captured non-zero scroll positions onto `.lp-screen-body` and matching descendants. */
+export function restoreScrolls(body: HTMLElement, snap: ScrollSnap): void {
+  if (snap.size === 0) return;
+  const apply = (el: HTMLElement, [left, top]: [number, number]) => {
+    if (left > 0) el.scrollLeft = left;
+    if (top > 0) el.scrollTop = top;
+    if (left > 0 && typeof Event === 'function') el.dispatchEvent(new Event('scroll'));
+  };
+  const rootPos = snap.get('__body__');
+  if (rootPos) apply(body, rootPos);
+  const seen = new Map<string, number>();
+  for (const el of body.querySelectorAll<HTMLElement>('*')) {
+    const key = scrollKey(el, seen);
+    const pos = snap.get(key);
+    if (pos) apply(el, pos);
+  }
+}
+
+const gridObservers = new WeakMap<HTMLElement, IntersectionObserver>();
+
+/** The stack of MENU screens over the current scene. Going back or refreshing preserves scroll position. */
 export class ScreenHost {
   readonly game: GameContext;
   private readonly root: HTMLElement;
-  private stack: Screen[] = [];
+  private stack: StackEntry[] = [];
+  private rendered: StackEntry | null = null;
+  private drawSeq = 0;
   private opener: Element | null = null;
 
   constructor(root: HTMLElement, game: GameContext) {
@@ -63,7 +117,7 @@ export class ScreenHost {
     });
   }
 
-  private get top(): Screen | undefined {
+  private get topEntry(): StackEntry | undefined {
     return this.stack[this.stack.length - 1];
   }
 
@@ -71,40 +125,68 @@ export class ScreenHost {
     return this.stack.length > 0;
   }
 
+  private currentBody(): HTMLElement | null {
+    return this.root.querySelector<HTMLElement>('.lp-screen-body');
+  }
+
   open(screen: Screen): void {
     if (!this.isOpen) this.opener = document.activeElement;
-    this.top?.hide?.(false, this);
-    this.stack.push(screen);
+    const prev = this.topEntry;
+    if (prev && prev === this.rendered) {
+      const body = this.currentBody();
+      prev.scrolls = body ? captureScrolls(body) : new Map();
+    }
+    prev?.screen.hide?.(false, this);
+    this.stack.push({ screen, scrolls: new Map() });
     this.show();
   }
 
-  /** Puts `screen` in the place of the current one. */
+  /** Puts `screen` in the place of the current one without re-hiding the screen beneath it. */
   replace(screen: Screen): void {
-    this.stack.pop()?.hide?.(true, this);
-    this.open(screen);
+    if (!this.isOpen) this.opener = typeof document !== 'undefined' ? document.activeElement : null;
+    this.stack.pop()?.screen.hide?.(true, this);
+    this.rendered = null;
+    this.stack.push({ screen, scrolls: new Map() });
+    this.show();
   }
 
   back(): void {
-    this.stack.pop()?.hide?.(true, this);
+    this.stack.pop()?.screen.hide?.(true, this);
     this.show();
   }
 
   close(): void {
     const all = this.stack;
     this.stack = [];
-    for (const screen of all) screen.hide?.(true, this);
+    this.rendered = null;
+    for (const entry of all) entry.screen.hide?.(true, this);
     this.show();
   }
 
-  /** Draws the current screen again, for example after a purchase. */
+  /** Draws the current screen again, for example after a purchase, preserving its scroll position. */
   show(): void {
-    const screen = this.top;
+    const entry = this.topEntry;
+    const screen = entry?.screen;
+    let saved: ScrollSnap = new Map();
+    if (entry) {
+      if (entry === this.rendered) {
+        const prevBody = this.currentBody();
+        if (prevBody) saved = captureScrolls(prevBody);
+      } else if (entry.scrolls.size > 0) {
+        saved = entry.scrolls;
+        entry.scrolls = new Map();
+      }
+    }
+    this.rendered = entry ?? null;
+    const seq = ++this.drawSeq;
     this.root.hidden = !screen;
-    const scene = document.getElementById('sb-main');
+    const scene = typeof document !== 'undefined' ? document.getElementById('sb-main') : null;
     if (scene) scene.inert = Boolean(screen); // no keyboard focus behind the screen
     if (!screen) {
       this.root.replaceChildren();
-      if (this.opener instanceof HTMLElement) this.opener.focus({ preventScroll: true });
+      if (typeof HTMLElement !== 'undefined' && this.opener instanceof HTMLElement) {
+        this.opener.focus({ preventScroll: true });
+      }
       this.opener = null;
       return;
     }
@@ -123,14 +205,18 @@ export class ScreenHost {
     this.root.querySelector('[data-nav="close"]')?.addEventListener('click', () => this.close());
     const body = this.root.querySelector<HTMLElement>('.lp-screen-body')!;
     body.focus({ preventScroll: true });
-    void this.fill(screen, body);
+    void this.fill(screen, body, seq, saved);
   }
 
-  private async fill(screen: Screen, body: HTMLElement): Promise<void> {
+  private async fill(screen: Screen, body: HTMLElement, seq: number, saved: ScrollSnap): Promise<void> {
     body.setAttribute('aria-busy', 'true');
     try {
       await screen.draw(body, this);
+      if (seq === this.drawSeq && body.isConnected !== false) {
+        restoreScrolls(body, saved);
+      }
     } catch (err) {
+      if (seq !== this.drawSeq) return;
       body.innerHTML = `<div class="sb-social-empty"><p>${esc(errorText(err))}</p><button class="lp-btn lp-btn-green" type="button">Retry</button></div>`;
       body.querySelector('button')?.addEventListener('click', () => this.show());
     }
@@ -145,9 +231,12 @@ export function pagedGrid<T>(
   tile: (row: T) => string,
   onTap: (row: T, el: HTMLElement) => void,
   empty = 'Empty',
-  onMore?: () => void,
+  onMore?: (shown: number) => void,
+  initialCount = 48,
 ): void {
   const PAGE = 48;
+  gridObservers.get(grid)?.disconnect();
+  gridObservers.delete(grid);
   if (rows.length === 0) {
     grid.innerHTML = `<div class="sb-empty">${esc(empty)}</div>`;
     return;
@@ -156,44 +245,57 @@ export function pagedGrid<T>(
   end.className = 'lp-page-end';
   let shown = 0;
   let scrollRoot: HTMLElement | null = null;
-  for (let el: HTMLElement | null = grid; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-    const cs = getComputedStyle(el);
-    if (/(auto|scroll)/.test(`${cs.overflowX} ${cs.overflowY}`)) {
-      scrollRoot = el;
-      break;
+  if (typeof getComputedStyle === 'function') {
+    for (let el: HTMLElement | null = grid; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      if (/(auto|scroll)/.test(`${cs.overflowX} ${cs.overflowY}`)) {
+        scrollRoot = el;
+        break;
+      }
     }
   }
-  const more = () => {
-    const html = rows.slice(shown, shown + PAGE).map(tile).join('');
-    const at = grid.children.length;
+  const watch =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          (es) => {
+            if (es.some((e) => e.isIntersecting)) {
+              watch?.unobserve(end);
+              more(PAGE);
+            }
+          },
+          { root: scrollRoot, rootMargin: '200px' },
+        )
+      : null;
+  if (watch) gridObservers.set(grid, watch);
+  const more = (count: number) => {
+    const html = rows.slice(shown, shown + count).map(tile).join('');
     end.remove();
+    const at = grid.children.length;
     grid.insertAdjacentHTML('beforeend', html);
     const first = shown;
-    [...grid.children].slice(first ? at - 1 : 0).forEach((el, i) => {
+    [...grid.children].slice(at).forEach((el, i) => {
       el.addEventListener('click', () => onTap(rows[first + i], el as HTMLElement));
     });
-    shown += PAGE;
-    if (shown < rows.length) {
+    shown = Math.min(rows.length, shown + count);
+    if (shown < rows.length && watch) {
       grid.append(end);
       watch.observe(end);
-    } else watch.disconnect();
-    onMore?.();
+    } else {
+      watch?.disconnect();
+    }
+    onMore?.(shown);
   };
-  const watch = new IntersectionObserver(
-    (es) => {
-      if (es.some((e) => e.isIntersecting)) {
-        watch.unobserve(end);
-        more();
-      }
-    },
-    { root: scrollRoot, rootMargin: '200px' },
-  );
   grid.replaceChildren();
-  more();
+  more(Math.max(PAGE, initialCount));
 }
 
-/** A row of tabs; the first is chosen. */
-export function tabs(host: HTMLElement, list: ReadonlyArray<readonly [string, string]>, onPick: (id: string) => void): void {
+/** A row of tabs; the first (or `initial`, if present) is chosen. */
+export function tabs(
+  host: HTMLElement,
+  list: ReadonlyArray<readonly [string, string]>,
+  onPick: (id: string) => void,
+  initial?: string,
+): void {
   host.innerHTML = list
     .map(([id, label]) => `<button class="sb-subtab" type="button" data-id="${esc(id)}">${esc(label)}</button>`)
     .join('');
@@ -203,5 +305,8 @@ export function tabs(host: HTMLElement, list: ReadonlyArray<readonly [string, st
     onPick((btn as HTMLElement).dataset.id ?? '');
   };
   host.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => pick(b)));
-  if (host.firstElementChild) pick(host.firstElementChild);
+  const start =
+    (initial ? [...host.children].find((b) => (b as HTMLElement).dataset.id === initial) : null) ??
+    host.firstElementChild;
+  if (start) pick(start);
 }

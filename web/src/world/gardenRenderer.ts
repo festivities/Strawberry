@@ -92,6 +92,25 @@ interface NpcObject extends PlacedObject {
 const FISH_MOVES = 12_000;
 const FISH_REACH = 3; // the water tiles are 3 x 3
 
+/**
+ * Exact 1:1 `HomeNew_VisiterBalloon_count.plist` + `NaAniButton::AttachUnknownCount` (0x20c33bc) +
+ * `arts::CImageNumber` (0x2b4ca98, 0x2b4d2f0, 0x2b60b68) layout in `@2x` HD pixels (`1 pt = 2 px`):
+ * `overlapPixel = 3.0 pt` (`6 px`), pill width `max(38, contentWidth + 10)`.
+ */
+export function visitorBalloonCountLayout(
+  count: number,
+  digitCellPx: number,
+  plusPx: number,
+): { text: string; plus: boolean; step: number; contentWidth: number; bgWidth: number } {
+  const overlapPx = 6;
+  const plus = count > 99 && plusPx > 0;
+  const text = String(Math.min(Math.max(0, Math.floor(count)), 99));
+  const step = digitCellPx - overlapPx;
+  const contentWidth = text.length * step + (plus ? plusPx - overlapPx : 0) + overlapPx;
+  const bgWidth = Math.max(38, contentWidth + 10);
+  return { text, plus, step, contentWidth, bgWidth };
+}
+
 export class GardenRenderer extends IsoView {
   private readonly cb: GardenRendererCallbacks;
   private isOwner = true;
@@ -310,25 +329,31 @@ export class GardenRenderer extends IsoView {
     });
   }
 
-  /** `HomeNew_VisiterBalloon_count.plist`, up to 99+; at least 19 points wide [S] `AttachUnknownCount` 0x20c33bc. */
+  /** `HomeNew_VisiterBalloon_count.plist`, up to 99+; overlapPixel = 3.0 pt (6 px @2x) [S] `AttachUnknownCount` 0x20c33bc. */
   private drawCount(ctx: CanvasRenderingContext2D, count: number): void {
     const [bg, digits, plus] = ['numbg', 'num', 'numplus'].map((n) => this.countArt(n));
     if (!bg.naturalWidth || !digits.naturalWidth) return;
-    const text = String(Math.min(count, 99));
     const one = digits.naturalWidth / 10;
-    const long = text.length * one + (count > 99 ? plus.naturalWidth : 0);
-    const w = Math.max(38, long + 20);
+    const { text, plus: showPlus, step, contentWidth, bgWidth: w } = visitorBalloonCountLayout(
+      count,
+      one,
+      plus.naturalWidth,
+    );
     const [left, top] = [10, -10 - 32];
-    // Its two halves stay round while the middle grows.
-    ctx.drawImage(bg, 0, 0, 19, 32, left, top, 19, 32);
-    ctx.drawImage(bg, 18, 0, 2, 32, left + 19, top, w - 38, 32);
-    ctx.drawImage(bg, 19, 0, 19, 32, left + w - 19, top, 19, 32);
-    let x = left + (w - long) / 2;
+    if (w <= 38) {
+      ctx.drawImage(bg, left, top, 38, 32);
+    } else {
+      // Its two halves stay round while the middle grows.
+      ctx.drawImage(bg, 0, 0, 19, 32, left, top, 19, 32);
+      ctx.drawImage(bg, 18, 0, 2, 32, left + 19, top, w - 38, 32);
+      ctx.drawImage(bg, 19, 0, 19, 32, left + w - 19, top, 19, 32);
+    }
+    let x = left + (w - contentWidth) / 2;
     for (const d of text) {
       ctx.drawImage(digits, Number(d) * one, 0, one, 32, x, top, one, 32);
-      x += one;
+      x += step;
     }
-    if (count > 99 && plus.naturalWidth) ctx.drawImage(plus, x, top);
+    if (showPlus) ctx.drawImage(plus, x, top);
   }
 
   setLocalActor(aid: string, name: string, appearance: AvatarAppearance, tx: number, ty: number): void {

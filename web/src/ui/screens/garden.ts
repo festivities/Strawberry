@@ -437,13 +437,15 @@ async function offers(page: HTMLElement, host: ScreenHost, wanted: number): Prom
 
 /** The Butler Skin Shop (`Butler_Skinshop.plist`); Cherry sells skins for hired butlers only. */
 function skinScreen(b: Butler): Screen {
+  let pickedId: number | null = null;
   return {
     title: 'Butler Skin Shop',
     look: 'lp-theme-butler',
     async draw(body, host) {
       const request = asker(host);
       const skins = await loadButlerSkins(request, b.id);
-      let picked = skins.find((s) => s.worn) ?? skins[0];
+      let picked = skins.find((s) => s.id === pickedId) ?? skins.find((s) => s.worn) ?? skins[0];
+      pickedId = picked?.id ?? null;
       body.innerHTML = `
         <div class="lp-skin-stage lp-grow"></div>
         <div class="lp-skin-row-wrap">
@@ -465,6 +467,7 @@ function skinScreen(b: Butler): Screen {
       body.querySelectorAll<HTMLElement>('[data-i]').forEach((el) =>
         el.addEventListener('click', () => {
           picked = skins[Number(el.dataset.i)];
+          pickedId = picked?.id ?? null;
           show();
         }),
       );

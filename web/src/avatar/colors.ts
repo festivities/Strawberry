@@ -259,6 +259,22 @@ export const BASE_CLOTHES: Record<'h' | 'a', readonly [string, string, string]> 
   a: ['CATO000L8', 'CAPA000BP', 'CASH00001'],
 };
 
+/** [S] `InitAvatarBaseItem` (0x29a7f84) & `AvAvatar::_FillEquipBaseSlot` (0x29b0728): default hair / fur when unequipped. */
+export const BASE_HEAD_ITEM: Readonly<Record<'MALE' | 'FEMALE' | 'ANIMAL', string>> = {
+  MALE: 'CUHA00001',
+  FEMALE: 'CUHA00004',
+  ANIMAL: 'CAFA0005O',
+};
+
+/** All 9 native base items stripped before `/v4/avatar/save/v2` (`NaFashionShopLayer::RequestSaveAvatar` 0x1739438). */
+export const NATIVE_BASE_CODES: ReadonlySet<string> = new Set([
+  ...BASE_CLOTHES.h,
+  ...BASE_CLOTHES.a,
+  BASE_HEAD_ITEM.MALE,
+  BASE_HEAD_ITEM.FEMALE,
+  BASE_HEAD_ITEM.ANIMAL,
+]);
+
 // AvAvatar::_SetDressItemRes (0x29b05cc): [top, bottom, shoes] filled by dress slot type.
 export function dressSlotsTaken(slot: number): [boolean, boolean, boolean] {
   switch (slot) {

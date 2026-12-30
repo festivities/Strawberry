@@ -1,3 +1,5 @@
+import { soundEngine } from '../audio/soundEngine';
+
 /** One switch shared between CSS and TypeScript for the 1:1 phone layout (`<= 600px`; tablets keep the dock). */
 export const PHONE_QUERY = '(max-width: 600px)';
 
@@ -33,6 +35,19 @@ export function art(url: string, className = '', fallback = ''): string {
 /** A player's round picture; the original's blank face without one. */
 export const face = (path?: string | null): string =>
   `<span class="sb-ava-circle">${art(path?.startsWith('/') ? path : '/ui_assets/UIImage_hd/avatar_40.png', '', '/ui_assets/UIImage_hd/avatar_40.png')}</span>`;
+
+/**
+ * 1:1 `HomeNew.plist` `VISIT_COUNTING_NUM #616` (`NaGardenUILayer::MsgProc` 0x1f9e670, `SetFootStep` 0x1f41818 [S]):
+ * footprint prefix icon, comma-separated digits capped at 9,999, and `+` (`homenew_profile_counting_plus.png`) above 9,999.
+ */
+export function footprintDigitsHtml(count: number): string {
+  const safe = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+  const display = Math.min(safe, 9999).toLocaleString('en-US');
+  const digits = [...display]
+    .map((n) => (n === ',' ? '<i data-n="c"></i>' : `<i data-n="${n}" style="--n:${n}"></i>`))
+    .join('');
+  return `<i data-n="f"></i>${digits}${safe > 9999 ? '<i data-n="p"></i>' : ''}`;
+}
 
 /** The badge a player wears, before their name; `path` as Cherry sends it. */
 export const badge = (path?: string | null): string => (path ? art(`/${path.replace(/^\//, '')}`, 'lp-badge') : '');
@@ -120,6 +135,54 @@ export function choose(text: string, options: readonly string[]): Promise<number
       resolve(Number(box.returnValue || -1));
     }),
   );
+}
+
+export type SavedNextChoice = 'camera' | 'diary' | 'close';
+
+/**
+ * 1:1 `NaProfileSaveAndDiarySharePopup` (`profile_avatar_background_popup.plist`, 0x1ff1e60–0x1ff224c [S]):
+ * 300×215 pt `common_bg_popup.png` card with top-right `common_btn_close_new.png` X button,
+ * regular-weight black `"Saved!\nWhat next?"` (t1539), coral `"Take profile picture"` (`profile_btn_go_camera.png`, t1540),
+ * and mint `"Share to Diary"` (`profile_btn_go_share_diary.png`, t5335) over an `rgba(0,0,0,0.6)` backdrop.
+ */
+export function showSavedNextPopup(): Promise<SavedNextChoice> {
+  const box = document.createElement('dialog');
+  box.className = 'lp-saved-pop';
+  box.tabIndex = -1;
+  box.setAttribute('aria-label', 'Saved! What next?');
+  box.innerHTML = `
+    <form method="dialog" class="lp-saved-form">
+      <button class="lp-saved-x" value="close" aria-label="Close">${art('/ui_assets/UIImage_hd/common_btn_close_new.png')}</button>
+      <p class="lp-saved-msg">Saved!\nWhat next?</p>
+      <div class="lp-saved-actions">
+        <button class="lp-saved-btn lp-saved-btn-camera" value="camera">Take profile picture</button>
+        <button class="lp-saved-btn lp-saved-btn-diary" value="diary">Share to Diary</button>
+      </div>
+    </form>`;
+  document.body.append(box);
+  box.showModal();
+  box.focus({ preventScroll: true });
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (choice: SavedNextChoice) => {
+      if (settled) return;
+      settled = true;
+      if (choice === 'close') soundEngine.playSfx('delete');
+      box.close();
+      box.remove();
+      resolve(choice);
+    };
+    box.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const by = (e as SubmitEvent).submitter;
+      const val = by instanceof HTMLButtonElement ? by.value : 'close';
+      finish(val === 'camera' || val === 'diary' ? val : 'close');
+    });
+    box.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      finish('close');
+    });
+  });
 }
 
 /** Keeps the page still under the original's loading ring (`CommonIndicator.plist`) while `run` works. */

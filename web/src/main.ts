@@ -23,7 +23,7 @@ import { StageRenderer, type StageBackdrop } from './render/stage';
 import { DressupController, type StudioMode } from './ui/dressupView';
 import { FaceShop } from './ui/faceShop';
 import { installGlobalHorizontalWheel } from './ui/hscroll';
-import { PHONE_QUERY, ask, attempt, choose, errorText, esc, icon, isPhone, showMaintenance, tell } from './ui/dom';
+import { PHONE_QUERY, ask, attempt, errorText, esc, footprintDigitsHtml, icon, isPhone, showMaintenance, showSavedNextPopup, tell } from './ui/dom';
 import { ScreenHost } from './ui/screens/host';
 import { picToDiary } from './ui/screens/avatarPic';
 import { diaryScreen, visitDiary } from './ui/screens/diary';
@@ -558,12 +558,12 @@ async function followLink(): Promise<void> {
   });
 }
 
-/** The original's question after a save (`NaProfileSaveAndDiarySharePopup`). */
+/** The original's question after a save (`NaProfileSaveAndDiarySharePopup`, `profile_avatar_background_popup.plist`). */
 async function offerPicture(): Promise<void> {
   void refreshPhoto(); // without a photo the server draws the new outfit
-  const next = await choose('Saved!\nWhat next?', ['Take profile picture', 'Share to Diary']);
-  if (next === 0) screens?.open(pictureScreen(() => void refreshPhoto()));
-  if (next === 1) shareLook();
+  const next = await showSavedNextPopup();
+  if (next === 'camera') screens?.open(pictureScreen(() => void refreshPhoto()));
+  if (next === 'diary') shareLook();
 }
 
 /** The Closet's screens, and the Face Shop, which stands over the scene it was opened from. */
@@ -775,7 +775,7 @@ function renderTopHud(): void {
           acc.hasAvatar
             ? `<button id="hud-btn-profile" class="lp-profile" type="button" aria-label="Edit Profile">
                  <img src="${esc(state.photo ?? '/ui_assets/UIImage_hd/homenew_profile_thum.png')}" alt="" onerror="this.remove()" />
-                 <span class="lp-prints" aria-label="Footprints ${state.footprints}"><i data-n="f"></i>${[...state.footprints.toLocaleString('en-US')].map((n) => `<i data-n="${n === ',' ? 'c' : n}" style="--n:${n}"></i>`).join('')}</span>
+                 <span class="lp-prints" aria-label="Footprints ${state.footprints}">${footprintDigitsHtml(state.footprints)}</span>
                </button>`
             : ''
         }
