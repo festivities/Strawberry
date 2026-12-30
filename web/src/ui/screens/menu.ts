@@ -1,6 +1,7 @@
 import { soundEngine } from '../../audio/soundEngine';
 import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, receiveMail, saveSetting, shopRows, tipList, type EventRow, type LoginPopup, type MailRow, type MenuRow } from '../../net/gameApi';
 import { fetchRandomRoom } from '../../net/roomApi';
+import { gameDayKey } from '../../net/shopCache';
 import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
 import { art, errorText, esc, face, icon, tell } from '../dom';
@@ -294,7 +295,7 @@ const birthdayScreen: Screen = {
 const POPUP_BUTTONS = '00 09 10 11 12 13 14 01 02 03 04 05 06 07 08'.split(' ');
 
 /** 06:00 JST game-day index matching Cherry's `AttendDayKey` (`(unix + 3h) / 86400`). */
-export const popupDayKey = (nowMs = Date.now()): number => Math.floor((nowMs / 1000 + 10_800) / 86_400);
+export const popupDayKey = gameDayKey;
 
 const POPUP_SEEN_PREFIX = 'strawberry.popupSeen:';
 

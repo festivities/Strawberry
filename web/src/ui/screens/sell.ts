@@ -1,6 +1,7 @@
 import { isAnimalOnly, itemSlot } from '../../avatar/itemcode';
 import { fetchAvatarInfo, fetchClosetItems } from '../../net/avatarApi';
 import { api } from '../../net/gameApi';
+import { clearTileShopCaches } from '../../net/shopCache';
 import { fetchInteriorInventory, fetchUsedByFloor } from '../../net/roomApi';
 import { itemName, loadItemNames } from '../../net/itemNames';
 import { art, esc, icon, toast, whileBusy } from '../dom';
@@ -54,12 +55,18 @@ const inClothes = (type: string, at: number): boolean => at === 0 || (at === 1 ?
 
 /** In hundreds, one after the other [S] `ReqDeleteAndRecyclingSelectItems` 0x2042fb0: the server refuses a longer list whole. */
 export async function sell(kind: Kind, rows: Sale[]): Promise<void> {
-  for (let i = 0; i < rows.length; i += 100) {
-    await api(kind === 'closet' ? '/v4/inven/recycle/closet/v2' : '/v4/inven/recycle/interior', {
-      recycleItems: rows.slice(i, i + 100).map((r) =>
-        kind === 'closet' ? { invenSeq: Number(r.seq), itemCode: r.code, count: 1 } : { invenSeq: Number(r.seq), exepectedPrice: r.price, price: r.price },
-      ),
-    });
+  let sold = false;
+  try {
+    for (let i = 0; i < rows.length; i += 100) {
+      await api(kind === 'closet' ? '/v4/inven/recycle/closet/v2' : '/v4/inven/recycle/interior', {
+        recycleItems: rows.slice(i, i + 100).map((r) =>
+          kind === 'closet' ? { invenSeq: Number(r.seq), itemCode: r.code, count: 1 } : { invenSeq: Number(r.seq), exepectedPrice: r.price, price: r.price },
+        ),
+      });
+      sold = true;
+    }
+  } finally {
+    if (sold) clearTileShopCaches();
   }
 }
 

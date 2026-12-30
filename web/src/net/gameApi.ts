@@ -1,6 +1,7 @@
 /** Cherry REST calls behind the MENU: shops, gacha, mailbox, news, diary, guestbook and settings. */
 
 import type { StyleSlot } from './avatarApi';
+import { clearShopCaches, clearTileShopCaches } from './shopCache';
 
 /** The original's wording by Cherry error code (strings 2023, 2024, 8164). */
 const MESSAGES: Record<string, string> = {
@@ -49,9 +50,16 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
   } catch {
     // Not Cherry's JSON: a proxy error page.
   }
-  if (!resp.ok || !parsed) throw new ApiError(parsed?.errorCode ?? `http ${resp.status}`);
+  if (!resp.ok || !parsed) {
+    const code = parsed?.errorCode ?? `http ${resp.status}`;
+    if (code === '61003') clearShopCaches();
+    throw new ApiError(code);
+  }
   const code = parsed.result && typeof parsed.result === 'object' ? parsed.result.errorCode : undefined;
-  if (code) throw new ApiError(code); // gift/send reports refusals inside a 200
+  if (code) {
+    if (code === '61003') clearShopCaches();
+    throw new ApiError(code); // gift/send reports refusals inside a 200
+  }
   return parsed.result as T;
 }
 
@@ -80,7 +88,11 @@ export const dyeBaseShopItems = () => items('/v4/shop/dye/baseitem/list/DRESS/AL
 export const giftItems = (kind: 'DRESS' | 'ROOM') => items(`/v4/shop/gift/list/${kind}/ALL`);
 export const remodelItems = (kind: string) => items(`/v4/shop/interior/remodelingroomlist/${kind}`);
 /** The shop answers 404 when no set is on sale. */
-export const roomSets = () => items('/v4/shop/interior/setitems/list?isFull=true').catch(() => [] as ShopRow[]);
+export const roomSets = () =>
+  items('/v4/shop/interior/setitems/list?isFull=true').catch((err) => {
+    if (err instanceof ApiError && (err.code === '404' || err.code === 'http 404')) return [] as ShopRow[];
+    throw err;
+  });
 
 export interface WornRow extends ShopRow {
   selling: boolean;
@@ -109,37 +121,49 @@ export const priceOf = (r: ShopRow): number => (r.discountedPrice > 0 && r.disco
 
 /** Buys rows of one shop. Cherry takes one currency per purchase, so Gems and Cash go separately. */
 export async function buyRows(shop: 'dress' | 'interior', rows: ShopRow[]): Promise<void> {
-  for (const coinUnit of ['GEM', 'CASH'] as const) {
-    const part = rows.filter((r) => (r.paymentType === 'CASH' ? 'CASH' : 'GEM') === coinUnit);
-    if (part.length === 0) continue;
-    try {
-      await api(`/v4/purchase/${shop}/buy`, {
-        coinUnit,
-        items: part.map((r) => ({ itemCode: r.itemCode, price: priceOf(r) })),
-      });
-    } catch (err) {
-      if (coinUnit === 'CASH' && err instanceof ApiError && err.code === '60001') throw new Error('Not enough Cash.');
-      throw err;
+  let bought = false;
+  try {
+    for (const coinUnit of ['GEM', 'CASH'] as const) {
+      const part = rows.filter((r) => (r.paymentType === 'CASH' ? 'CASH' : 'GEM') === coinUnit);
+      if (part.length === 0) continue;
+      try {
+        await api(`/v4/purchase/${shop}/buy`, {
+          coinUnit,
+          items: part.map((r) => ({ itemCode: r.itemCode, price: priceOf(r) })),
+        });
+        bought = true;
+      } catch (err) {
+        if (coinUnit === 'CASH' && err instanceof ApiError && err.code === '60001') throw new Error('Not enough Cash.');
+        throw err;
+      }
     }
+  } finally {
+    if (bought) clearTileShopCaches();
   }
 }
 
-export const buySet = (r: ShopRow) =>
-  api('/v4/purchase/set/buy', {
+export const buySet = async (r: ShopRow) => {
+  const res = await api('/v4/purchase/set/buy', {
     itemType: 'ROOM',
     setitemCode: r.itemCode,
     price: r.price,
     coinUnit: 'GEM',
     items: (r.elementItemCodes ?? []).map((itemCode) => ({ itemCode })),
   });
+  clearTileShopCaches();
+  return res;
+};
 
-export const sendGift = (aid: string, r: ShopRow, giftMessage: string) =>
-  api('/v4/gift/send', {
+export const sendGift = async (aid: string, r: ShopRow, giftMessage: string) => {
+  const res = await api('/v4/gift/send', {
     receiveUser: { aid },
     coinUnit: 'GEM',
     giftMessage,
     items: [{ itemCode: r.itemCode, price: priceOf(r) }],
   });
+  clearTileShopCaches();
+  return res;
+};
 
 export interface GachaRow {
   gachaId: number;
@@ -184,11 +208,16 @@ export const gachaItems = async (id: number): Promise<GachaItem[]> =>
   (await api<{ items: Array<{ collection?: { collectionItems?: GachaItem[] } }> }>(`/v4/shop/gacha/detail/target/${id}`)).items[0]?.collection?.collectionItems ?? [];
 
 export async function playGacha(g: GachaRow, bundle: boolean): Promise<GachaReward[]> {
-  if (!bundle) return [await api<GachaReward>('/v4/purchase/gacha/coin', { gachaId: g.gachaId, price: gachaCost(g, false).price })];
+  if (!bundle) {
+    const one = await api<GachaReward>('/v4/purchase/gacha/coin', { gachaId: g.gachaId, price: gachaCost(g, false).price });
+    clearTileShopCaches();
+    return [one];
+  }
   const reply = await api<{ gachaRewardLogs: GachaReward[] }>('/v4/purchase/gacha/multi', {
     gachaId: g.gachaId,
     price: gachaCost(g, true).price,
   });
+  clearTileShopCaches();
   return reply.gachaRewardLogs;
 }
 
@@ -206,7 +235,11 @@ export interface MailRow {
 }
 
 export const mailList = async (): Promise<MailRow[]> => (await api<{ items: MailRow[] }>('/v4/postbox/list')).items ?? [];
-export const receiveMail = (seq: string) => api(`/v4/postbox/receive/${seq}`, null);
+export const receiveMail = async (seq: string) => {
+  const res = await api(`/v4/postbox/receive/${seq}`, null);
+  clearTileShopCaches();
+  return res;
+};
 
 /** What a News entry tells, all optional: each type fills its own (Cherry `internal/web/news.go`). */
 export interface NewsData {

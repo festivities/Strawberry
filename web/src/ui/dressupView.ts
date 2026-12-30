@@ -13,8 +13,9 @@ import { HUMAN_SKIN_COLORS, skinNumber, type DyeTone } from '../avatar/colors';
 import { equip, learnPlaces, type Places } from '../avatar/equip';
 import { faceOnly, itemAssetBasePath, itemSlot } from '../avatar/itemcode';
 import { AssetCache } from '../net/cache';
-import { buyRows, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
+import { ApiError, buyRows, fashionItems, priceOf, type ShopRow } from '../net/gameApi';
 import { itemName, loadItemNames } from '../net/itemNames';
+import { TabCache, clearShopCaches, syncShopSession } from '../net/shopCache';
 import { askBuy, coin, findRows, onSearch, searchBox, shopTile } from './screens/shop';
 import {
   applyDyeItem,
@@ -175,6 +176,7 @@ export class DressupController {
   shopQuery = '';
   private found: ShopRow[] | null = null;
   cart: ShopRow[] = [];
+  private readonly fashionCache = new TabCache<ShopRow>();
 
   // Dye state
   dyeShop: DyeShopItem[] = [];
@@ -230,8 +232,27 @@ export class DressupController {
   }
 
   unmount(): void {
-    delete document.body.dataset.studioMode;
+    if (typeof document !== 'undefined') delete document.body.dataset.studioMode;
     this.container = null;
+  }
+
+  /** Clears session-scoped studio state and cached Fashion tabs on sign-out. */
+  reset(): void {
+    this.unmount();
+    this.aid = '0';
+    this.avatar = null;
+    this.closetItems = [];
+    this.basicFaceCodes = [];
+    this.equippedCodes = [];
+    this.wearingClosetSnapshot = [];
+    this.wearingMakeupSnapshot = [];
+    this.itemDyes.clear();
+    this.styleSlots = null;
+    this.fashionRows = [];
+    this.clearSearch();
+    this.cart = [];
+    this.notice = null;
+    this.fashionCache.clear();
   }
 
   toggleFacing(): void {
@@ -320,15 +341,18 @@ export class DressupController {
   }
 
   private async loadClosetAndAvatar(): Promise<void> {
+    const loadAid = this.aid;
     this.busy = true;
     this.render();
     try {
       const [av, closet, gemBalance] = await Promise.all([
-        fetchAvatarInfo(this.aid),
+        fetchAvatarInfo(loadAid),
         fetchClosetItems(),
         fetchCoinBalance('GEM').catch(() => 0),
       ]);
+      if (this.aid !== loadAid) return;
       this.avatar = av;
+      syncShopSession(loadAid, av.gender);
       this.closetItems = closet.inventoryList ?? [];
       this.basicFaceCodes = (closet.basicFaceList ?? []).map((b) => b.itemCode);
       this.gems = gemBalance;
@@ -438,10 +462,11 @@ export class DressupController {
     );
   }
 
-  private async loadFashion(tab: string): Promise<void> {
+  async loadFashion(tab: string): Promise<void> {
     this.fashionTab = tab;
     this.fashionShown = FASHION_PAGE;
     this.fashionRows = [];
+    this.notice = null;
     this.clearSearch();
     this.busy = true;
     this.render();
@@ -450,6 +475,7 @@ export class DressupController {
       if (this.fashionTab !== tab) return;
       this.fashionRows = rows;
     } catch (err) {
+      if (this.fashionTab !== tab) return;
       this.notice = { kind: 'err', text: errorText(err) };
     }
     this.busy = false;
@@ -459,7 +485,9 @@ export class DressupController {
   /** What a Fashion tab sells and the player does not own. */
   private async fashionOf(tab: string): Promise<ShopRow[]> {
     const gender = (this.avatar?.gender ?? 'FEMALE').toUpperCase();
-    const rows = await fashionItems((gender === 'ANIMAL' ? 'A' : gender === 'MALE' ? 'M' : 'F') + tab);
+    const prefix = gender === 'ANIMAL' ? 'A' : gender === 'MALE' ? 'M' : 'F';
+    const key = prefix + tab;
+    const rows = await this.fashionCache.get(key, () => fashionItems(key), `${this.aid}:${prefix}`);
     const owned = new Set(this.closetItems.map((i) => i.itemCode));
     return rows.filter((r) => !owned.has(r.itemCode));
   }
@@ -470,10 +498,11 @@ export class DressupController {
   }
 
   /** Looks through every tab of the open shop. */
-  private async search(query: string): Promise<void> {
+  async search(query: string): Promise<void> {
     this.clearSearch();
     this.shopQuery = query;
     this.fashionShown = FASHION_PAGE;
+    this.notice = null;
     this.busy = Boolean(query);
     this.render();
     if (!query) return;
@@ -504,7 +533,7 @@ export class DressupController {
     watch.observe(end);
   }
 
-  private get shopRows(): ShopRow[] {
+  get shopRows(): ShopRow[] {
     return this.shopQuery ? (this.found ?? []) : this.fashionRows;
   }
 
@@ -563,6 +592,7 @@ export class DressupController {
       await this.loadFashion(this.fashionTab);
       this.notice = { kind: 'ok', text: 'Purchase Complete!' };
     } catch (err) {
+      if (err instanceof ApiError && err.code === '61003') clearShopCaches();
       this.notice = { kind: 'err', text: errorText(err) };
     }
     this.busy = false;
@@ -1248,6 +1278,7 @@ export class DressupController {
       await completeAvatarCreation().catch(() => undefined);
       this.aid = created.avatarId;
       this.mode = 'closet';
+      syncShopSession(created.avatarId, created.gender);
       this.cb.onAvatarCreated(created.avatarId, created.name);
       await this.loadClosetAndAvatar();
       this.notice = { kind: 'ok', text: 'Avatar Created!' };

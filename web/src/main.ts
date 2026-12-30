@@ -41,6 +41,7 @@ import { sellScreen } from './ui/screens/sell';
 import { CherryIntro } from './ui/intro';
 import { closeLoginPopups, openLink, popupDayKey, showPopups } from './ui/screens/menu';
 import { diaryExists } from './net/gameApi';
+import { RefreshCoalescer, clearShopCaches, syncShopSession } from './net/shopCache';
 import { loadVersions } from './net/versions';
 import { keepLink, keptLink, linkIn, type SharedLink } from './net/sharedLink';
 import { attendanceScreen, attendToday, neighborCall, questScreen } from './ui/screens/quest';
@@ -228,6 +229,7 @@ function initShell(): void {
       if (state.account) {
         state.account = { ...state.account, aid, name, hasAvatar: true };
       }
+      syncShopSession(aid);
       popupCheckedAid = aid;
       popupCheckedDay = popupDayKey();
       sessionStorage.removeItem(INTRO_SEEN); // the next new account in this tab meets Cherry too
@@ -256,6 +258,9 @@ function initShell(): void {
     onKick: () => signedOut('This account was signed in on another device. Please log in again.'),
     onTaken: () => {
       loginEpoch++;
+      balanceRefresher.cancel();
+      syncShopSession('');
+      clearShopCaches();
       transition.cancel();
       leaveScenes();
       void ask('The game is open in another tab.', 'Use here', null).then(() => location.reload());
@@ -455,6 +460,7 @@ function enterSceneAgain(): void {
 /** Closes every live room, screen, and startup popup dialog. */
 function leaveScenes(): void {
   closeLoginPopups();
+  dressup?.reset();
   social?.reset();
   garden?.reset();
   roomCtrl?.reset();
@@ -465,6 +471,9 @@ function leaveScenes(): void {
 
 function signedOut(message: string | null): void {
   loginEpoch++;
+  balanceRefresher.cancel();
+  syncShopSession('');
+  clearShopCaches();
   popupCheckedDay = 0;
   popupCheckedAid = '';
   sessionWs?.disconnect();
@@ -472,6 +481,8 @@ function signedOut(message: string | null): void {
   leaveScenes();
   stage?.setAvatar(null);
   state.account = null;
+  state.gems = 0;
+  state.cash = 0;
   state.photo = null;
   state.badges = emptyBadges();
   state.questBadge = false;
@@ -580,9 +591,12 @@ function shareLook(): void {
 
 async function refreshPhoto(): Promise<void> {
   const aid = state.account?.aid;
+  const epoch = loginEpoch;
   if (!aid || !state.account?.hasAvatar) return;
   try {
     const p = await fetchProfile(aid);
+    if (epoch !== loginEpoch || state.account?.aid !== aid) return;
+    if (p.gender) syncShopSession(aid, p.gender);
     state.photo = resolveProfilePhotoUrl(p.obsProfileImagePath, p.profileImageUrl);
     state.footprints = p.footprints;
     renderTopHud();
@@ -591,13 +605,22 @@ async function refreshPhoto(): Promise<void> {
   }
 }
 
-async function refreshBalances(): Promise<void> {
+const balanceRefresher = new RefreshCoalescer(fetchBalancesNow, 1000);
+
+function refreshBalances(): void {
+  if (!state.account?.hasAvatar) return;
+  balanceRefresher.trigger();
+}
+
+async function fetchBalancesNow(): Promise<void> {
+  const epoch = loginEpoch;
   if (!state.account?.hasAvatar) return;
   try {
     const [gems, cash] = await Promise.all([
       fetchCoinBalance('GEM').catch(() => state.gems),
       fetchCoinBalance('CASH').catch(() => state.cash),
     ]);
+    if (epoch !== loginEpoch || !state.account?.hasAvatar) return;
     state.gems = gems;
     state.cash = cash;
     renderTopHud();
@@ -960,6 +983,7 @@ async function loadBootstrap(): Promise<void> {
     const pictures = transition.preload(boot.cdnHost, 2500);
     if (inside) await pictures;
     state.account = boot.account;
+    syncShopSession(boot.loggedIn && boot.account ? boot.account.aid : '');
     if (inside) transition.run('mygarden', render, () => garden?.ready ?? true, true);
     else render();
     if (boot.loggedIn && boot.account) {
@@ -989,6 +1013,7 @@ async function handleSignIn(): Promise<void> {
     }
     if (res.loggedIn && res.account) {
       state.account = res.account;
+      syncShopSession(res.account.aid);
       state.activeTab = 'garden';
       sessionWs?.connect();
       void refreshBalances();

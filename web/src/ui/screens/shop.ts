@@ -1,6 +1,7 @@
 import { itemAssetBasePath } from '../../avatar/itemcode';
 import { resolveAssetUrl } from '../../net/urls';
 import {
+  ApiError,
   buyRows,
   buySet,
   dyeBaseShopItems,
@@ -25,6 +26,7 @@ import {
   type ShopRow,
 } from '../../net/gameApi';
 import { itemName, loadItemNames, searchRows } from '../../net/itemNames';
+import { TabCache, clearShopCaches, clearTileShopCaches } from '../../net/shopCache';
 import { REL_FRIENDS, fetchFriendsSync } from '../../net/socialApi';
 import { art, ask, errorText, esc, tell } from '../dom';
 import { petInfo, remainText } from '../petPopups';
@@ -79,9 +81,11 @@ async function purchase(host: ScreenHost, rows: ShopRow[], buy: () => Promise<un
   try {
     await buy();
   } catch (err) {
+    if (err instanceof ApiError && err.code === '61003') clearShopCaches();
     await tell(errorText(err));
     return false;
   }
+  clearTileShopCaches();
   host.game.refreshBalances();
   await tell(done);
   return true;
@@ -100,12 +104,25 @@ export function onSearch(input: HTMLInputElement, run: (query: string) => void):
   input.addEventListener('compositionend', () => input.dispatchEvent(new Event('input')));
 }
 
-/** The rows that match, with their names filled in. */
-export async function findRows<T extends { itemCode: string; name?: string }>(rows: T[], query: string): Promise<T[]> {
+/** The rows that match, with their names filled in without mutating cached rows. */
+export async function findRows<T extends { itemCode: string; name?: string }>(rows: readonly T[], query: string): Promise<T[]> {
   await loadItemNames(rows.filter((r) => !r.name).map((r) => r.itemCode));
-  const found = searchRows(rows, query);
-  for (const r of found) r.name = itemName(r);
-  return found;
+  return searchRows(rows, query).map((r) => (r.name ? r : { ...r, name: itemName(r) }));
+}
+
+/** Cached tab loader and cross-tab search shared by every `tileShop`. */
+export function createTileShopLoader(
+  tabList: ReadonlyArray<readonly [string, string]>,
+  load: (tab: string) => Promise<ShopRow[]>,
+): {
+  tab: (id: string, aid: string) => Promise<readonly ShopRow[]>;
+  search: (query: string, aid: string) => Promise<ShopRow[]>;
+} {
+  const cache = new TabCache<ShopRow>({ tileShop: true });
+  const tab = (id: string, aid: string) => cache.get(id, () => load(id), aid);
+  const search = async (query: string, aid: string) =>
+    findRows((await Promise.all(tabList.map(([id]) => tab(id, aid)))).flat(), query);
+  return { tab, search };
 }
 
 /** A shop with tabs of tiles that are bought one at a time; the search looks through every tab. */
@@ -116,14 +133,16 @@ function tileShop(
   onTap: (row: ShopRow, host: ScreenHost) => void | Promise<void>,
   look = 'lp-theme-navy',
 ): Screen {
+  const loader = createTileShopLoader(tabList, load);
   return {
     title,
     look,
     async draw(body, host) {
       body.innerHTML = `${searchBox()}<div class="sb-subtabs"></div><div class="lp-shop-grid"></div>`;
       const [box, bar, grid] = [...body.children] as [HTMLInputElement, HTMLElement, HTMLElement];
+      const aid = () => host.game.aid();
       let turn = 0;
-      const fill = async (rows: () => Promise<ShopRow[]>, empty?: string) => {
+      const fill = async (rows: () => Promise<readonly ShopRow[]>, empty?: string) => {
         const mine = ++turn;
         grid.innerHTML = '<div class="sb-empty">Loading</div>';
         try {
@@ -136,13 +155,13 @@ function tileShop(
       let tab = '';
       tabs(bar, tabList, (id) => {
         tab = id;
-        void fill(() => load(id));
+        void fill(() => loader.tab(id, aid()));
       });
       bar.hidden = tabList.length < 2;
       onSearch(box, (query) => {
         bar.hidden = Boolean(query) || tabList.length < 2;
-        if (!query) void fill(() => load(tab));
-        else void fill(async () => findRows((await Promise.all(tabList.map(([id]) => load(id)))).flat(), query), 'No results found.');
+        if (!query) void fill(() => loader.tab(tab, aid()));
+        else void fill(() => loader.search(query, aid()), 'No results found.');
       });
     },
   };
