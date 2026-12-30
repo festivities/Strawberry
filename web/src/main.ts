@@ -352,6 +352,7 @@ function initShell(): void {
     badges: () => state.badges,
     refreshBalances: () => void refreshBalances(),
     refreshBadges: () => void refreshBadges(),
+    refreshPhoto: () => void refreshPhoto(),
     joinSquare,
     setQuestBadge: (on) => {
       state.questBadge = on;

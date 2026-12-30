@@ -134,7 +134,8 @@ export class DressupController {
   private pendingMode: StudioMode | null = null;
   private returnToCloset = false;
   facingRight = true;
-  animation: 'idle' | 'walk' = 'idle';
+  animation: 'idle' | 'walk' | 'action_preview' = 'action_preview';
+  animationStart = 0;
   busy = false;
   notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
@@ -262,9 +263,15 @@ export class DressupController {
   }
 
   toggleAnimation(): void {
-    this.animation = this.animation === 'idle' ? 'walk' : 'idle';
+    this.animation = this.animation === 'walk' ? 'action_preview' : 'walk';
+    this.animationStart = performance.now();
     this.emitAppearance();
     this.render();
+  }
+
+  private triggerActionPreview(): void {
+    this.animation = 'action_preview';
+    this.animationStart = performance.now();
   }
 
   private emitAppearance(): void {
@@ -275,6 +282,7 @@ export class DressupController {
         items: this.createSelected.map((code) => ({ code })),
         facingRight: this.facingRight,
         animation: this.animation,
+        animationStart: this.animationStart,
       });
       return;
     }
@@ -313,6 +321,7 @@ export class DressupController {
       items,
       facingRight: this.facingRight,
       animation: this.animation,
+      animationStart: this.animationStart,
     });
   }
 
@@ -371,6 +380,7 @@ export class DressupController {
         }
       }
       this.refreshWearingSnapshots();
+      this.triggerActionPreview();
       this.emitAppearance();
     } catch (err) {
       this.notice = { kind: 'err', text: errorText(err) };
@@ -567,6 +577,7 @@ export class DressupController {
           const worn = this.triedOn(next); // a dress takes the place of a top in the cart as well
           this.cart = next.filter((r) => worn.includes(r.itemCode));
         }
+        this.triggerActionPreview();
         this.emitAppearance();
         this.render();
       }),
@@ -1038,6 +1049,7 @@ export class DressupController {
         this.equippedCodes = toggleClosetEquip(code, this.equippedCodes, this.places, this.basicFaceCodes);
         this.activeSlotId = null;
         this.updateDescriptForCode(wasWorn ? null : code);
+        this.triggerActionPreview();
         this.emitAppearance();
         this.render();
       });
@@ -1058,6 +1070,7 @@ export class DressupController {
         this.refreshWearingSnapshots();
         this.selectedDescript = slot.styleName;
         this.notice = null;
+        this.triggerActionPreview();
         this.emitAppearance();
         this.render();
       });
@@ -1117,6 +1130,7 @@ export class DressupController {
       this.activeSlotId = null;
       this.selectedDescript = '';
       this.refreshWearingSnapshots();
+      this.triggerActionPreview();
       this.emitAppearance();
       this.render();
     });

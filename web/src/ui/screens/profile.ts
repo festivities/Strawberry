@@ -5,8 +5,6 @@ import {
   buyRows,
   loadAbout,
   picturePreview,
-  removeAvatar,
-  removeCode,
   saveAbout,
   saveProfile,
   saveWishes,
@@ -17,7 +15,7 @@ import {
 } from '../../net/gameApi';
 import { fetchProfile } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
-import { art, ask, errorText, esc, tell } from '../dom';
+import { art, errorText, esc, tell } from '../dom';
 import { guard } from './garden';
 import type { Screen } from './host';
 import { askBuy, itemArt, shopTile } from './shop';
@@ -195,30 +193,4 @@ export const wishScreen = (aid: string, name: string): Screen => ({
   },
 });
 
-/** Settings > Delete Avatar: the server names a code, and the player types it back. There is no way to undo it. */
-export const deleteAvatarScreen = (gone: () => void): Screen => ({
-  title: 'Delete Avatar',
-  look: 'lp-theme-settings',
-  async draw(body, host) {
-    const aid = host.game.aid();
-    const { key, code } = await removeCode(aid);
-    body.innerHTML = `
-      <form class="lp-form">
-        <p>To delete your avatar, \nplease enter the deletion code.</p>
-        <p class="lp-code">${esc(String(code))}</p>
-        <input class="sb-input" name="code" inputmode="numeric" autocomplete="off" maxlength="6" required aria-label="Deletion code" />
-        <button class="lp-btn lp-btn-coral" type="submit">Delete Avatar</button>
-      </form>`;
-    const form = body.querySelector('form')!;
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      guard(async () => {
-        const typed = String(new FormData(form).get('code')).trim();
-        if (typed !== String(code)) return void (await tell('To delete your avatar, \nplease enter the deletion code.'));
-        if (!(await ask('My avatar will be permanently \ndeleted and cannot be retrieved.\nAre you sure to continue?', 'Delete'))) return;
-        await removeAvatar(aid, key, typed);
-        gone();
-      })();
-    });
-  },
-});
+export { deleteAvatarPopupScreen as deleteAvatarScreen } from './settings';

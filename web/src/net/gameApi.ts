@@ -844,10 +844,66 @@ export const bestPosts = async (after = '-1'): Promise<BestPost[]> =>
   (await api<{ items: BestPost[] }>(`/v4/rcmdpost/list?lastSeq=${after}&size=50`)).items ?? [];
 
 export interface Settings {
+  notiFlag?: boolean;
+  changeCountry?: boolean;
+  countryName?: string;
+  soundConfig?: boolean;
   notiConfig: Record<string, boolean | string>;
   privacyConfig: Record<string, boolean>;
+  roomSize?: { max: number; cur: number };
 }
 
 export const loadSettings = () => api<Settings>('/v4/setting/all');
-export const saveSetting = (kind: 'notification' | 'privacy', values: Record<string, boolean>) =>
+export const saveSetting = (kind: 'notification' | 'privacy', values: Record<string, boolean | string>) =>
   api(`/v4/setting/${kind}`, values, 'PUT');
+
+export interface CoinBalanceDetail {
+  totalCoinBalance: number;
+  freeCoinBalance: number;
+  payedCoinBalance: number;
+}
+
+export const coinBalanceDetail = (coinUnit: 'GEM' | 'CASH') =>
+  api<CoinBalanceDetail>(`/v4/coin/balance?deviceType=Android&coinUnit=${coinUnit}`);
+
+export interface ExtraHeartBalance {
+  totalCount: number;
+  freeTotalCount: number;
+  paidCount: number;
+}
+
+export const extraHeartBalance = () => api<ExtraHeartBalance>('/v4/heart/extra/balance/detail');
+
+export interface FairyDustCount {
+  magicPowderCount: number;
+  stampCount: number;
+}
+
+export const fairyDustCount = () => api<FairyDustCount>('/v4/timemagic/count');
+
+export interface VipBalance {
+  balance: number;
+  balanceTotal: number;
+  balanceTotalRevised: number;
+  grade: string;
+}
+
+export const vipBalance = () => api<VipBalance>('/v4/vip/balance');
+
+export interface InventoryCounts {
+  fashionCount?: number;
+  interiorCount?: number;
+  totalCount?: number;
+  maxCount?: number;
+}
+
+export const inventoryCounts = () => api<InventoryCounts>('/v4/inven/counts');
+
+export interface FaceTicketEntry {
+  voucherName?: string;
+  expireDate?: string;
+  voucherType?: string;
+}
+
+export const faceTicketList = async (): Promise<FaceTicketEntry[]> =>
+  (await api<FaceTicketEntry[] | null>('/v4/voucher/own/list/faceshop')) ?? [];

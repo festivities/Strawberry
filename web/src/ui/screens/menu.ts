@@ -1,5 +1,5 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loadSettings, loginPopups, mailList, menuRows, receiveMail, saveSetting, shopRows, tipList, type EventRow, type LoginPopup, type MailRow, type MenuRow } from '../../net/gameApi';
+import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loginPopups, mailList, menuRows, receiveMail, shopRows, tipList, type EventRow, type LoginPopup, type MailRow, type MenuRow } from '../../net/gameApi';
 import { fetchRandomRoom } from '../../net/roomApi';
 import { gameDayKey } from '../../net/shopCache';
 import { fetchProfile, sendHeart } from '../../net/socialApi';
@@ -25,7 +25,7 @@ import {
   remodelShop,
   setShop,
 } from './shop';
-import { deleteAvatarScreen } from './profile';
+import { settingsScreen } from './settings';
 import { jackpotSpin, luckySpin } from './spin';
 import { treasureWorld } from './treasure';
 
@@ -121,65 +121,6 @@ export const hearts: Screen = {
   },
 };
 
-const NOTIFICATIONS: ReadonlyArray<readonly [string, string]> = [
-  ['onlineNotiYn', 'Notifications (App on)'],
-  ['onlineMessageNotiYn', 'Receive Messages'],
-  ['onlineFriendNotiYn', 'Friend Requests'],
-  ['onlineNewsNotiYn', 'Receive News'],
-  ['onlineCircleNotiYn', 'Circle Notifications'],
-];
-const PRIVACY: ReadonlyArray<readonly [string, string]> = [
-  ['searchYn', 'Allow Search'],
-  ['friendApplyYn', 'Allow Friend Requests'],
-  ['frndDiaryRcvYn', 'Posts from Friends'],
-  ['myDiaryNotiYn', 'When You Post'],
-];
-
-const settings: Screen = {
-  title: 'Settings',
-  look: 'lp-theme-settings',
-  async draw(body, host) {
-    const cfg = await loadSettings();
-    const row = (kind: string, id: string, label: string, on: boolean) =>
-      `<label class="lp-row"><span class="lp-grow">${esc(label)}</span><input class="lp-switch" type="checkbox" role="switch" data-kind="${kind}" name="${id}" ${on ? 'checked' : ''} /></label>`;
-    body.innerHTML = `
-      <div class="lp-list">
-        <h3 class="sb-list-heading">Sound</h3>
-        ${row('sound', 'sound', 'SOUND', !soundEngine.isMuted())}
-        <h3 class="sb-list-heading">Notifications</h3>
-        ${NOTIFICATIONS.map(([id, label]) => row('notification', id, label, cfg.notiConfig[id] === true)).join('')}
-        <h3 class="sb-list-heading">Privacy</h3>
-        ${PRIVACY.map(([id, label]) => row('privacy', id, label, cfg.privacyConfig[id] === true)).join('')}
-      </div>
-      <div class="sb-panel-footer"><button class="lp-btn lp-btn-white" type="button" data-logout>Logout</button><button class="lp-link" type="button" data-delete>Delete Avatar</button></div>`;
-    body.querySelector('[data-delete]')!.addEventListener('click', () =>
-      host.open(
-        deleteAvatarScreen(() => {
-          host.close();
-          host.game.logout();
-        }),
-      ),
-    );
-    body.addEventListener('change', async (e) => {
-      const box = e.target as HTMLInputElement;
-      const kind = box.dataset.kind;
-      if (kind === 'sound') soundEngine.toggleMute();
-      else if (kind === 'notification' || kind === 'privacy') {
-        try {
-          await saveSetting(kind, { [box.name]: box.checked });
-        } catch (err) {
-          box.checked = !box.checked;
-          await tell(errorText(err));
-        }
-      }
-    });
-    body.querySelector('[data-logout]')?.addEventListener('click', () => {
-      host.close();
-      host.game.logout();
-    });
-  },
-};
-
 const ownDiary = async (host: Parameters<Screen['draw']>[1]): Promise<void> => {
   const aid = host.game.aid();
   const name = await fetchProfile(aid).then((p) => p.name, () => '');
@@ -234,7 +175,7 @@ function linkTarget(linkType: string, title = ''): ((host: ScreenHost) => void) 
     loungeChat: open(loungeScreen),
     treasureWorld: (h) => h.open(treasureWorld()),
     recommendPostList: open(todaysBest),
-    setting: open(settings),
+    setting: open(settingsScreen),
   };
   const name = /^goSomewhere\((\w+)\)$/.exec(linkType)?.[1] ?? '';
   return name.startsWith('gacha') ? open(gachaShop) : Object.hasOwn(places, name) ? places[name] : undefined;

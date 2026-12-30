@@ -97,6 +97,7 @@ export const ACTION_CLIPS: Readonly<Record<number, string>> = {
   105: 'idle_soul',
   146: 'pet_pat',
   210: 'room_hi',
+  289: 'action_preview',
   // LINE Stadium [S] `NaWorldManager::_ReceiveKickBall_2_0` 0x18dafbc.
   125: 'w_pass_r',
   127: 'w_shoot_r',

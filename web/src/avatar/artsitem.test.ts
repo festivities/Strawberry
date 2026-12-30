@@ -25,6 +25,43 @@ describe('artsitem & two-tone dye math', () => {
       dx: 4,
       dy: -2,
     });
+    expect(item?.actions).toEqual([]);
+    expect(item?.actionFiles).toEqual([]);
+  });
+
+  it('parses dress v1, v2, and v3 custom action states (appending 289) and actionFiles after hasAnim PNGs', () => {
+    // V3 dress item with hasAnim=1, 1 front part, 1 back part, 2 hasAnim PNGs, actions=[1, 2], 3 action files
+    const v3 =
+      '225304416;1;2;0;3;0;0;0;' +
+      '1;2;170;0;0;0;0;0_0.png;0;0;0;' +
+      '1;2;170;0;0;0;0;b0_0.png;0;0;0;' +
+      '2;s_01.png;s_02.png;' +
+      '2;1;2;' +
+      '3;h_f_idle_action.avb;h_f_idle_action.avc;225304416_fx.aniproj;';
+    const parsedV3 = parseArtsItem(225304416, v3);
+    expect(parsedV3?.actions).toEqual([1, 2, 289]);
+    expect(parsedV3?.actionFiles).toEqual(['h_f_idle_action.avb', 'h_f_idle_action.avc', '225304416_fx.aniproj']);
+
+    // V2 dress item (wide=1) with hasAnim=0, actions=[1] -> implicitly appends 289
+    const v2 =
+      '225200001;0;50;0;2;' +
+      '1;2;170;0;0;0;0;0_0.png;0;0;' +
+      '0;' +
+      '1;1;' +
+      '2;h_f_idle_action.avb;h_f_action_preview_action.avb;';
+    const parsedV2 = parseArtsItem(225200001, v2);
+    expect(parsedV2?.actions).toEqual([1, 289]);
+    expect(parsedV2?.actionFiles).toEqual(['h_f_idle_action.avb', 'h_f_action_preview_action.avb']);
+
+    // V1 dress item (wide=0) with actions=[1, 2, 289] (must not duplicate 289)
+    const v1 =
+      '225100001;0;2;0;1;' +
+      '0;0;' +
+      '3;1;2;289;' +
+      '1;h_f_idle_action.avb;';
+    const parsedV1 = parseArtsItem(225100001, v1);
+    expect(parsedV1?.actions).toEqual([1, 2, 289]);
+    expect(parsedV1?.actionFiles).toEqual(['h_f_idle_action.avb']);
   });
 
   it('evaluates cc2ToneShader_Dye_frag pixel shader cleanly', () => {

@@ -240,6 +240,10 @@ export async function toggleFriendBookmark(aid: string, remove: boolean): Promis
   await jsonReq(path, { method: 'POST' });
 }
 
+export async function unblockFriend(aid: string): Promise<void> {
+  await jsonReq(`/v4/chat/block/remove/${encodeURIComponent(aid)}`, { method: 'POST' });
+}
+
 export async function fetchProfile(aid: string): Promise<AvatarProfile> {
   const data = await jsonReq<{
     result?: Partial<AvatarProfile> & {

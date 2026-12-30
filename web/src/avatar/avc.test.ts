@@ -22,3 +22,43 @@ it('reads faces, sounds and attachments by frame', () => {
   expect(faceAt(frames, 0.05)).toEqual({ eye: 0, brow: 0, mouth: 0 });
   expect(faceAt(frames, 0.1)).toEqual({ eye: 2, brow: 0, mouth: 3 });
 });
+
+it('reads item-owned sounds and .aniproj attachments when itemAction is true', () => {
+  const fxBack = '392_3_Magicbox59/00_idle_2_H';
+  const fxFront = '392_3_Magicbox59/00_idle_1_H';
+  const snd = 'magic_chime';
+  const b = new DataView(new ArrayBuffer(256));
+  let o = 0;
+  const u8 = (n: number) => b.setUint8(o++, n);
+  const i8 = (n: number) => b.setInt8(o++, n);
+  const u16 = (n: number) => b.setUint16((o += 2) - 2, n, true);
+  const i16 = (n: number) => b.setInt16((o += 2) - 2, n, true);
+  const f32 = (n: number) => b.setFloat32((o += 4) - 4, n, true);
+  const str = (s: string) => {
+    u16(s.length);
+    for (const c of s) u8(c.charCodeAt(0));
+  };
+
+  u16(3); // 3 frames
+  // Frame 0: active, 0 sounds1, 0 particles, 0 anims1, 1 itemSound, 2 itemAnims (nodes 20 & 21)
+  u8(1); i8(0); i8(0); i8(0);
+  u16(0); u16(0); u16(0);
+  u16(1); str(snd);
+  u16(2);
+  str(fxBack); u8(20); f32(0); f32(0); i16(0); u8(1);
+  str(fxFront); u8(21); f32(2.5); f32(-3.5); i16(5); u8(0);
+  // Frame 1: inactive
+  u8(0);
+  // Frame 2: active face change (verifies frame alignment after item sections)
+  u8(1); i8(1); i8(-1); i8(2);
+  u16(0); u16(0); u16(0);
+  u16(0); u16(0);
+
+  const frames = parseAvc(b.buffer.slice(0, o), true);
+  expect(frames.map((f) => Math.round(f.at * 30))).toEqual([0, 2]);
+  expect(frames[0].attached).toEqual([
+    { symbol: fxBack, node: 20, x: 0, y: 0, z: 0, times: 1, itemResource: true },
+    { symbol: fxFront, node: 21, x: 2.5, y: -3.5, z: 5, times: 0, itemResource: true },
+  ]);
+  expect(faceAt(frames, 0.1)).toEqual({ eye: 1, brow: 0, mouth: 2 });
+});

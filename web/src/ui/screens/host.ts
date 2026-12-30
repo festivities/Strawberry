@@ -11,6 +11,7 @@ export interface GameContext {
   badges(): BadgeInfos;
   refreshBalances(): void;
   refreshBadges(): void;
+  refreshPhoto(): void;
   setQuestBadge(on: boolean): void;
   refreshQuestBadge(): void;
   /** Request on the player's own Garden connection; opens the Garden first when needed. */

@@ -13,6 +13,7 @@ import { parseAniprojXml, evaluateAniprojSymbol, type AnSymbol } from './aniproj
 import { parseArtsItem, type ArtsItemPart, type ParsedArtsItem } from './artsitem';
 import { parseAvb, sampleAvbNode, type AvbFile } from './avb';
 import {
+  ACTION_CLIPS,
   applyTwoToneDyePixels,
   BASE_CLOTHES,
   dressSlotsTaken,
@@ -140,6 +141,46 @@ function addChildAv(parent: AvTreeNode, child: AvTreeNode, z: number): void {
   parent.kids.push({ z: adj, node: child });
 }
 
+/** States where custom item actions are suppressed (`AvAvatar::IsActionChangeAbleState` 0x29ac74c). */
+const NON_ACTION_STATES = new Set([85, 239, 262, 376, 468, 432, 399]);
+
+const CLIP_TO_STATE = new Map<string, number>([
+  ['idle', 1],
+  ['walk', 2],
+  ['action_preview', 289],
+  ...Object.entries(ACTION_CLIPS).map(([id, name]) => [name, Number(id)] as const),
+]);
+
+/** Maps a clip name (`idle`, `walk`, `action_preview`, or `ACTION_CLIPS`) to its actor state ID, or 0. */
+export function actionStateForClip(clipName: string): number {
+  const state = CLIP_TO_STATE.get(clipName) ?? 0;
+  return state > 0 && !NON_ACTION_STATES.has(state) ? state : 0;
+}
+
+/**
+ * Picks the active custom-action item for `stateId` using reverse equip-history precedence:
+ * the most recently equipped item supporting `stateId` wins (`AvEquipItem::GetStateMatchItemcode` 0x29b8cdc).
+ */
+export function findActionItem<T extends { parsed: Pick<ParsedArtsItem, 'actions'> }>(
+  resolved: readonly T[],
+  stateId: number,
+): T | null {
+  if (stateId <= 0 || NON_ACTION_STATES.has(stateId)) return null;
+  for (let i = resolved.length - 1; i >= 0; i--) {
+    if (resolved[i].parsed.actions.includes(stateId)) {
+      return resolved[i];
+    }
+  }
+  return null;
+}
+
+/** Finds an exact filename in `actionFiles` (case-insensitive); returns `expected` if `actionFiles` is empty. */
+export function resolveActionFile(actionFiles: readonly string[], expected: string): string | null {
+  if (actionFiles.length === 0) return expected;
+  const want = expected.toLowerCase();
+  return actionFiles.find((f) => f.toLowerCase() === want) ?? null;
+}
+
 export class AvatarEngine {
   private readonly cache = new AssetCache(256);
   private cdnHost = '';
@@ -219,9 +260,62 @@ export class AvatarEngine {
 
   /** Seconds one pass of a clip takes; null until it has loaded. */
   clipDuration(animal: boolean, name: string, back = false): number | null {
+    if (name === 'action_preview') return null;
     const key = animal ? (ANIMAL_CLIPS[name] ?? name) : name;
     this.extra(animal ? 'a' : 'h', back ? 'b' : 'f', key);
     return this.clip(animal ? 'a' : 'h', back ? 'b' : 'f', key)?.duration ?? null;
+  }
+
+  /** Custom item action `.avb` clip (`AvActorManager::GetActionItemcodePath` 0x299e1d4). */
+  private itemClip(set: 'h' | 'a', view: 'f' | 'b', name: string, bundle: LoadedItemBundle): AvbFile | null {
+    const file = resolveActionFile(bundle.parsed.actionFiles, `${set}_${view}_${name}_action.avb`);
+    const basePath = file ? itemAssetBasePath(bundle.code) : null;
+    if (!file || !basePath) return null;
+    const key = `item:${bundle.id}:${file}`;
+    const hit = this.clips.get(key);
+    if (hit !== undefined) return hit;
+    this.clips.set(key, null);
+    const url = resolveAssetUrl(`${basePath}/${file}`, this.cdnHost);
+    void this.cache.fetchBuffer(url).then(
+      (buf) => this.clips.set(key, parseAvb(buf)),
+      () => undefined,
+    );
+    return null;
+  }
+
+  /** Custom item action `.avc` extra track (`OpenAVCFile` `a5 != 0`, 0x29a3084). */
+  private itemExtra(set: 'h' | 'a', view: 'f' | 'b', name: string, bundle: LoadedItemBundle): AvcFrame[] {
+    const file = resolveActionFile(bundle.parsed.actionFiles, `${set}_${view}_${name}_action.avc`);
+    const basePath = file ? itemAssetBasePath(bundle.code) : null;
+    if (!file || !basePath) return [];
+    const key = `item:${bundle.id}:${file}`;
+    let hit = this.extras.get(key);
+    if (!hit) {
+      this.extras.set(key, (hit = []));
+      const url = resolveAssetUrl(`${basePath}/${file}`, this.cdnHost);
+      void this.cache.fetchBuffer(url).then(
+        (buf) => this.extras.set(key, parseAvc(buf, true)),
+        () => undefined,
+      );
+    }
+    return hit;
+  }
+
+  /** Item-owned `.aniproj` effect set (`SetAnimationInfo` `eResourceType=1` 0x29a2be0, `GetAniFilePathName` 0x299e548). */
+  private itemAttachment(bundle: LoadedItemBundle, stem: string): EffectSet | null {
+    const basePath = itemAssetBasePath(bundle.code);
+    if (!basePath) return null;
+    const file =
+      resolveActionFile(bundle.parsed.actionFiles, `${bundle.id}_${stem}.aniproj`) ??
+      resolveActionFile(bundle.parsed.actionFiles, `${stem}.aniproj`) ??
+      `${bundle.id}_${stem}.aniproj`;
+    const key = `item:${bundle.id}:${file}`;
+    let set = this.attachments.get(key);
+    if (!set) {
+      set = new EffectSet(this.cache, () => this.cdnHost, file, '', (p) => `${basePath}/${p}`);
+      this.attachments.set(key, set);
+    }
+    return set;
   }
 
   /** Faces, sounds and attachments of a clip; empty until loaded or when it has none. */
@@ -506,16 +600,6 @@ export class AvatarEngine {
     }
     if (!rig) return false;
 
-    const timeSec = (timeMs - (this.appearance.animationStart ?? 0)) * 0.001;
-    const asked = this.appearance.animation ?? 'idle';
-    const clipName = this.appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
-    const live = clipName === 'idle' ? null : this.clip(set, back ? 'b' : 'f', clipName);
-    const animFile = live || rig.idle;
-    const extra = this.extra(set, back ? 'b' : 'f', live ? clipName : 'idle');
-    const pass = animFile.duration || 1;
-    const inPass = Math.max(0, timeSec) % pass;
-    const face = faceAt(extra, inPass);
-
     // Resolve worn items, base clothes fallback, hat hairMask, and body tint.
     let tint: RGB = this.appearance.animal ? getAnimalBodyColor(0) : getHumanSkinColor(this.appearance.skin);
     const taken: [boolean, boolean, boolean] = [false, false, false];
@@ -548,6 +632,52 @@ export class AvatarEngine {
         }
       }
     }
+
+    const view: 'f' | 'b' = back ? 'b' : 'f';
+    const timeSec = (timeMs - (this.appearance.animationStart ?? 0)) * 0.001;
+    const asked = this.appearance.animation ?? 'idle';
+    const clipName = this.appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
+
+    // Resolve custom item action override (`AvAvatar::GetAvatarActionItemCode` 0x29ac79c).
+    const actionState = actionStateForClip(clipName);
+    let actionBundle: LoadedItemBundle | null = null;
+    let actionClipName = clipName;
+    let customAnim: AvbFile | null = null;
+    if (actionState > 0) {
+      const hit = findActionItem(resolvedItems.map((r) => r.bundle), actionState);
+      if (hit) {
+        const hasPreviewFile =
+          clipName !== 'action_preview' ||
+          resolveActionFile(hit.parsed.actionFiles, `${set}_${view}_action_preview_action.avb`) !== null;
+        if (hasPreviewFile) {
+          this.itemExtra(set, view, clipName, hit);
+          const found = this.itemClip(set, view, clipName, hit);
+          if (found) {
+            actionBundle = hit;
+            customAnim = found;
+          }
+        } else if (hit.parsed.actions.includes(1)) {
+          this.itemExtra(set, view, 'idle', hit);
+          const fallback = this.itemClip(set, view, 'idle', hit);
+          if (fallback) {
+            actionBundle = hit;
+            actionClipName = 'idle';
+            customAnim = fallback;
+          }
+        }
+      }
+    }
+
+    const live =
+      customAnim ??
+      (clipName === 'idle' || clipName === 'action_preview' ? null : this.clip(set, view, clipName));
+    const animFile = live || rig.idle;
+    const extra = actionBundle
+      ? this.itemExtra(set, view, actionClipName, actionBundle)
+      : this.extra(set, view, live ? clipName : 'idle');
+    const pass = animFile.duration || 1;
+    const inPass = Math.max(0, timeSec) % pass;
+    const face = faceAt(extra, inPass);
 
     // Build 15-node Cocos2d parent-relative tree from base.avb + live animation clip.
     const nodes: Array<AvTreeNode | null> = new Array(NODE_NAMES.length).fill(null);
@@ -621,8 +751,13 @@ export class AvatarEngine {
     });
     const specialNode = clone(back ? null : nodes[TAG_NONE_HEAD]);
     const chestClone = clone(nodes[TAG_NONE_CHEST]);
+    const node18 = clone(null);
+    const node19 = clone(null);
     addChildAt(chestClone, specialNode, 255);
     addChildAt(root, chestClone, 255);
+    // `AvObject::CreateObject` 0x29b4478: nodes 18 (-300) and 19 (+300) live on `root` (flipped with body).
+    addChildAt(root, node18, -300);
+    addChildAt(root, node19, 300);
 
     // Attach worn item parts to body nodes.
     const makePartNode = (bundle: LoadedItemBundle, pt: ArtsItemPart, dyes: DyeTone[]): AvTreeNode | null => {
@@ -717,24 +852,60 @@ export class AvatarEngine {
     }
 
     const facingFlip = (this.appearance.facingRight ?? true) !== back ? -1 : 1;
-    // Tools in the hand, balloons over the head and the like.
+    // Exact `AvObject::CreateObject` (0x29b4478) outer actor container (`a2 = AvActor+1448`, unflipped):
+    //   node 20 (z = 0, unflipped)  -> behind avatar body (e.g. ground magic circles)
+    //   root    (z = 255, flipped)  -> body limbs, clothes, nodes 16..19
+    //   node 21 (z = 999, unflipped)-> in front of avatar body (e.g. foreground sparkles/hearts)
+    //   node 0 / 15                 -> attached directly to `actorRoot` at `a.z` (unflipped)
+    const node20 = clone(null);
+    const node21 = clone(null);
+    const flipRoot: AvTreeNode = { ...clone(null), flip: facingFlip < 0, z: 255, kids: [{ z: 0, node: root }] };
+    const actorRoot = clone(null);
+    addChildAt(actorRoot, node20, 0);
+    addChildAt(actorRoot, flipRoot, 255);
+    addChildAt(actorRoot, node21, 999);
+
+    const attachmentParent = (nodeTag: number): AvTreeNode => {
+      if (nodeTag === 0 || nodeTag === 15) return actorRoot;
+      if (nodeTag >= 1 && nodeTag <= 14 && nodes[nodeTag]) return nodes[nodeTag]!;
+      if (nodeTag === 16) return chestClone;
+      if (nodeTag === 17) return specialNode;
+      if (nodeTag === 18) return node18;
+      if (nodeTag === 19) return node19;
+      if (nodeTag === 20) return node20;
+      if (nodeTag === 21) return node21;
+      return actorRoot;
+    };
+
+    // Tools in the hand, balloons over the head, and custom item action effects (`AvActor::CustomizeAction` 0x29dabf0).
     this.poleEnd = null;
-    const still = clone(null); // nodes from 15 on stay where they are
     for (const f of extra) {
       for (const a of f.attached) {
         const cut = a.symbol.indexOf('/');
-        const art = this.attachment(a.symbol.slice(0, cut));
+        if (cut <= 0) continue;
+        const stem = a.symbol.slice(0, cut);
         const symbol = a.symbol.slice(cut + 1);
+        const art = a.itemResource && actionBundle ? this.itemAttachment(actionBundle, stem) : this.attachment(stem);
+        if (!art) continue;
         let since = inPass - f.at;
         if (since < 0 && timeSec >= pass) since += pass; // still there from the pass before
-        if (since < 0 || since * 1000 >= Math.max(1, art.duration(symbol)) * a.times) continue;
-        // `[I]` balloons have words in them, so they are not mirrored with the avatar.
-        const flip = facingFlip < 0 && a.symbol.startsWith('avef_cti/');
-        addChildAt(nodes[a.node] ?? still, { ...clone(null), x: a.x, y: a.y, flip, z: a.z, paint: (c) => {
-          art.tip = null;
-          art.draw(c, symbol, since * 1000);
-          this.poleEnd ??= art.tip;
-        } }, a.z || 1);
+        const dur = art.duration(symbol);
+        if (!dur || since < 0 || (a.times > 0 && since * 1000 >= dur * a.times)) continue;
+        addChildAt(
+          attachmentParent(a.node),
+          {
+            ...clone(null),
+            x: a.x,
+            y: a.y,
+            z: a.z,
+            paint: (c) => {
+              art.tip = null;
+              art.draw(c, symbol, since * 1000);
+              this.poleEnd ??= art.tip;
+            },
+          },
+          a.z,
+        );
       }
     }
 
@@ -748,12 +919,11 @@ export class AvatarEngine {
       ctx.restore();
     }
 
-    // Draw node tree recursively in Cocos2d z-order.
-    // Front art looks left and back art looks right; the other two directions are mirrored
+    // Draw actor container recursively in Cocos2d z-order.
+    // Front art looks left and back art looks right; the other two directions are mirrored on `flipRoot`
     // (`AvActor::UpdateCurReverse` 0x29d7954: reverse is set for dir 0 and dir 2).
-    const rootMat: AvMat = { a: facingFlip, b: 0, tx: 0, c: 0, d: 1, ty: 0 };
-    this.drawNode(ctx, root, rootMat, originX, originY, scale);
-    if (still.kids.length) this.drawNode(ctx, still, rootMat, originX, originY, scale);
+    const identityMat: AvMat = { a: 1, b: 0, tx: 0, c: 0, d: 1, ty: 0 };
+    this.drawNode(ctx, actorRoot, identityMat, originX, originY, scale);
     return true;
   }
 

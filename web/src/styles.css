@@ -7373,37 +7373,712 @@ button:disabled {
   box-shadow: inset 0 -3px 0 rgb(255, 79, 75);
 }
 
-/* settings_00base.plist & settings_00main_01cell.plist */
+/* settings_00base.plist, settings_00main_01cell.plist, settings_profile00_cell*.plist, settings_profile05_deleteavatar_popup.plist */
 .lp-theme-settings {
   background: rgb(241, 241, 240);
 }
 
 .lp-theme-settings .lp-sheet-head {
   background: rgb(0, 188, 226);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.lp-theme-settings .lp-list {
-  gap: 0;
-  padding: 0;
-}
-
-.lp-theme-settings .sb-list-heading {
-  background: rgb(241, 241, 240);
-  color: rgb(51, 194, 199);
-  padding: 14px 16px 6px;
-  font-size: 12px;
+.lp-theme-settings .lp-sheet-head h2 {
+  color: #fff;
+  font-size: 19px;
   font-weight: 700;
-  border-bottom: 1px solid #e2e4e6;
+  text-shadow: none;
 }
 
-.lp-theme-settings .lp-row {
-  min-height: 54px;
-  padding: 0 16px;
-  border-radius: 0;
+.lp-theme-settings .lp-screen-body {
+  padding: 0;
+  background: rgb(241, 241, 240);
+}
+
+.lp-theme-settings .lp-form,
+.lp-theme-settings .lp-picture,
+.lp-theme-settings .lp-picture-list,
+.lp-theme-settings .lp-picture-ok {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.lp-theme-settings .lp-form {
+  padding: 16px 0 24px;
+}
+
+.lp-set-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px 0 28px;
+}
+
+.lp-set-group {
   background: #fff;
-  border-bottom: 1px solid #eaeaea;
+  border-top: 1px solid #e2e2e2;
+  border-bottom: 1px solid #e2e2e2;
+}
+
+.lp-set-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 17px;
+  margin: 0;
+  border: 0;
+  background: #fff;
   color: rgb(48, 48, 48);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  text-align: left;
+  gap: 10px;
+}
+
+button.lp-set-row,
+label.lp-set-row {
+  cursor: pointer;
+}
+
+button.lp-set-row:active {
+  background: #f5f5f5;
+}
+
+.lp-set-group > * + *::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 15px;
+  right: 0;
+  height: 1px;
+  background: #e5e5e5;
+  pointer-events: none;
+}
+
+.lp-set-label {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  line-height: 1.3;
+}
+
+.lp-set-row.is-indent .lp-set-label {
+  color: rgb(90, 90, 90);
   font-size: 15px;
+}
+
+.lp-set-row.is-disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.lp-set-row.is-selected-lang .lp-set-label {
+  color: rgb(40, 186, 183);
+  font-weight: 700;
+}
+
+.lp-set-subhead .lp-set-label {
+  font-weight: 700;
+  color: rgb(48, 48, 48);
+}
+
+.lp-set-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.lp-set-arrow {
+  width: 44px;
+  height: 44px;
+  margin: -12px -14px -12px -16px;
+  object-fit: contain;
+}
+
+.lp-set-ico {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.lp-set-lead-ico {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lp-set-num {
+  font-size: 15px;
+  color: rgb(48, 48, 48);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-set-cyan {
+  color: rgb(51, 194, 199);
+  font-size: 15px;
+}
+
+.lp-set-bday {
+  color: rgb(245, 92, 122);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.lp-set-footnote {
+  margin: -6px 17px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgb(140, 140, 140);
+}
+
+.lp-set-empty {
+  padding: 64px 24px;
+  text-align: center;
+  color: rgb(140, 140, 140);
+  font-size: 15px;
+}
+
+/* Profile cell (`settings_profile00_cell01.plist`) */
+.lp-set-profile-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 110px;
+  padding: 14px 17px;
+  border: 0;
+  background: #fff;
+  text-align: left;
+  gap: 14px;
+  cursor: pointer;
+}
+
+.lp-set-profile-card:active {
+  background: #f5f5f5;
+}
+
+.lp-set-profile-ava .sb-ava-circle {
+  width: 81px;
+  height: 81px;
+  border-width: 2px;
+  border-color: #ececec;
+}
+
+.lp-set-profile-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lp-set-profile-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 16px;
+  font-weight: 700;
+  color: rgb(48, 48, 48);
+}
+
+.lp-set-profile-intro {
+  font-size: 13px;
+  color: rgb(110, 110, 110);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.lp-set-profile-intro.is-empty {
+  color: rgb(152, 152, 152);
+}
+
+/* Avatar Code (`settings_profile_code_cell01.plist`) */
+.lp-set-card {
+  background: #fff;
+  border-top: 1px solid #e2e2e2;
+  border-bottom: 1px solid #e2e2e2;
+  padding: 22px 20px;
+}
+
+.lp-set-code-card {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.lp-set-code-ava .sb-ava-circle {
+  width: 96px;
+  height: 96px;
+  border: 3px solid #eaeaea;
+}
+
+.lp-set-code-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: rgb(120, 120, 120);
+}
+
+.lp-set-code-val {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: rgb(48, 48, 48);
+  letter-spacing: 0.04em;
+}
+
+.lp-set-copy-btn {
+  margin-top: 10px;
+  min-width: 210px;
+  height: 44px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(0, 188, 226);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-set-copy-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Money / Items / Tickets / Fairy Dust / VIP Exp (`settings_charged_cell01.plist`, `settings_inventory_cell01..02.plist`) */
+.lp-set-money-card,
+.lp-set-manage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.lp-set-money-head,
+.lp-set-manage-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.lp-set-money-ico {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lp-set-manage-ico {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lp-set-manage-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: rgb(48, 48, 48);
+}
+
+.lp-set-money-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lp-set-money-title span {
+  font-size: 14px;
+  color: rgb(95, 95, 95);
+}
+
+.lp-set-money-title strong {
+  font-size: 24px;
+  font-weight: 700;
+  color: rgb(247, 79, 79);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-set-money-title strong small {
+  font-size: 15px;
+  font-weight: 400;
+  color: rgb(135, 135, 135);
+}
+
+.lp-set-money-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: rgb(247, 247, 247);
+}
+
+.lp-set-money-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: rgb(72, 72, 72);
+}
+
+.lp-set-money-line span {
+  flex: 1;
+}
+
+.lp-set-money-line b {
+  font-weight: 700;
+  color: rgb(48, 48, 48);
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-set-bullet {
+  width: 8px;
+  height: 8px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lp-set-money-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgb(115, 115, 115);
+}
+
+.lp-set-btn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lp-set-action-btn {
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-set-action-btn.is-red {
+  background: rgb(245, 83, 83);
+}
+
+.lp-set-action-btn.is-orange {
+  background: rgb(247, 148, 29);
+}
+
+/* Manage Friends (`settings_friends_cell01.plist`) */
+.lp-set-friend-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 68px;
+  padding: 8px 16px;
+  gap: 12px;
+}
+
+.lp-set-friend-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: rgb(48, 48, 48);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lp-set-friend-info .sb-ava-circle {
+  width: 48px;
+  height: 48px;
+}
+
+.lp-set-friend-info > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-set-friend-btn {
+  min-width: 82px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-set-friend-btn.is-unblock {
+  border: 1px solid rgb(228, 92, 92);
+  background: #fff;
+  color: rgb(228, 92, 92);
+}
+
+.lp-set-friend-btn.is-add {
+  border: 1px solid rgb(68, 179, 148);
+  background: rgb(68, 179, 148);
+  color: #fff;
+}
+
+/* Do Not Disturb time row (`NaSettingDoNotDisturbLayer`) */
+.lp-set-time-row .lp-set-right {
+  position: relative;
+}
+
+.lp-set-time-val {
+  color: rgb(152, 152, 152);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-set-time-input {
+  position: absolute;
+  inset: -10px -8px;
+  width: calc(100% + 16px);
+  height: calc(100% + 20px);
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Manage Storage (`settings_12manageStorage.plist`) */
+.lp-set-storage {
+  position: relative;
+  min-height: 100%;
+  background: #fff;
+  padding: 24px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.lp-set-storage-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgb(60, 60, 60);
+  text-align: center;
+}
+
+.lp-set-optimize-btn {
+  width: 100%;
+  max-width: 280px;
+  height: 44px;
+  align-self: center;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(246, 190, 29);
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-set-optimize-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.lp-set-divider {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid #e5e5e5;
+  margin: 2px 0;
+}
+
+.lp-set-storage-tips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lp-set-storage-tips li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgb(115, 115, 115);
+}
+
+.lp-set-tip-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.lp-set-storage-busy {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lp-set-storage-busy[hidden] {
+  display: none;
+}
+
+.lp-set-spinner {
+  width: 36px;
+  height: 36px;
+  animation: lp-spin-ring 0.8s linear infinite;
+}
+
+@keyframes lp-spin-ring {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Delete Avatar (`settings_profile05_deleteavatar_popup.plist`) */
+.lp-set-delete {
+  min-height: 100%;
+  background: #fff;
+  padding: 24px 22px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.lp-set-del-warn {
+  margin: 0;
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgb(102, 102, 102);
+  text-align: center;
+}
+
+.lp-set-del-codebox {
+  width: 100%;
+  max-width: 260px;
+  height: 65px;
+  border-radius: 4px;
+  background: rgb(247, 247, 247);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgb(247, 79, 79);
+  user-select: all;
+}
+
+.lp-set-del-input-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 260px;
+  display: flex;
+  align-items: center;
+}
+
+.lp-set-del-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 38px 0 14px;
+  border: 1px solid #d4d4d4;
+  border-radius: 4px;
+  background: #fff;
+  color: rgb(48, 48, 48);
+  font: inherit;
+  font-size: 18px;
+  text-align: center;
+  letter-spacing: 0.12em;
+}
+
+.lp-set-del-input:focus {
+  outline: 2px solid rgba(0, 188, 226, 0.35);
+  border-color: rgb(0, 188, 226);
+}
+
+.lp-set-del-clear {
+  position: absolute;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.lp-set-del-clear[hidden] {
+  display: none;
+}
+
+.lp-set-del-clear img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.lp-set-del-hint {
+  margin: -4px 0 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: rgb(110, 110, 110);
+  text-align: center;
+}
+
+.lp-set-del-submit {
+  width: 100%;
+  max-width: 260px;
+  height: 46px;
+  border: 0;
+  border-radius: 5px;
+  background: rgb(245, 83, 83);
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lp-set-del-submit:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .lp-theme-settings .lp-switch {
@@ -7415,14 +8090,15 @@ button:disabled {
   border-radius: 0;
   background: url('/ui_assets/UIImage_hd/setting_btn_off.png') center / contain no-repeat;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .lp-theme-settings .lp-switch:checked {
   background-image: url('/ui_assets/UIImage_hd/setting_btn_on.png');
 }
 
-.lp-theme-settings .sb-panel-footer .lp-link {
-  flex: none;
+.lp-theme-settings .lp-switch:disabled {
+  cursor: default;
 }
 
 /* WearingitemList.plist (Worn items & Wish List) */

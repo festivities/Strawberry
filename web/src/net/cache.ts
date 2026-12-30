@@ -17,6 +17,17 @@ export async function tidy(cache: Pick<Cache, 'keys' | 'delete'>, most = KEEP_MO
   if (keys.length > most) await Promise.all(keys.slice(0, keys.length - after).map((k) => cache.delete(k)));
 }
 
+/** Deletes Strawberry's persistent browser asset cache (`Settings > Manage Storage > OPTIMIZE`). */
+export async function clearAssetCache(): Promise<void> {
+  opened = undefined;
+  if (typeof caches === 'undefined') return;
+  try {
+    await caches.delete(CACHE_NAME);
+  } catch {
+    // CacheStorage unavailable or restricted (e.g. private browsing).
+  }
+}
+
 /**
  * Bounded browser asset loader backed by Cache API when available, with automatic
  * graceful fallback to direct network fetch (safe under iOS Safari 7-day eviction
