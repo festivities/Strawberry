@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShopRow } from '../net/gameApi';
 import { DressupController, type DressupCallbacks } from './dressupView';
 import { UNSAVED_LEAVE_MESSAGE } from './closetLogic';
+import { ask } from './dom';
 import { formatCircleCreateDate } from './screens/circle';
+import { onSearch } from './screens/shop';
 import { dmStageLayout } from './socialView';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const noopCallbacks: DressupCallbacks = {
   onBack: () => undefined,
@@ -56,13 +60,13 @@ describe('1:1 Closet & Fashion Shop unsaved changes leave prompt', () => {
     ctrl.equippedCodes = ['CUHE00001', 'CUHA00010', 'CUON00099'];
     expect(ctrl.hasUnsavedChanges()).toBe(true);
     expect(await ctrl.confirmLeave(askSpy)).toBe(false);
-    expect(askSpy).toHaveBeenCalledWith(UNSAVED_LEAVE_MESSAGE);
+    expect(askSpy).toHaveBeenCalledWith(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
     expect(ctrl.equippedCodes).toEqual(['CUHE00001', 'CUHA00010', 'CUON00099']);
 
     // Confirm discards back to saved outfit
     const okSpy = vi.fn(async () => true);
     expect(await ctrl.confirmLeave(okSpy)).toBe(true);
-    expect(okSpy).toHaveBeenCalledWith(UNSAVED_LEAVE_MESSAGE);
+    expect(okSpy).toHaveBeenCalledWith(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
     expect(ctrl.equippedCodes).toEqual(['CUHE00001', 'CUHA00010', 'CUTO00010']);
     expect(ctrl.hasUnsavedChanges()).toBe(false);
   });
@@ -85,7 +89,7 @@ describe('1:1 Closet & Fashion Shop unsaved changes leave prompt', () => {
 
     const cancelSpy = vi.fn(async () => false);
     expect(await ctrl.confirmLeave(cancelSpy)).toBe(false);
-    expect(cancelSpy).toHaveBeenCalledWith(UNSAVED_LEAVE_MESSAGE);
+    expect(cancelSpy).toHaveBeenCalledWith(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
     expect(ctrl.cart).toHaveLength(1);
 
     const okSpy = vi.fn(async () => true);
@@ -135,5 +139,139 @@ describe('1:1 DM full-height unclipped avatar stage (AvatarChatRoom.plist & Relo
     const short = dmStageLayout(600, 240);
     expect(short.pt).toBeCloseTo(240 / 395, 5);
     expect(short.reserveBottom).toBeLessThan(80);
+  });
+});
+
+describe('1:1 NaMessageBox / Common_popup.plist dialog (ask)', () => {
+  it('renders Common_popup chrome (X, message, yellow NO, red YES) and settles cleanly for OK, cancel, X, and Esc', async () => {
+    const dialogs: FakeAskDialog[] = [];
+    class FakeBtn {
+      listeners = new Map<string, Array<(e: unknown) => void>>();
+      constructor(public value: string) {}
+      addEventListener(type: string, fn: (e: unknown) => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      click() {
+        for (const fn of this.listeners.get('click') ?? []) fn({});
+      }
+    }
+    class FakeAskDialog {
+      className = '';
+      innerHTML = '';
+      open = false;
+      removed = false;
+      listeners = new Map<string, Array<(e: unknown) => void>>();
+      xBtn = new FakeBtn('x');
+      cancelBtn = new FakeBtn('');
+      showModal() {
+        this.open = true;
+      }
+      close() {
+        this.open = false;
+      }
+      remove() {
+        this.removed = true;
+      }
+      querySelector(sel: string) {
+        if (sel === '.lp-ask-x') return this.xBtn;
+        if (sel === '.lp-ask-btn-cancel') return this.cancelBtn;
+        return null;
+      }
+      addEventListener(type: string, fn: (e: unknown) => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(fn);
+        this.listeners.set(type, list);
+      }
+      emit(type: string, e: Record<string, unknown> = {}) {
+        for (const fn of this.listeners.get(type) ?? []) fn({ preventDefault: () => undefined, ...e });
+      }
+    }
+    vi.stubGlobal('HTMLButtonElement', FakeBtn);
+    vi.stubGlobal('document', {
+      body: { append: (d: FakeAskDialog) => dialogs.push(d) },
+      createElement: () => new FakeAskDialog(),
+    });
+
+    const p1 = ask(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
+    const d1 = dialogs.at(-1)!;
+    expect(d1.className).toBe('lp-popup lp-ask');
+    expect(d1.innerHTML).toContain('lp-ask-x');
+    expect(d1.innerHTML).toContain('lp-ask-msg');
+    expect(d1.innerHTML).toContain('lp-ask-btn-cancel');
+    expect(d1.innerHTML).toContain('lp-ask-btn-ok');
+    expect(d1.innerHTML).toContain('>NO<');
+    expect(d1.innerHTML).toContain('>YES<');
+    d1.emit('submit', { submitter: new FakeBtn('ok') });
+    await expect(p1).resolves.toBe(true);
+    expect(d1.removed).toBe(true);
+
+    const p2 = ask(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
+    dialogs.at(-1)!.cancelBtn.click();
+    await expect(p2).resolves.toBe(false);
+
+    const p3 = ask(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
+    dialogs.at(-1)!.xBtn.click();
+    await expect(p3).resolves.toBe(false);
+
+    const p4 = ask(UNSAVED_LEAVE_MESSAGE, 'YES', 'NO');
+    dialogs.at(-1)!.emit('cancel');
+    await expect(p4).resolves.toBe(false);
+  });
+});
+
+describe('Mobile search input handling (onSearch: Gboard IME Enter & native clear)', () => {
+  it('submits immediately on Enter while composing without double-firing on blur compositionend, and clears on search event', () => {
+    vi.useFakeTimers();
+    try {
+      const queries: string[] = [];
+      let blurred = false;
+      const listeners = new Map<string, Array<(e: unknown) => void>>();
+      const fakeInput = {
+        value: '',
+        addEventListener(type: string, fn: (e: unknown) => void) {
+          const list = listeners.get(type) ?? [];
+          list.push(fn);
+          listeners.set(type, list);
+        },
+        blur() {
+          blurred = true;
+        },
+        emit(type: string, e: Record<string, unknown> = {}) {
+          for (const fn of listeners.get(type) ?? []) fn({ preventDefault: () => undefined, ...e });
+        },
+      };
+      vi.stubGlobal('window', {
+        setTimeout,
+        clearTimeout,
+        matchMedia: () => ({ matches: true }),
+      });
+
+      onSearch(fakeInput as unknown as HTMLInputElement, (q) => queries.push(q));
+
+      // Android Gboard composing "ribbon", then user taps Search (Enter) before compositionend:
+      fakeInput.emit('compositionstart');
+      fakeInput.value = 'ribbon';
+      fakeInput.emit('input', { isComposing: true });
+      vi.advanceTimersByTime(400);
+      expect(queries).toEqual([]); // waited while composing
+
+      fakeInput.emit('keydown', { key: 'Enter' });
+      expect(queries).toEqual(['ribbon']);
+      expect(blurred).toBe(true);
+
+      // Gboard fires compositionend on blur with the same committed word -> must not duplicate search.
+      fakeInput.emit('compositionend');
+      vi.advanceTimersByTime(400);
+      expect(queries).toEqual(['ribbon']);
+
+      // Native clear `×` button clears value and fires `search` event -> clears immediately.
+      fakeInput.value = '';
+      fakeInput.emit('search');
+      expect(queries).toEqual(['ribbon', '']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -81,35 +81,61 @@ export function keepFocus(root: HTMLElement, render: () => void): void {
   const next = id ? document.getElementById(id) : null;
   if (next instanceof HTMLInputElement) {
     next.focus({ preventScroll: true });
-    if (caret !== null) next.setSelectionRange(caret, caret);
+    if (caret !== null) {
+      try {
+        next.setSelectionRange(caret, caret);
+      } catch {
+        // Inputs that do not support selection ranges ignore caret restoration.
+      }
+    }
   }
 }
 
-/** The original's message box. Resolves true for the first button; Esc and `cancel` give false. */
+/**
+ * 1:1 `NaMessageBox` / `NaCommonDialog` (`Common_popup.plist`, `SetTextAndDialogSize` 0x20c8578,
+ * `SetImageChangeMessageBoxBtn` 0x20c91ec [S]):
+ * 309 pt `common_popup_bg_normal.png` 9-slice card, top-right `BTN_POPUP_X` (`common_deco_popup_x_1.png`),
+ * centered 15 pt regular `#333` message (`TX_POPUP`), left yellow cancel (`common_btn_mid_yellow.png`)
+ * and right red confirm (`common_btn_mid_red.png`) buttons (`106×40 pt`).
+ * Resolves true for `ok`; Cancel, top-right X, and Esc resolve false.
+ */
 export function ask(text: string, ok = 'OK', cancel: string | null = 'CANCEL', picture = ''): Promise<boolean> {
   const box = document.createElement('dialog');
   box.className = 'lp-popup lp-ask';
   box.innerHTML = `
-    <form method="dialog" class="lp-popup-body">
-      ${picture && `<span class="lp-shop-art">${picture}</span>`}
-      <p>${esc(text)}</p>
-      <div class="sb-btn-row">
-        ${cancel ? `<button class="lp-btn lp-btn-white" value="">${esc(cancel)}</button>` : ''}
-        <button class="lp-btn lp-btn-green" value="ok" autofocus>${esc(ok)}</button>
+    <form method="dialog" class="lp-popup-body lp-ask-form">
+      <button class="lp-ask-x" type="button" value="x" aria-label="Close"></button>
+      ${picture ? `<span class="lp-shop-art">${picture}</span>` : ''}
+      <p class="lp-ask-msg">${esc(text)}</p>
+      <div class="lp-ask-btns" data-count="${cancel ? '2' : '1'}">
+        ${cancel ? `<button class="lp-ask-btn lp-ask-btn-cancel" type="button" value="">${esc(cancel)}</button>` : ''}
+        <button class="lp-ask-btn lp-ask-btn-ok" type="submit" value="ok" autofocus>${esc(ok)}</button>
       </div>
     </form>`;
   document.body.append(box);
   box.showModal();
   return new Promise((resolve) => {
-    const done = (e: Event) => {
+    let settled = false;
+    const finish = (confirmed: boolean, dismissSound: boolean) => {
+      if (settled) return;
+      settled = true;
+      soundEngine.playSfx(dismissSound ? 'delete' : 'click');
+      if (box.open) box.close();
+      box.remove();
+      resolve(confirmed);
+    };
+    box.querySelector('.lp-ask-x')?.addEventListener('click', () => finish(false, true));
+    box.querySelector('.lp-ask-btn-cancel')?.addEventListener('click', () => finish(false, false));
+    box.addEventListener('submit', (e) => {
       e.preventDefault();
       const by = (e as SubmitEvent).submitter;
-      box.close();
-      box.remove();
-      resolve(by instanceof HTMLButtonElement && by.value === 'ok');
-    };
-    box.addEventListener('submit', done);
-    box.addEventListener('cancel', done); // Esc
+      const val = by instanceof HTMLButtonElement ? by.value : 'ok';
+      finish(val === 'ok', val === 'x');
+    });
+    box.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      finish(false, true);
+    });
   });
 }
 
@@ -121,10 +147,13 @@ export function choose(text: string, options: readonly string[]): Promise<number
     ? // Without a question: the rows from the bottom edge [S] `NaShowCommonButtonPopup`, `CommonActionsheet.plist`.
       `<form method="dialog">${options.map((o, i) => `<button value="${i}">${esc(o)}</button>`).join('')}<button class="lp-actions-close" value="-1">Cancel</button></form>`
     : `
-    <form method="dialog" class="lp-popup-body">
-      <p>${esc(text)}</p>
-      ${options.map((o, i) => `<button class="lp-btn lp-btn-green" value="${i}">${esc(o)}</button>`).join('')}
-      <button class="lp-btn lp-btn-white" value="-1">Close</button>
+    <form method="dialog" class="lp-popup-body lp-ask-form">
+      <button class="lp-ask-x" type="button" value="-1" aria-label="Close"></button>
+      <p class="lp-ask-msg">${esc(text)}</p>
+      <div class="lp-ask-list">
+        ${options.map((o, i) => `<button class="lp-ask-btn lp-ask-btn-ok" value="${i}">${esc(o)}</button>`).join('')}
+        <button class="lp-ask-btn lp-ask-btn-cancel" value="-1">Close</button>
+      </div>
     </form>`;
   document.body.append(box);
   box.showModal();
@@ -137,6 +166,10 @@ export function choose(text: string, options: readonly string[]): Promise<number
       box.remove();
       resolve(Number(raw || -1));
     };
+    box.querySelector('.lp-ask-x')?.addEventListener('click', () => {
+      soundEngine.playSfx('delete');
+      finish('-1');
+    });
     box.addEventListener('click', (e) => {
       if (e.target === box && !text) finish('-1');
     });
@@ -250,7 +283,7 @@ export function showMaintenance({ reason, duration }: { reason: string; duration
 
 export const tell = (text: string, picture = ''): Promise<boolean> => ask(text, 'OK', null, picture);
 
-/** Single-line text prompt popup (`Closet_StyleName_Popup.plist` etc.); resolves to trimmed text or null on cancel. */
+/** Single-line text prompt popup (`Common_popup.plist` / `Closet_StyleName_Popup.plist`); resolves to trimmed text or null on cancel. */
 export function promptText(
   title: string,
   placeholder: string,
@@ -261,12 +294,13 @@ export function promptText(
   const box = document.createElement('dialog');
   box.className = 'lp-popup lp-ask';
   box.innerHTML = `
-    <form method="dialog" class="lp-popup-body">
-      <p>${esc(title)}</p>
-      <input class="sb-input" type="text" maxlength="${maxLength}" value="${esc(initial)}" placeholder="${esc(placeholder)}" autofocus />
-      <div class="sb-btn-row">
-        <button class="lp-btn lp-btn-white" value="">CANCEL</button>
-        <button class="lp-btn lp-btn-green" value="ok">${esc(ok)}</button>
+    <form method="dialog" class="lp-popup-body lp-ask-form">
+      <button class="lp-ask-x" type="button" value="x" aria-label="Close"></button>
+      <p class="lp-ask-msg">${esc(title)}</p>
+      <input class="sb-input lp-ask-input" type="text" maxlength="${maxLength}" value="${esc(initial)}" placeholder="${esc(placeholder)}" autofocus />
+      <div class="lp-ask-btns" data-count="2">
+        <button class="lp-ask-btn lp-ask-btn-cancel" type="button" value="">CANCEL</button>
+        <button class="lp-ask-btn lp-ask-btn-ok" type="submit" value="ok">${esc(ok)}</button>
       </div>
     </form>`;
   document.body.append(box);
@@ -274,16 +308,28 @@ export function promptText(
   const input = box.querySelector('input')!;
   input.select();
   return new Promise((resolve) => {
-    const done = (e: Event) => {
-      e.preventDefault();
-      const by = (e as SubmitEvent).submitter;
-      const val = by instanceof HTMLButtonElement && by.value === 'ok' ? input.value.trim() : null;
-      box.close();
+    let settled = false;
+    const finish = (val: string | null, dismissSound: boolean) => {
+      if (settled) return;
+      settled = true;
+      soundEngine.playSfx(dismissSound ? 'delete' : 'click');
+      if (box.open) box.close();
       box.remove();
       resolve(val);
     };
-    box.addEventListener('submit', done);
-    box.addEventListener('cancel', done);
+    box.querySelector('.lp-ask-x')?.addEventListener('click', () => finish(null, true));
+    box.querySelector('.lp-ask-btn-cancel')?.addEventListener('click', () => finish(null, false));
+    box.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const by = (e as SubmitEvent).submitter;
+      const val = !by || (by instanceof HTMLButtonElement && by.value === 'ok') ? input.value.trim() : null;
+      const isX = by instanceof HTMLButtonElement && by.value === 'x';
+      finish(val, isX);
+    });
+    box.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      finish(null, true);
+    });
   });
 }
 

@@ -169,7 +169,13 @@ function updateStageBackdropAndFraming(): void {
   const isStudio = isCreation || state.activeTab === 'dressup';
   const mobile = window.innerWidth <= 860;
 
-  const bg: StageBackdrop = isCreation ? 'create' : isStudio ? 'closet' : 'login';
+  const bg: StageBackdrop = isCreation
+    ? 'create'
+    : isStudio
+      ? dressup?.mode === 'fashion'
+        ? 'fashion'
+        : 'closet'
+      : 'login';
   stage.setActive(isStudio || state.activeTab === 'dm', isStudio);
   stage.setBackdrop(bg);
 
@@ -212,6 +218,7 @@ function initShell(): void {
 
   dressup = new DressupController({
     onBack: () => go('garden'),
+    onModeChange: () => updateStageBackdropAndFraming(),
     cdnHost: () => state.bootstrap?.cdnHost ?? '',
     onAppearanceChange: (appearance) => {
       stage?.setAvatar(appearance);

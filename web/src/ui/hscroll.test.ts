@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeHScrollMetrics, roomEditFillerCount } from './hscroll';
+import { computeHScrollMetrics, computeVScrollMetrics, roomEditFillerCount } from './hscroll';
 
 describe('1:1 CTableViewScrollBar & RoomEdit horizontal strip math', () => {
   it('hides scrollbar when all items fit within clientWidth', () => {
@@ -47,5 +47,28 @@ describe('1:1 CTableViewScrollBar & RoomEdit horizontal strip math', () => {
     expect(roomEditFillerCount(5)).toBe(1);
     expect(roomEditFillerCount(7)).toBe(2);
     expect(roomEditFillerCount(9)).toBe(0);
+  });
+
+  it('computes proportional QoL vertical scrollbar thumb height and offset', () => {
+    expect(computeVScrollMetrics(0, 400, 400, 388)).toEqual({
+      visible: false,
+      thumbHeight: 0,
+      thumbTop: 0,
+    });
+
+    const start = computeVScrollMetrics(0, 400, 1600, 388);
+    expect(start.visible).toBe(true);
+    expect(start.thumbHeight).toBe(97);
+    expect(start.thumbTop).toBe(0);
+
+    const mid = computeVScrollMetrics(600, 400, 1600, 388);
+    expect(mid.thumbTop).toBe(Math.round((388 - 97) * 0.5));
+
+    const end = computeVScrollMetrics(1200, 400, 1600, 388);
+    expect(end.thumbTop).toBe(388 - 97);
+
+    // Very tall catalog clamps thumb to minThumb
+    const huge = computeVScrollMetrics(0, 360, 40000, 348, 34);
+    expect(huge.thumbHeight).toBe(34);
   });
 });

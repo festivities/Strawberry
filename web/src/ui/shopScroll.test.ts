@@ -116,13 +116,19 @@ class FakeElement {
       this.children.push(body);
       return;
     }
-    const studioMatch = /class="sb-studio-scroll"[^>]*data-keep="([^"]*)"/.exec(html);
+    const studioMatch = /class="sb-studio-scroll[^"]*"[^>]*data-keep="([^"]*)"/.exec(html);
     if (studioMatch) {
       const scroll = new FakeElement('DIV');
       scroll.className = 'sb-studio-scroll';
       scroll.dataset.keep = studioMatch[1];
       scroll.parentElement = this;
       this.children.push(scroll);
+      if (html.includes('id="fashion-grid-host"')) {
+        const gridHost = new FakeElement('DIV');
+        gridHost.id = 'fashion-grid-host';
+        gridHost.className = 'lp-fashion-grid';
+        scroll.append(gridHost);
+      }
       const sortMatch = /data-shop-sort[^>]*data-sort="([^"]*)"/.exec(html);
       if (sortMatch) {
         const sortBtn = new FakeElement('BUTTON');
@@ -130,12 +136,20 @@ class FakeElement {
         sortBtn.dataset.shopSort = '';
         sortBtn.dataset.sort = sortMatch[1];
         sortBtn.textContent = sortMatch[1] === 'desc' ? '↓ Desc' : '↑ Asc';
-        scroll.append(sortBtn);
+        this.append(sortBtn);
       }
-      const cats = new FakeElement('DIV');
-      cats.className = 'sb-cat-strip';
-      cats.dataset.keep = 'cats';
-      scroll.append(cats);
+      if (html.includes('id="sb-shop-search"')) {
+        const searchIn = new FakeElement('INPUT');
+        searchIn.id = 'sb-shop-search';
+        searchIn.className = 'sb-input lp-shop-search';
+        this.append(searchIn);
+      }
+      if (html.includes('id="fashion-descript"')) {
+        const desc = new FakeElement('DIV');
+        desc.id = 'fashion-descript';
+        desc.className = 'lp-closet-descript';
+        this.append(desc);
+      }
       if (html.includes('id="fashion-btn-reset"')) {
         const resetBtn = new FakeElement('BUTTON');
         resetBtn.id = 'fashion-btn-reset';

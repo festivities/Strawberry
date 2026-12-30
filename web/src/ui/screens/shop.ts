@@ -25,10 +25,11 @@ import {
   type PetSpecies,
   type ShopRow,
 } from '../../net/gameApi';
-import { itemName, loadItemNames, searchRows } from '../../net/itemNames';
+import { fillVisibleTileNames, itemName, loadItemNames, searchRows } from '../../net/itemNames';
 import { TabCache, clearShopCaches, clearTileShopCaches } from '../../net/shopCache';
 import { REL_FRIENDS, fetchFriendsSync } from '../../net/socialApi';
-import { art, ask, errorText, esc, tell } from '../dom';
+import { art, ask, errorText, esc, isPhone, tell } from '../dom';
+import { bindVScroll, vscrollChromeHtml } from '../hscroll';
 import { petInfo, remainText } from '../petPopups';
 import { guard } from './garden';
 import { pagedGrid, tabs, type Screen, type ScreenHost } from './host';
@@ -52,32 +53,48 @@ export function itemArt(code: string, cdnHost: string): string {
   return art(`${base}/dp.png`, '', `${base}/${itemArtFallback(code)}`);
 }
 
-/** One shop tile: picture, sale mark, price and an owned tick. */
+/** One shop tile: picture, sale mark, price, item name (`InteriorShopCell.plist` `TX_ITEMNAME`), and an owned tick. */
 export function shopTile(row: ShopRow, cdnHost: string, picked = false): string {
   const cost = priceOf(row);
   const was = cost < row.price ? `<s>${row.price}</s> ` : '';
   const code = row.petSkinCode || row.elementItemCodes?.[0] || row.itemCode;
+  const label = itemName(row);
   return `
-    <button class="lp-shop-tile" type="button" data-item="${esc(row.itemCode)}" ${row.name ? `data-name="${esc(row.name)}"` : ''} data-active="${picked}" ${row.soldout ? 'disabled' : ''} aria-label="${esc(row.name || 'Item')}, ${cost} ${row.paymentType === 'CASH' ? 'Cash' : 'Gems'}">
+    <button class="lp-shop-tile" type="button" data-item="${esc(row.itemCode)}" ${label ? `data-name="${esc(label)}"` : ''} data-active="${picked}" ${row.soldout ? 'disabled' : ''} aria-label="${esc(label || 'Item')}, ${cost} ${row.paymentType === 'CASH' ? 'Cash' : 'Gems'}">
       <span class="lp-shop-art">${itemArt(code, cdnHost)}
         ${row.sellingIconType === 'SALE' ? '<em>SALE</em>' : row.sellingIconType === 'RARE' ? '<em class="lp-rare">RARE</em>' : ''}
       </span>
-      ${row.name ? `<b>${esc(row.name)}</b>` : ''}
+      <b class="lp-tile-name">${esc(label)}</b>
       <span class="lp-price">${coin(row.paymentType)}${was}${cost.toLocaleString()}</span>
     </button>`;
 }
 
-/** The original's question before a purchase (strings 2001, 2112). */
-export const askBuy = (rows: ShopRow[]): Promise<boolean> => {
+/** The original's question before a purchase (strings 2001, 2112), with single-item art and name when available. */
+export const askBuy = async (rows: ShopRow[], cdnHost = ''): Promise<boolean> => {
   const sum = (cash: boolean) =>
     rows.filter((r) => (r.paymentType === 'CASH') === cash).reduce((n, r) => n + priceOf(r), 0).toLocaleString();
-  const parts = [rows.some((r) => r.paymentType !== 'CASH') ? `${sum(false)} gems` : '', rows.some((r) => r.paymentType === 'CASH') ? `${sum(true)} Cash` : ''];
-  return ask(`Would you like to purchase \nthe item(s) for ${parts.filter(Boolean).join(' and ')}?`, 'BUY');
+  const parts = [
+    rows.some((r) => r.paymentType !== 'CASH') ? `${sum(false)} gems` : '',
+    rows.some((r) => r.paymentType === 'CASH') ? `${sum(true)} Cash` : '',
+  ];
+  let lead = '';
+  let pic = '';
+  if (rows.length === 1) {
+    const r = rows[0];
+    if (!itemName(r) && typeof fetch === 'function') {
+      await loadItemNames([r.itemCode]).catch(() => undefined);
+    }
+    const name = itemName(r);
+    if (name) lead = `${name}\n`;
+    const code = r.petSkinCode || r.elementItemCodes?.[0] || r.itemCode;
+    if (code) pic = itemArt(code, cdnHost);
+  }
+  return ask(`${lead}Would you like to purchase \nthe item(s) for ${parts.filter(Boolean).join(' and ')}?`, 'BUY', 'CANCEL', pic);
 };
 
 /** Asks, buys and reports; returns whether the purchase went through. */
 async function purchase(host: ScreenHost, rows: ShopRow[], buy: () => Promise<unknown>, done = 'Purchase Complete!'): Promise<boolean> {
-  if (!(await askBuy(rows))) return false;
+  if (!(await askBuy(rows, host.game.cdnHost()))) return false;
   try {
     await buy();
   } catch (err) {
@@ -116,14 +133,48 @@ export function syncSortButton(btn: HTMLButtonElement, order: ShopOrder): void {
   btn.setAttribute('title', `Switch to ${desc ? 'ascending' : 'descending'} order`);
 }
 
-/** Calls `run` with the text once typing pauses; a word still being composed waits. */
+/** Calls `run` once typing pauses, on Enter/Search submit (including mobile IME), or on native clear `×`. */
 export function onSearch(input: HTMLInputElement, run: (query: string) => void): void {
   let timer = 0;
-  input.addEventListener('input', (e) => {
+  let dirty = false;
+  let committed: string | null = input.value.trim();
+  const commit = () => {
     clearTimeout(timer);
-    if (!(e as InputEvent).isComposing) timer = window.setTimeout(() => run(input.value.trim()), 300);
+    const val = input.value.trim();
+    if (!dirty && val === committed) return;
+    dirty = false;
+    committed = val;
+    run(val);
+  };
+  input.addEventListener('compositionstart', () => {
+    dirty = true;
   });
-  input.addEventListener('compositionend', () => input.dispatchEvent(new Event('input')));
+  input.addEventListener('input', (e) => {
+    dirty = true;
+    clearTimeout(timer);
+    if (!(e as InputEvent).isComposing) timer = window.setTimeout(commit, 300);
+  });
+  input.addEventListener('compositionend', () => {
+    if (input.value.trim() === committed && !dirty) return;
+    dirty = true;
+    clearTimeout(timer);
+    timer = window.setTimeout(commit, 300);
+  });
+  input.addEventListener('search', () => {
+    if (dirty || input.value.trim() !== committed) {
+      dirty = true;
+      commit();
+    }
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (dirty || input.value.trim() !== committed) {
+      dirty = true;
+      commit();
+    }
+    if (isPhone()) input.blur();
+  });
 }
 
 /** The rows that match, with their names filled in without mutating cached rows. */
@@ -192,11 +243,19 @@ export function tileShop(
       const [tools, bar, grid] = [...body.children] as [HTMLElement, HTMLElement, HTMLElement];
       const box = tools.querySelector<HTMLInputElement>('.lp-shop-search')!;
       const sortBtn = tools.querySelector<HTMLButtonElement>('[data-shop-sort]');
+      const screenEl = body.parentElement;
+      let syncVScroll: () => void = () => undefined;
+      if (screenEl && screenEl.classList?.contains('lp-screen')) {
+        screenEl.querySelector('.lp-screen-vscroll')?.remove();
+        screenEl.insertAdjacentHTML('beforeend', vscrollChromeHtml(`Scroll ${title}`).replace('lp-vscroll-bar', 'lp-vscroll-bar lp-screen-vscroll'));
+        syncVScroll = bindVScroll(screenEl, body);
+      }
       const aid = () => host.game.aid();
       let turn = 0;
       const fill = async (rows: () => Promise<readonly ShopRow[]>, empty?: string, initialCount = 48, restoreTop = 0) => {
         const mine = ++turn;
         grid.innerHTML = '<div class="sb-empty">Loading</div>';
+        syncVScroll();
         try {
           const list = orderRows(await rows(), currentOrder);
           if (mine !== turn) return;
@@ -208,12 +267,18 @@ export function tileShop(
             empty,
             (n) => {
               currentShown = n;
+              fillVisibleTileNames(grid);
+              syncVScroll();
             },
             initialCount,
           );
           if (restoreTop > 0) body.scrollTop = restoreTop;
+          syncVScroll();
         } catch (err) {
-          if (mine === turn) grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+          if (mine === turn) {
+            grid.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
+            syncVScroll();
+          }
         }
       };
       const loadActive = () => {

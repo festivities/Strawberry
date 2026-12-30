@@ -1,6 +1,6 @@
 import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 
-export type StageBackdrop = 'login' | 'create' | 'closet';
+export type StageBackdrop = 'login' | 'create' | 'closet' | 'fashion';
 
 /**
  * Cross-platform stage canvas supporting HiDPI DPR scaling, authentic LINE PLAY 10.1.0
@@ -80,6 +80,7 @@ export class StageRenderer {
       'common_bg_grass_01.png',
       'avatar_create_bg2.png',
       'closet_bg.png',
+      'fashionshop_bg.png',
       'fashionshop_deco_stage.png',
     ];
     for (const name of names) {
@@ -230,25 +231,33 @@ export class StageRenderer {
       return;
     }
 
-    // Closet / Face Shop / Colorant studio backdrop
-    const closetBg = this.bgImages.get('closet_bg.png');
-    if (closetBg) {
-      // Frame the pastel baby-blue wall & peach tile floor nicely inside the avatar stage region
+    // Fashion Shop (`fashionshop_bg.png`) or Closet / Face Shop / Colorant studio (`closet_bg.png`) backdrop
+    const isFashion = this.backdrop === 'fashion';
+    const studioBg =
+      (isFashion ? this.bgImages.get('fashionshop_bg.png') : null) ?? this.bgImages.get('closet_bg.png');
+    if (studioBg) {
       const isDesktop = w / dpr > 860;
       const stageW = isDesktop ? w - 420 * dpr : w;
       const stageH = isDesktop ? h : h * 0.48;
-      this.drawCover(ctx, closetBg, 0, 0, Math.max(stageW, w * 0.5), Math.max(stageH, h), 0.16);
+      this.drawCover(ctx, studioBg, 0, 0, Math.max(stageW, w * 0.5), Math.max(stageH, h), isFashion ? 0.12 : 0.16);
       if (isDesktop && stageW < w) {
         // Clean continuation under the docked right panel
-        ctx.fillStyle = '#F9D3C3';
+        ctx.fillStyle = isFashion ? '#FDE4EC' : '#F9D3C3';
         ctx.fillRect(stageW, 0, w - stageW, h);
       }
     } else {
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#9AD9EA');
-      g.addColorStop(0.38, '#B8E5F0');
-      g.addColorStop(0.381, '#FAD3C3');
-      g.addColorStop(1, '#F6C5B2');
+      if (isFashion) {
+        g.addColorStop(0, '#FBC4D6');
+        g.addColorStop(0.38, '#FDE0EA');
+        g.addColorStop(0.381, '#F8D4E1');
+        g.addColorStop(1, '#F4C6D7');
+      } else {
+        g.addColorStop(0, '#9AD9EA');
+        g.addColorStop(0.38, '#B8E5F0');
+        g.addColorStop(0.381, '#FAD3C3');
+        g.addColorStop(1, '#F6C5B2');
+      }
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     }
@@ -278,8 +287,8 @@ export class StageRenderer {
     const baseScale = Math.min(Math.min(w, h) / 400, (h * this.stageOffsetYRatio - 64 * dpr) / 205);
     const drawScale = baseScale * this.zoom;
 
-    // Draw the authentic LINE PLAY pink spotlight stage podium beneath the avatar in Creation & Closet
-    if (this.backdrop === 'create' || this.backdrop === 'closet') {
+    // Draw the authentic LINE PLAY pink spotlight stage podium beneath the avatar in Creation, Closet & Fashion Shop
+    if (this.backdrop === 'create' || this.backdrop === 'closet' || this.backdrop === 'fashion') {
       const podium = this.bgImages.get('fashionshop_deco_stage.png');
       if (podium && podium.naturalWidth > 0) {
         const pw = podium.naturalWidth * drawScale * 0.92;

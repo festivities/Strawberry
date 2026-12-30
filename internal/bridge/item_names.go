@@ -16,7 +16,7 @@ import (
 const (
 	nameBatch   = 100 // Cherry's cap for one request
 	nameMaxAsk  = 20000
-	nameMaxKept = 100000
+	nameMaxKept = 250000
 	nameMaxAge  = time.Hour // staff may rename an item
 )
 
@@ -92,10 +92,16 @@ func (s *Server) handleItemNames(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		for len(missing) > 0 {
 			n := min(nameBatch, len(missing))
-			got, err := s.askNames(ctx, sess, missing[:n])
+			batch := missing[:n]
+			got, err := s.askNames(ctx, sess, batch)
 			if err != nil {
 				s.logger.Printf("strawberry: item names: %v", err)
 				break
+			}
+			for _, code := range batch {
+				if _, ok := got[code]; !ok {
+					got[code] = ""
+				}
 			}
 			s.names.keep(got)
 			for code, name := range got {

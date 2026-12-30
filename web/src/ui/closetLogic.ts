@@ -33,6 +33,9 @@ export const CLOSET_DEFAULT_DESCRIPT: Readonly<Record<ClosetMajorTab, string>> =
   styling: 'Show off your best styling!',
 };
 
+/** [S] `NaFashionShopLayer` `TX_DESCRIPT` #23 default copy (`arts_strings.ast` 2011). */
+export const FASHION_DEFAULT_DESCRIPT = 'Dress yourself in all new styles';
+
 /** [S] `Closet.plist` `TX_NOITEM` #1014 (string 1172). */
 export const MAKEUP_EMPTY_TEXT =
   "Look out for makeup items\nfrom new Gacha or special events\nand change your avatar's face.";
@@ -80,6 +83,25 @@ export function closetSubTabs(animal: boolean): SubTabIcon[] {
     { id: 'SHOES', label: 'Shoes', off: 'fashion_deco_06.png', on: 'fashion_deco_06_on.png' },
     { id: 'ACC', label: 'Accessories', off: 'fashion_deco_07.png', on: 'fashion_deco_07_on.png' },
     { id: 'WEARING', label: 'Wearing', off: 'fashion_deco_08.png', on: 'fashion_deco_08_on.png' },
+  ];
+}
+
+/** 6 live category icons of `FashionShop.plist` `IMG_CATEGORY_01` (`NaFashionShopLayer::GetCategoryIdx` 0x16f01f0 [S]). */
+export function fashionSubTabs(animal: boolean): SubTabIcon[] {
+  return [
+    animal
+      ? {
+          id: 'HAIR',
+          label: 'Head',
+          off: 'fashion_deco_02_deco_animal.png',
+          on: 'fashion_deco_02_deco_anima_on.png',
+        }
+      : { id: 'HAIR', label: 'Hair', off: 'fashion_deco_02.png', on: 'fashion_deco_02_on.png' },
+    { id: 'DRESS', label: 'Dress', off: 'fashion_deco_03.png', on: 'fashion_deco_03_on.png' },
+    { id: 'TOPS', label: 'Tops', off: 'fashion_deco_04.png', on: 'fashion_deco_04_on.png' },
+    { id: 'BTTM', label: 'Bottoms', off: 'fashion_deco_05.png', on: 'fashion_deco_05_on.png' },
+    { id: 'SHOE', label: 'Shoes', off: 'fashion_deco_06.png', on: 'fashion_deco_06_on.png' },
+    { id: 'ACC', label: 'Accessories', off: 'fashion_deco_07.png', on: 'fashion_deco_07_on.png' },
   ];
 }
 

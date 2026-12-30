@@ -10,7 +10,9 @@ import {
   closetEquipPriority,
   closetFillerCount,
   closetSubTabs,
+  FASHION_DEFAULT_DESCRIPT,
   FASHION_RESET_OPTIONS,
+  fashionSubTabs,
   fashionUndressedCodes,
   filterClosetItems,
   filterMakeupItems,
@@ -53,6 +55,17 @@ describe('1:1 Closet / Makeup / Wearing / Styling logic', () => {
       off: 'fashion_deco_02_deco_animal.png',
       on: 'fashion_deco_02_deco_anima_on.png',
     });
+
+    const fHuman = fashionSubTabs(false);
+    expect(fHuman.map((t) => t.id)).toEqual(['HAIR', 'DRESS', 'TOPS', 'BTTM', 'SHOE', 'ACC']);
+    expect(fHuman[0]).toMatchObject({ off: 'fashion_deco_02.png', on: 'fashion_deco_02_on.png' });
+    expect(fHuman[5]).toMatchObject({ off: 'fashion_deco_07.png', on: 'fashion_deco_07_on.png' });
+    expect(fashionSubTabs(true)[0]).toMatchObject({
+      id: 'HAIR',
+      off: 'fashion_deco_02_deco_animal.png',
+      on: 'fashion_deco_02_deco_anima_on.png',
+    });
+    expect(FASHION_DEFAULT_DESCRIPT).toBe('Dress yourself in all new styles');
   });
 
   it('exposes the exact Makeup sub-tabs (7 human / 5 animal) including Wearing', () => {

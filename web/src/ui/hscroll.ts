@@ -261,3 +261,111 @@ export function bindHScrollStrip(wrap: HTMLElement, strip: HTMLElement, options:
   strip.addEventListener('pointercancel', endPan);
   return sync;
 }
+
+export interface VScrollMetrics {
+  visible: boolean;
+  thumbHeight: number;
+  thumbTop: number;
+}
+
+/**
+ * Proportional vertical scrollbar geometry for long shop / closet grids
+ * (provides a visible, touch-draggable QoL scrollbar on mobile browsers that hide native scrollbars).
+ */
+export function computeVScrollMetrics(
+  scrollTop: number,
+  clientHeight: number,
+  scrollHeight: number,
+  trackHeight: number,
+  minThumb = 34,
+): VScrollMetrics {
+  const maxScroll = Math.max(0, scrollHeight - clientHeight);
+  if (maxScroll <= 1 || clientHeight <= 0 || trackHeight <= 0) {
+    return { visible: false, thumbHeight: 0, thumbTop: 0 };
+  }
+  const ratio = Math.min(1, clientHeight / scrollHeight);
+  const thumbHeight = Math.min(trackHeight, Math.max(minThumb, Math.round(trackHeight * ratio)));
+  const maxTravel = Math.max(0, trackHeight - thumbHeight);
+  const progress = Math.max(0, Math.min(1, scrollTop / maxScroll));
+  const thumbTop = Math.round(maxTravel * progress);
+  return { visible: true, thumbHeight, thumbTop };
+}
+
+/** Markup for the overlaid QoL vertical scrollbar track + touch/mouse-draggable thumb. */
+export function vscrollChromeHtml(label = 'Scroll list'): string {
+  return `<div class="lp-vscroll-bar" data-vscroll-bar role="scrollbar" aria-orientation="vertical" aria-label="${label}" data-hidden="true"><div class="lp-vscroll-thumb" data-vscroll-thumb></div></div>`;
+}
+
+/**
+ * Binds an overlaid vertical QoL scrollbar inside `wrap` to the vertical `scroller` element.
+ * Supports touch and mouse dragging on the thumb, track tap-to-jump, and dynamic infinite-scroll height updates.
+ */
+export function bindVScroll(wrap: HTMLElement, scroller: HTMLElement): () => void {
+  const bar = wrap.querySelector<HTMLElement>('[data-vscroll-bar]');
+  const thumb = wrap.querySelector<HTMLElement>('[data-vscroll-thumb]');
+  if (!bar || !thumb) return () => undefined;
+
+  const sync = () => {
+    const overflows = scroller.scrollHeight > scroller.clientHeight + 1;
+    bar.dataset.hidden = overflows ? 'false' : 'true';
+    bar.setAttribute('aria-hidden', overflows ? 'false' : 'true');
+    const trackH = bar.clientHeight || Math.max(0, scroller.clientHeight - 12);
+    const m = computeVScrollMetrics(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight, trackH);
+    if (m.visible) {
+      thumb.style.height = `${m.thumbHeight}px`;
+      thumb.style.transform = `translateY(${m.thumbTop}px)`;
+    }
+  };
+
+  scroller.addEventListener('scroll', sync, { passive: true });
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(sync);
+    ro.observe(scroller);
+    ro.observe(bar);
+    if (scroller.firstElementChild) ro.observe(scroller.firstElementChild);
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    const mo = new MutationObserver(sync);
+    mo.observe(scroller, { childList: true, subtree: true });
+  }
+  sync();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(sync);
+
+  let drag: { startY: number; startTop: number; maxScroll: number; maxTravel: number } | null = null;
+  bar.addEventListener('pointerdown', (e) => {
+    const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const trackRect = bar.getBoundingClientRect();
+    const trackH = bar.clientHeight || trackRect.height;
+    const m = computeVScrollMetrics(scroller.scrollTop, scroller.clientHeight, scroller.scrollHeight, trackH);
+    if (!m.visible || maxScroll <= 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      bar.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic or already-ended pointers cannot be captured.
+    }
+    bar.dataset.dragging = 'true';
+    const maxTravel = Math.max(1, trackH - m.thumbHeight);
+    const clickY = e.clientY - trackRect.top;
+    if (clickY < m.thumbTop || clickY > m.thumbTop + m.thumbHeight) {
+      const target = Math.max(0, Math.min(maxTravel, clickY - m.thumbHeight / 2));
+      scroller.scrollTop = (target / maxTravel) * maxScroll;
+    }
+    drag = { startY: e.clientY, startTop: scroller.scrollTop, maxScroll, maxTravel };
+    sync();
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dy = e.clientY - drag.startY;
+    scroller.scrollTop = Math.max(0, Math.min(drag.maxScroll, drag.startTop + (dy / drag.maxTravel) * drag.maxScroll));
+  });
+  const endBar = () => {
+    if (!drag) return;
+    drag = null;
+    delete bar.dataset.dragging;
+  };
+  bar.addEventListener('pointerup', endBar);
+  bar.addEventListener('pointercancel', endBar);
+  return sync;
+}
