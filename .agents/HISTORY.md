@@ -943,3 +943,32 @@ Verified `main` = `origin/main` (`b0014f2`), clean working tree, `.opencode/line
     - **Other 9-slice count badges audited across Strawberry:** fixed `.lp-nw-bell i` (`News.plist` `#33`) and `.lp-recycle-footer b` (`ClosetEdit.plist` `#14`) in `web/src/styles.css` to use `border: 0 solid transparent` + `border-image-width` + compact padding instead of fixed `border-width` under `border-box`.
   - **Verified:** Added 2 unit tests in `web/src/ui/shopScroll.test.ts` (14 tests); `scripts/gate.ps1` green (57 files / 232 Vitest tests); live `[V]` in isolated local lab via Charlotte (`500×819`, visually verified both `[footprints] 2` / `[footprints] 9,999+` in `.lp-prints` at exact `48.5×22 pt` and the live Footprint Pad NPC bubble `1` on the Garden canvas; 0 console errors, 0 `/v4/*` errors). Temp IDA copy `libgame-footprint-nums.i64` closed and deleted.
   - **Not tested live in browser (counters):** Multi-digit (`12`, `99+`) live count on the Footprint Pad NPC bubble (verified via unit test `visitorBalloonCountLayout` and pixel render preview), live News bell & Recycle badges, desktop wide viewport screenshot, and real iOS Safari / Android physical devices.
+
+---
+
+## Archived Handoff Pair — 2026-12-30 / 2026-12-31 (`ad42008` → `ac03eb4`)
+
+### HANDOFF INITIATED — 2026-12-30, 23:27 (`ad42008` live)
+
+**Resume here.**
+1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
+2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only.
+3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Read-only Cherry DB/log authorization is per-session — ask before inspecting Cherry logs/DB.)
+
+### HANDOFF ACCEPTED — 2026-12-31, 02:35 (`44bc53d` clean)
+
+- **Context read:** `.agents/{AGENTS,PLAN,CONTRACT,REFERENCE,MASTERPROMPT}.md` and top of `HISTORY.md`.
+- **Git & hygiene verified:** `main` = `origin/main` at `44bc53d`, working tree clean; `.opencode/line-play-artifacts` confirmed ignored by `.gitignore:17`. Cherry and Raspberry untouched (read-only).
+- **Live deployed (`ac03eb4`, 2026-12-31 03:36):** pushed to `origin/main` and deployed via detached `strawberry-update.sh` (Cherry untouched). Externally verified (unauthenticated GETs/POST only): `200` on `/`, `/assets/index-CuVObyB5.js` (716,368 B), `/assets/index-D58xIvAb.css` (242,349 B), `/api/health` (`{"ok":true}`), `/api/bootstrap` (`loggedIn: false`), preview image (131,345 B), and `401` on `/v4/popup/isExists` and `/api/room/preset/save/1`.
+- **Built (`ac03eb4`, live; `[S]` + `[V]` details in `REFERENCE.md`):**
+  1. **Closet Stylings tab 1:1 live avatar previews (`Closet_StylingCell.plist`):** 4-column `80×189 pt` grid rendering the player's actual avatar wearing each saved styling via shared `AvatarEngine` (`shop_idle`, facing left, `0.43`/`0.46` scale, dyes + `basicFaceCodes` + `withPreviewBase`), favorite/delete/unlock/replace (`POST /v4/style/slot/{purchase,modify}`).
+  2. **High Five & Room Party bubble tap visual 1:1:** keeps underlying bubble visible with `aniButtonSqueeze` bounce and overlays `19_prograss` on top (`AttachLoadingAni`).
+  3. **1:1 Private Chat (DM) live avatars (`AvatarChatRoom.plist`):** no circular portraits on 1:1 DM bubbles; both full-body live animated `idle` avatars stand facing each other above the composer over `chatting_bg.png` + `chat_bg_gra.png`, clickable to open profiles; outgoing `Read` + timestamp right-aligned.
+  4. **QoL Enter-to-chat:** pressing unmodified `Enter` in Squares, Room Parties, and Circle Rooms opens & focuses `ChatBar` (guarded by `canOpenChatOnEnter()`).
+  5. **Circles UI 1:1 (`Circle_Info_Top_Cell.plist`, `Circle_Join_Hire_Cell.plist`):** hero room-skin banner with dim overlay, rank emblem, `"Circle formation date YYYY/MM/DD"`, centered `20 pt` 9-slice member count + `6 pt` gap + `"Invite Restrictions"` pills, and `is-no-intro` shift on join/hire cards.
+  6. **Garden buttons sign-in animation (`mainhome_button.aniproj` `button_00`):** `0.1 → 1.1` sin ease-out (`0–297 ms`), `1.1 → 1.0` linear (`297–429 ms`), `150 ms` per-column stagger, sound `69` (`fx_av_move_6`), triggered after `transition.done()`.
+  7. **Unsaved-changes leave prompts (`10056` `"Changes have not been\nsaved. Continue?"`):** prompted leaving Closet (dirty outfit/makeup) and Fashion Shop (non-empty cart or undressed); confirmed `[S]` no other shops have unsaved leave prompts. Fixed `choose()` action sheets in `ui/dom.ts` to resolve synchronously on click/cancel.
+  8. **Garden Mailbox NPC new-mail bubble (`icon_effect/23_n_icon`):** shown above `NPC_MAILBOX` in own Garden when `badges.POSTBOX > 0`, opening Mailbox on tap and clearing immediately via `refreshBadges()`.
+  9. **Hero random idle animations (`AvAvatar::UpdateRandomIdle` `0x29ae4c0`, `StartRandomIdle` `0x29ae33c`, `ct_actor.awd`):** 40-second heartbeat for singleton hero only (never clones) across all 18 stock clips (`away_*`, `away_dance_01..05`, `away_sleep → away_sleep_idle`, `away_situp → away_situp_idle → idle`, `idle_*`), canceling sleep on movement/action and broadcasting in Squares, Room Parties, and Circle Rooms. Verified live in local lab (`away_dance_04` triggered automatically at 40 s).
+  10. **Room Save Slot thumbnails (`SaveToFileRenderTextureImageFromMap` `0x20fba78`, `UploadRoomImgToOBS` `0x1eef414`, `internal/bridge/room_preset.go`):** `200×200` inscribed-square room snapshot over `rgb(240,240,240)` with actors/pets/edit UI hidden, bridge `POST /api/room/preset/save/{slot}` encoding 8-bit RGBA `clientPNG` + native `OBSOBS_` multipart upload to `/lineplay/r/upload.nhn` → `representImagePath`, and `resolveAssetUrl` rendering for both web and APK/IPA slots. Verified live end-to-end against local Cherry (`200 /lineplay/r/upload.nhn`, `200 /v4/room/preset/save/1`, crisp `200×200` slot thumbnail & reload).
+- **Verified:** `scripts/gate.ps1` passed (`check-repo`, Go format/vet/race tests including `room_preset_test.go`, Linux amd64 build, `tsc --noEmit`, 58 files / 242 Vitest tests, Vite production bundle). All temp IDA `.i64` copies closed and deleted; local lab daemons stopped; Charlotte lab tab closed (`tab-2` untouched).
