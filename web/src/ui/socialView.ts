@@ -65,6 +65,44 @@ function initialsOf(name: string): string {
   return clean.slice(0, 2).toUpperCase();
 }
 
+/**
+ * 1:1 `AvatarChatRoom.plist` & `NaAvatarChatRoomLayer` (`InitUI` 0x17260fc, `ReloadChatTableViewForChangeViewSize`
+ * 0x16da1b4, `_SetMyAvatarDisplay` 0x16db038, `_SetFriendAvatarDisplay` 0x170a04c [S]) geometry for `.lp-dm-body`
+ * (the area between `L_TOP_UI` 46 pt and `LAYER_INPUT_WIN` 39 pt, `320×395 pt` on the `320×480` base screen):
+ * - Avatars draw in a full-height unclipped overlay (`z = 2`) behind `.sb-chat-messages` (`z = 3`).
+ * - Both feet anchors sit `posY = 62 - 39 = 23 pt` above the composer at `scale = 0.5 * pt`.
+ * - `TABLEVIEW_CHAT` stops `165 - 39 = 126 pt` above the composer so both avatars stay uncovered and clickable while
+ *   tall hats, wings, and action auras rise seamlessly behind the message bubbles with zero horizontal clipping.
+ */
+export interface DmStageLayout {
+  pt: number;
+  scale: number;
+  leftX: number;
+  rightX: number;
+  footY: number;
+  reserveBottom: number;
+  hitWidth: number;
+  hitHeight: number;
+  hitBottom: number;
+}
+
+export function dmStageLayout(cssWidth: number, cssHeight: number): DmStageLayout {
+  const pt = Math.min(cssWidth / 320, cssHeight / 395, 1.25);
+  const scale = 0.5 * pt;
+  const marginX = Math.min(Math.max(45 * pt, 45 * pt + Math.max(0, cssWidth - 320 * pt) * 0.28), 96 * pt);
+  return {
+    pt,
+    scale,
+    leftX: marginX,
+    rightX: cssWidth - marginX,
+    footY: cssHeight - 23 * pt,
+    reserveBottom: Math.round(126 * pt),
+    hitWidth: Math.round(74 * pt),
+    hitHeight: Math.round(120 * pt),
+    hitBottom: Math.round(6 * pt),
+  };
+}
+
 export class SocialController {
   private readonly deps: SocialControllerDeps;
   private container: HTMLElement | null = null;
@@ -101,6 +139,8 @@ export class SocialController {
   private dmRafId = 0;
   private dmStageEl: HTMLElement | null = null;
   private dmCanvas: HTMLCanvasElement | null = null;
+  private dmLayoutKey = '';
+  private dmLayoutBody: HTMLElement | null = null;
 
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
@@ -147,6 +187,8 @@ export class SocialController {
     this.dmAvatars.clear();
     this.dmStageEl = null;
     this.dmCanvas = null;
+    this.dmLayoutKey = '';
+    this.dmLayoutBody = null;
     this.mounted = false;
     this.selfAid = '';
     this.rooms = [];
@@ -531,7 +573,39 @@ export class SocialController {
     if (leftBtn) leftBtn.setAttribute('aria-label', `${active.peerName} profile`);
     if (rightBtn) rightBtn.setAttribute('aria-label', 'My profile');
     slot.replaceWith(this.dmStageEl);
+    this.dmLayoutKey = '';
+    this.dmLayoutBody = null;
+    this.syncDmStageLayout();
     this.startDmAvatarLoop();
+  }
+
+  private syncDmStageLayout(): DmStageLayout | null {
+    const canvas = this.dmCanvas;
+    const stage = this.dmStageEl;
+    if (!canvas || !stage) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const layout = dmStageLayout(rect.width, rect.height);
+    const body = stage.parentElement;
+    const key = `${Math.round(rect.width)}x${Math.round(rect.height)}`;
+    if (key !== this.dmLayoutKey || body !== this.dmLayoutBody) {
+      this.dmLayoutKey = key;
+      this.dmLayoutBody = body;
+      if (body) body.style.setProperty('--dm-reserve', `${layout.reserveBottom}px`);
+      const leftBtn = stage.querySelector<HTMLButtonElement>('[data-dm-avatar="peer"]');
+      const rightBtn = stage.querySelector<HTMLButtonElement>('[data-dm-avatar="self"]');
+      const place = (btn: HTMLButtonElement | null, cx: number) => {
+        if (!btn) return;
+        const left = Math.max(0, Math.min(rect.width - layout.hitWidth, Math.round(cx - layout.hitWidth / 2)));
+        btn.style.left = `${left}px`;
+        btn.style.bottom = `${layout.hitBottom}px`;
+        btn.style.width = `${layout.hitWidth}px`;
+        btn.style.height = `${layout.hitHeight}px`;
+      };
+      place(leftBtn, layout.leftX);
+      place(rightBtn, layout.rightX);
+    }
+    return layout;
   }
 
   private startDmAvatarLoop(): void {
@@ -547,8 +621,9 @@ export class SocialController {
         this.dmRafId = 0;
         return;
       }
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+      const layout = this.syncDmStageLayout();
+      if (layout) {
+        const rect = canvas.getBoundingClientRect();
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const w = Math.round(rect.width * dpr);
         const h = Math.round(rect.height * dpr);
@@ -559,26 +634,24 @@ export class SocialController {
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
-          // `AvatarChatRoom.plist`: `L_L_AVATAR_POS` / `L_R_AVATAR_POS` at `posX=45 pt`, `posY=62 pt` (23 pt above 39 pt input),
-          // scale = `GetUIImageFactor() * 0.5` (`0.5 * pt` in canvas pixels).
-          const pt = Math.min(w / 320, h / 128);
-          const scale = 0.5 * pt;
-          const marginX = Math.max(45 * pt, Math.min(w * 0.16, 86 * pt));
-          const footY = h - 10 * pt;
+          const scale = layout.scale * dpr;
+          const leftX = layout.leftX * dpr;
+          const rightX = layout.rightX * dpr;
+          const footY = layout.footY * dpr;
 
           const peerLook = this.dmAvatars.get(active.peerAid);
           if (peerLook) {
             const look: AvatarAppearance = { ...peerLook, facingRight: true, animation: 'idle' };
             look.animationStart = this.dmPeerClock.sync(engine.activeClipKey(look), now);
             engine.setAppearance(look);
-            engine.draw(ctx, now, marginX, footY, scale);
+            engine.draw(ctx, now, leftX, footY, scale);
           }
           const selfLook = this.dmAvatars.get(this.selfAid);
           if (selfLook) {
             const look: AvatarAppearance = { ...selfLook, facingRight: false, animation: 'idle' };
             look.animationStart = this.dmSelfClock.sync(engine.activeClipKey(look), now);
             engine.setAppearance(look);
-            engine.draw(ctx, now, w - marginX, footY, scale);
+            engine.draw(ctx, now, rightX, footY, scale);
           }
         }
       }
@@ -959,10 +1032,10 @@ export class SocialController {
 
         <div class="lp-dm-body">
           <div class="lp-dm-gra" aria-hidden="true"></div>
+          <div id="dm-avatar-stage-slot"></div>
           <div class="sb-chat-messages" data-keep="dm-${esc(active.roomId)}">
             ${msgHtml}
           </div>
-          <div id="dm-avatar-stage-slot"></div>
         </div>
 
         <form id="dm-composer-form" class="sb-chat-composer">

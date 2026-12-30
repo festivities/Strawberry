@@ -6671,6 +6671,7 @@ button:disabled {
 
 .sb-chat-head {
   position: relative;
+  z-index: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6757,9 +6758,10 @@ button:disabled {
   background: #9dd4ea url('/ui_assets/UIImage_hd/chatting_bg.png') center / cover no-repeat;
 }
 
-/* 1:1 `AvatarChatRoom.plist`: seamless background behind messages & standing live avatars + `chat_bg_gra.png` top fade */
+/* 1:1 `AvatarChatRoom.plist`: seamless background + unclipped full-body live avatar overlay behind messages (`z`: bg 0, gra 1, avatars 2, TABLEVIEW_CHAT 3) */
 .lp-dm-body {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -6779,52 +6781,35 @@ button:disabled {
   z-index: 1;
 }
 
-.lp-dm-body > .sb-chat-messages {
-  position: relative;
-  z-index: 2;
-  background: transparent;
-  padding-bottom: 10px;
-}
-
 .lp-dm-stage {
-  position: relative;
-  flex: none;
-  height: clamp(114px, 22vh, 152px);
-  width: 100%;
+  position: absolute;
+  inset: 0;
   z-index: 2;
   pointer-events: none;
+}
+
+.lp-dm-body > .sb-chat-messages {
+  position: relative;
+  z-index: 3;
+  background: transparent;
+  margin-bottom: var(--dm-reserve, clamp(104px, 24vh, 158px));
+  padding-bottom: 10px;
 }
 
 .lp-dm-canvas {
   display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
 
 .lp-dm-avatar-hit {
   position: absolute;
-  bottom: 4px;
-  width: min(32%, 112px);
-  height: 92%;
   padding: 0;
   border: 0;
   background: transparent;
   cursor: pointer;
   pointer-events: auto;
-}
-
-.lp-dm-avatar-hit.is-left {
-  left: 4%;
-}
-
-.lp-dm-avatar-hit.is-right {
-  right: 4%;
-}
-
-@media (max-height: 430px) {
-  .lp-dm-stage {
-    height: 84px;
-  }
 }
 
 .sb-msg-bubble {

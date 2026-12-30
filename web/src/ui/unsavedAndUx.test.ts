@@ -3,6 +3,7 @@ import type { ShopRow } from '../net/gameApi';
 import { DressupController, type DressupCallbacks } from './dressupView';
 import { UNSAVED_LEAVE_MESSAGE } from './closetLogic';
 import { formatCircleCreateDate } from './screens/circle';
+import { dmStageLayout } from './socialView';
 
 const noopCallbacks: DressupCallbacks = {
   onBack: () => undefined,
@@ -107,5 +108,32 @@ describe('1:1 Circle formation date formatting (NaCircleInfoTopCell::SetCreateDa
     expect(formatCircleCreateDate(Math.floor(ts / 1000))).toBe('Circle formation date 2026/12/31');
     expect(formatCircleCreateDate('')).toBe('');
     expect(formatCircleCreateDate('0')).toBe('');
+  });
+});
+
+describe('1:1 DM full-height unclipped avatar stage (AvatarChatRoom.plist & ReloadChatTableViewForChangeViewSize)', () => {
+  it('places avatars at posX=45pt and posY=23pt above composer on phones with 126pt message reserve', () => {
+    const phone = dmStageLayout(390, 710);
+    const pt = 390 / 320;
+    expect(phone.pt).toBeCloseTo(pt, 5);
+    expect(phone.scale).toBeCloseTo(0.5 * pt, 5);
+    expect(phone.leftX).toBeCloseTo(45 * pt, 5);
+    expect(phone.rightX).toBeCloseTo(390 - 45 * pt, 5);
+    expect(phone.footY).toBeCloseTo(710 - 23 * pt, 5);
+    expect(phone.reserveBottom).toBe(Math.round(126 * pt));
+  });
+
+  it('caps scale on wide desktop panes with generous headroom and shrinks cleanly on short viewports', () => {
+    const desk = dmStageLayout(620, 670);
+    expect(desk.pt).toBe(1.25);
+    expect(desk.scale).toBe(0.625);
+    expect(desk.footY).toBeCloseTo(670 - 23 * 1.25, 5);
+    expect(desk.leftX).toBeGreaterThan(45 * desk.pt);
+    expect(desk.leftX).toBeLessThanOrEqual(96 * desk.pt);
+    expect(desk.reserveBottom).toBe(Math.round(126 * 1.25));
+
+    const short = dmStageLayout(600, 240);
+    expect(short.pt).toBeCloseTo(240 / 395, 5);
+    expect(short.reserveBottom).toBeLessThan(80);
   });
 });
