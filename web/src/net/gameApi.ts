@@ -796,15 +796,20 @@ export const profileShots = async (aid: string): Promise<ProfileShot[]> => (awai
 export const saveAbout = (a: About) => api('/v4/profile/intro/', a);
 
 export const PICTURE_BACKGROUNDS = 9;
-/** The picture as it would be saved. */
+/** Legacy bridge preview URL (kept for compatibility; `pictureScreen` renders 1:1 client-side). */
 export const picturePreview = (background: number): string => `/api/profile/picture?background=${background}`;
-/** The bridge makes the picture from the server's drawing of the avatar and saves it. */
-export async function takePicture(background: number): Promise<void> {
+/**
+ * Saves a 1:1 profile picture (`NaSettingProfileBgEditPopupLayer::CButtonHandler` 0x1972d20):
+ * uploads the client-rendered 150×150 head and 260×260 whole-body PNGs through the bridge,
+ * which validates dimensions, applies opaque background / white cover framing, encodes `clientPNG`,
+ * and saves via `/lineplay/pr/upload.nhn` + `/v4/avatar/profile/image`.
+ */
+export async function takePicture(background: number, capture?: { head: string; whole: string }): Promise<void> {
   const resp = await fetch('/api/profile/picture', {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ background }),
+    body: JSON.stringify(capture ? { background, head: capture.head, whole: capture.whole } : { background }),
   });
   if (!resp.ok) throw new ApiError(`http ${resp.status}`);
 }

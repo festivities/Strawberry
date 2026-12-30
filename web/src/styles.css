@@ -5276,7 +5276,32 @@ button.lp-row {
   background: #fff;
 }
 
-.lp-picture img {
+.lp-picture-stage {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.lp-picture-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-picture-cover {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 400%;
+  height: 333.333%;
+  max-width: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.lp-picture img:not(.lp-picture-cover) {
   width: 150px;
   height: 150px;
 }
@@ -8009,15 +8034,9 @@ button:disabled {
   background: rgb(241, 241, 240);
 }
 
-.lp-theme-settings .lp-form,
-.lp-theme-settings .lp-picture,
-.lp-theme-settings .lp-picture-list,
-.lp-theme-settings .lp-picture-ok {
+.lp-theme-settings .lp-form {
   margin-left: 16px;
   margin-right: 16px;
-}
-
-.lp-theme-settings .lp-form {
   padding: 16px 0 24px;
 }
 

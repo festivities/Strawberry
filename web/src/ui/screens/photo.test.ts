@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { modifyDiary, type DiaryPost } from '../../net/gameApi';
 import { postChoices } from './diary';
 import { limited } from './photo';
+import { parseProfileBgIndex, profilePictureFraming } from './profile';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -26,4 +27,24 @@ it('keeps the picture when only the text changes, and sends every entry as publi
   expect(sent).toMatchObject({ diaryNo: '7', avatarId: '1', content: 'new', openState: 'public', imageTypeKind: 'obs', images: [{ imageUrl: '/a' }] });
   await modifyDiary(p, { content: 'new', imageUrl: '', fresh: false });
   expect(sent).toMatchObject({ imageTypeKind: 'none', images: [] });
+});
+
+it('matches 1:1 profile_avatar_background.plist head & whole-body origins and bg index parsing', () => {
+  expect(profilePictureFraming(false)).toEqual({
+    headOriginX: 75,
+    headOriginY: 218,
+    wholeOriginX: 130,
+    wholeOriginY: 240,
+  });
+  expect(profilePictureFraming(true)).toEqual({
+    headOriginX: 82,
+    headOriginY: 202,
+    wholeOriginX: 130,
+    wholeOriginY: 240,
+  });
+  expect(parseProfileBgIndex('profilebg/12.jpg')).toBe(1);
+  expect(parseProfileBgIndex('profilebg/19.jpg')).toBe(8);
+  expect(parseProfileBgIndex('profilebg/20.jpg')).toBe(9);
+  expect(parseProfileBgIndex('profilebg/4.jpg')).toBe(4);
+  expect(parseProfileBgIndex('')).toBe(1);
 });

@@ -231,6 +231,7 @@ export class AvatarEngine {
   private readonly dyeCache = new Map<string, HTMLCanvasElement>();
 
   private readonly clips = new Map<string, AvbFile | null>();
+  private readonly clipSettled = new Set<string>();
   private readonly requested = new WeakSet<object>();
 
   private appearance: AvatarAppearance | null = null;
@@ -289,10 +290,40 @@ export class AvatarEngine {
       ? resolveAssetUrl(name.replace('{rig}', `${set}_${view}`), this.cdnHost)
       : `/avatar_data/ani/${key}.avb`;
     void this.cache.fetchBuffer(url).then(
-      (buf) => this.clips.set(key, parseAvb(buf)),
-      () => undefined,
+      (buf) => {
+        this.clips.set(key, parseAvb(buf));
+        this.clipSettled.add(key);
+      },
+      () => {
+        this.clipSettled.add(key);
+      },
     );
     return null;
+  }
+
+  /** True once the body rig, all equipped/base items, and any requested stock clip/extras have settled. */
+  isReady(): boolean {
+    if (!this.appearance) return false;
+    const set = this.appearance.animal ? 'a' : 'h';
+    const view: 'f' | 'b' = this.appearance.back === true ? 'b' : 'f';
+    if (!this.bodyLoaded.has(`${set}_${view}`)) return false;
+    for (const code of BASE_CLOTHES[set]) {
+      if (!this.itemLoaded.has(code)) return false;
+    }
+    for (const it of this.appearance.items) {
+      if (!this.itemLoaded.has(it.code)) return false;
+    }
+    const asked = this.appearance.animation ?? 'idle';
+    const clipName = this.appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
+    if (clipName !== 'idle' && clipName !== 'action_preview') {
+      const clipKey = `${set}_${view}_${clipName}`;
+      if (!this.clipSettled.has(clipKey)) {
+        this.clip(set, view, clipName);
+        return false;
+      }
+      if (this.extras.get(clipKey) === null) return false;
+    }
+    return true;
   }
 
   /** Seconds one pass of a clip takes; null until it has loaded. */
