@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { ClipClock } from '../avatar/avatarRenderer';
 import { interiorFiles, interiorOrigin, parseInteriorInfo } from './interior';
-import { wrapText } from './isoView';
+import { syncActorAnim, wrapText } from './isoView';
 import { WALK_SPEED, dir4, nativeScale, simplifyPath, squareTileToPx, tileKey } from './iso';
 import { parseWorldGround } from './mworldpack';
 import { floorCell, wallOrigin } from './roomRenderer';
@@ -134,5 +135,62 @@ describe('item animations', () => {
     expect(wall(3)).toBe(3);
     expect(wall(0)).toBe(1);
     expect(wall(4)).toBe(1);
+  });
+});
+
+describe('1:1 actor action restart lifecycle (ChangeAction 0x29d055c / MoveStop 0x29d9320)', () => {
+  const idleItem = 'item:225304416:h_f_idle';
+  const walkItem = 'item:225304416:h_f_walk';
+
+  it('restarts custom idle action from t=0 after walking is interrupted and finishes', () => {
+    const clock = new ClipClock();
+    // Spawn idle at t=1000
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 1000, wasWalking: false, isLocal: true, phase: 4321 })).toBe(1000);
+    // Mid-action at t=5200: still anchored at 1000
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 5200, wasWalking: false, isLocal: true, phase: 4321 })).toBe(1000);
+    // Tap target to walk at t=5500: walk starts at t=0 (animationStart = 5500, NOT 0)
+    expect(syncActorAnim(clock, { mode: 'walk', dir: 3, clipKey: walkItem, now: 5500, wasWalking: true, isLocal: true, phase: 4321 })).toBe(5500);
+    // Continuing walk in the same dir4 keeps walk running smoothly (`MoveStateAction` GetCurOldDir4CMP)
+    expect(syncActorAnim(clock, { mode: 'walk', dir: 3, clipKey: walkItem, now: 6100, wasWalking: true, isLocal: true, phase: 4321 })).toBe(5500);
+    // Turning to a new dir4 mid-walk restarts walk from t=0 (`!GetCurOldDir4CMP`)
+    expect(syncActorAnim(clock, { mode: 'walk', dir: 2, clipKey: 'item:225304416:h_b_walk', now: 6400, wasWalking: true, isLocal: true, phase: 4321 })).toBe(6400);
+    // Arriving at target at t=7200: custom idle action restarts from frame 0 (7200, NOT 1000 and NOT -phase)
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 2, clipKey: 'item:225304416:h_b_idle', now: 7200, wasWalking: true, isLocal: true, phase: 4321 })).toBe(7200);
+    // Subsequent idle frames stay anchored to 7200
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 2, clipKey: 'item:225304416:h_b_idle', now: 8500, wasWalking: false, isLocal: true, phase: 4321 })).toBe(7200);
+  });
+
+  it('restarts custom idle action even when a very short walk finishes inside one frame', () => {
+    const clock = new ClipClock();
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 1000, wasWalking: false, isLocal: true, phase: 999 })).toBe(1000);
+    // Single-frame micro-walk: route was non-empty before step, became empty before sync
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 4800, wasWalking: true, isLocal: true, phase: 999 })).toBe(4800);
+  });
+
+  it('restarts custom idle action after emotes, sitting poses, pet rides, and async clip loads', () => {
+    const clock = new ClipClock();
+    // Spawn before custom clip finishes loading -> base idle at 1000
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: 'base:h_f_idle', now: 1000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(1000);
+    // Custom item finishes loading at 1350 -> starts cleanly from t=0 at 1350
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 1350, wasWalking: false, isLocal: true, phase: 5000 })).toBe(1350);
+    // Emote plays at 3000, ends at 5000 -> idle restarts at 5000
+    expect(syncActorAnim(clock, { mode: 'action', dir: 0, clipKey: 'clip:h_f_smile', now: 3000, explicitStart: 3000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(3000);
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 5000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(5000);
+    // Sit pose at 7000, stand up at 9000 -> idle restarts at 9000
+    expect(syncActorAnim(clock, { mode: 'pose', dir: 0, clipKey: 'clip:h_f_sit_chair_idle', now: 7000, explicitStart: 7000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(7000);
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 9000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(9000);
+    // Mount pet at 11000, dismount at 13000 -> idle restarts at 13000
+    expect(syncActorAnim(clock, { mode: 'ride', dir: 0, clipKey: 'clip:h_f_ride_idle', now: 11000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(11000);
+    expect(syncActorAnim(clock, { mode: 'idle', dir: 0, clipKey: idleItem, now: 13000, wasWalking: false, isLocal: true, phase: 5000 })).toBe(13000);
+  });
+
+  it('staggers non-local plain idle on initial spawn only, never custom item actions or post-walk idle', () => {
+    const plainNpc = new ClipClock();
+    expect(syncActorAnim(plainNpc, { mode: 'idle', dir: 0, clipKey: 'base:h_f_idle', now: 5000, wasWalking: false, isLocal: false, phase: 2300 })).toBe(2700);
+    expect(syncActorAnim(plainNpc, { mode: 'walk', dir: 0, clipKey: 'clip:h_f_walk', now: 6000, wasWalking: true, isLocal: false, phase: 2300 })).toBe(6000);
+    expect(syncActorAnim(plainNpc, { mode: 'idle', dir: 0, clipKey: 'base:h_f_idle', now: 7500, wasWalking: true, isLocal: false, phase: 2300 })).toBe(7500);
+
+    const actionPeer = new ClipClock();
+    expect(syncActorAnim(actionPeer, { mode: 'idle', dir: 0, clipKey: idleItem, now: 5000, wasWalking: false, isLocal: false, phase: 2300 })).toBe(5000);
   });
 });

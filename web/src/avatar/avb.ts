@@ -218,6 +218,16 @@ export function parseAvb(buffer: ArrayBuffer): AvbFile {
     });
   }
 
+  // Trailing 8-byte footer (`AvActorManager::_OpenAVBFile` 0x299efdc: frameTime + totalDuration,
+  // stored at `sAvActorData+8` and returned by `AvActorManager::ChangeAction` 0x29d055c).
+  let duration = maxDuration;
+  if (o + 8 <= bytes.length) {
+    const footerDuration = view.getFloat32(o + 4, true);
+    if (Number.isFinite(footerDuration) && footerDuration > 0) {
+      duration = footerDuration;
+    }
+  }
+
   // `_OpenAVBFile` ends by copying two tracks: clips never key the hidden nodes that carry back hair and the far arm.
   if (!isBase) {
     for (const [from, to] of [['chest', 'none_chest'], ['head', 'none_head']]) {
@@ -233,7 +243,7 @@ export function parseAvb(buffer: ArrayBuffer): AvbFile {
     hasFlip,
     hasExtra,
     nodes,
-    duration: maxDuration,
+    duration,
   };
 }
 

@@ -7,7 +7,7 @@
 
 import { AssetCache } from '../net/cache';
 import { resolveAssetUrl } from '../net/urls';
-import { faceAt, parseAvc, type AvcFrame } from './avc';
+import { faceAt, parseAvcClip, type AvcClip } from './avc';
 import { ANIMAL_CLIPS, EffectSet, paintPiece } from './effects';
 import { parseAniprojXml, evaluateAniprojSymbol, type AnSymbol } from './aniproj';
 import { parseArtsItem, type ArtsItemPart, type ParsedArtsItem } from './artsitem';
@@ -181,10 +181,47 @@ export function resolveActionFile(actionFiles: readonly string[], expected: stri
   return actionFiles.find((f) => f.toLowerCase() === want) ?? null;
 }
 
+const EMPTY_AVC: AvcClip = { frames: [], duration: 0 };
+
+/**
+ * Tracks a single avatar's active animation start timestamp (`animationStart`) so state changes,
+ * rotations, and async custom-action asset loads all begin cleanly from `t = 0`
+ * (`AvActorManager::ChangeAction` 0x29d055c).
+ */
+export class ClipClock {
+  private key = '';
+  private start = 0;
+  private explicit: number | undefined;
+
+  sync(key: string, now: number, explicitStart?: number, forceRestart = false, initialOffset = 0): number {
+    if (explicitStart !== undefined && explicitStart !== this.explicit) {
+      this.explicit = explicitStart;
+      this.key = key;
+      this.start = explicitStart;
+      return this.start;
+    }
+    if (explicitStart === undefined) this.explicit = undefined;
+    if (!this.key) {
+      this.key = key;
+      this.start = initialOffset ? now - initialOffset : now;
+    } else if (forceRestart || this.key !== key) {
+      this.key = key;
+      this.start = now;
+    }
+    return this.start;
+  }
+
+  reset(): void {
+    this.key = '';
+    this.start = 0;
+    this.explicit = undefined;
+  }
+}
+
 export class AvatarEngine {
   private readonly cache = new AssetCache(256);
   private cdnHost = '';
-  private readonly extras = new Map<string, AvcFrame[]>();
+  private readonly extras = new Map<string, AvcClip | null>();
   private readonly attachments = new Map<string, EffectSet>();
   private readonly bodyPromises = new Map<string, Promise<BodyRigAssets | null>>();
   private readonly bodyLoaded = new Map<string, BodyRigAssets>();
@@ -283,22 +320,40 @@ export class AvatarEngine {
     return null;
   }
 
-  /** Custom item action `.avc` extra track (`OpenAVCFile` `a5 != 0`, 0x29a3084). */
-  private itemExtra(set: 'h' | 'a', view: 'f' | 'b', name: string, bundle: LoadedItemBundle): AvcFrame[] {
+  /** Custom item action `.avc` extra track (`OpenAVCFile` `a5 != 0`, 0x29a3084); null while still loading. */
+  private itemExtra(set: 'h' | 'a', view: 'f' | 'b', name: string, bundle: LoadedItemBundle): AvcClip | null {
     const file = resolveActionFile(bundle.parsed.actionFiles, `${set}_${view}_${name}_action.avc`);
     const basePath = file ? itemAssetBasePath(bundle.code) : null;
-    if (!file || !basePath) return [];
+    if (!file || !basePath) return EMPTY_AVC;
     const key = `item:${bundle.id}:${file}`;
-    let hit = this.extras.get(key);
-    if (!hit) {
-      this.extras.set(key, (hit = []));
-      const url = resolveAssetUrl(`${basePath}/${file}`, this.cdnHost);
-      void this.cache.fetchBuffer(url).then(
-        (buf) => this.extras.set(key, parseAvc(buf, true)),
-        () => undefined,
-      );
+    const hit = this.extras.get(key);
+    if (hit !== undefined) return hit;
+    this.extras.set(key, null);
+    const url = resolveAssetUrl(`${basePath}/${file}`, this.cdnHost);
+    void this.cache.fetchBuffer(url).then(
+      (buf) => {
+        const clip = parseAvcClip(buf, true);
+        this.extras.set(key, clip);
+        this.warmAttachments(clip, bundle);
+      },
+      () => this.extras.set(key, EMPTY_AVC),
+    );
+    return null;
+  }
+
+  private warmAttachments(clip: AvcClip, bundle: LoadedItemBundle | null): boolean {
+    let ok = true;
+    for (const f of clip.frames) {
+      for (const a of f.attached) {
+        const cut = a.symbol.indexOf('/');
+        if (cut <= 0) continue;
+        const stem = a.symbol.slice(0, cut);
+        const symbol = a.symbol.slice(cut + 1);
+        const art = a.itemResource && bundle ? this.itemAttachment(bundle, stem) : this.attachment(stem);
+        if (art && !art.settled([symbol])) ok = false;
+      }
     }
-    return hit;
+    return ok;
   }
 
   /** Item-owned `.aniproj` effect set (`SetAnimationInfo` `eResourceType=1` 0x29a2be0, `GetAniFilePathName` 0x299e548). */
@@ -319,27 +374,28 @@ export class AvatarEngine {
   }
 
   /** Faces, sounds and attachments of a clip; empty until loaded or when it has none. */
-  private extra(set: 'h' | 'a', view: 'f' | 'b', name: string): AvcFrame[] {
+  private extra(set: 'h' | 'a', view: 'f' | 'b', name: string): AvcClip {
     const key = `${set}_${view}_${name}`;
-    let hit = this.extras.get(key);
-    if (!hit) {
-      this.extras.set(key, (hit = []));
-      if (!name.includes('/') && !(view === 'b' && name === 'idle')) {
-        void this.cache.fetchBuffer(`/avatar_data/ani/${key}.avc`).then(
-          (buf) => this.extras.set(key, parseAvc(buf)),
-          () => undefined, // some clips have none
-        );
-      }
+    const hit = this.extras.get(key);
+    if (hit !== undefined) return hit ?? EMPTY_AVC;
+    if (name.includes('/') || (view === 'b' && name === 'idle')) {
+      this.extras.set(key, EMPTY_AVC);
+      return EMPTY_AVC;
     }
-    return hit;
+    this.extras.set(key, null);
+    void this.cache.fetchBuffer(`/avatar_data/ani/${key}.avc`).then(
+      (buf) => this.extras.set(key, parseAvcClip(buf)),
+      () => this.extras.set(key, EMPTY_AVC), // some clips have none
+    );
+    return EMPTY_AVC;
   }
 
   /** The numbers of the sounds a clip makes after `from` up to `to`, in seconds since it began. */
   clipSounds(animal: boolean, name: string, from: number, to: number): number[] {
-    const frames = this.extra(animal ? 'a' : 'h', 'f', animal ? (ANIMAL_CLIPS[name] ?? name) : name);
-    const pass = this.clipDuration(animal, name);
+    const clip = this.extra(animal ? 'a' : 'h', 'f', animal ? (ANIMAL_CLIPS[name] ?? name) : name);
+    const pass = clip.duration || this.clipDuration(animal, name);
     if (!pass) return [];
-    return frames.flatMap((f) => (Math.floor((to - f.at) / pass) > Math.floor((from - f.at) / pass) && to >= f.at ? f.sounds : []));
+    return clip.frames.flatMap((f) => (Math.floor((to - f.at) / pass) > Math.floor((from - f.at) / pass) && to >= f.at ? f.sounds : []));
   }
 
   /** The end of the fishing pole in the last drawing, in pixels of the canvas. */
@@ -576,6 +632,58 @@ export class AvatarEngine {
     return canvas;
   }
 
+  /** Resolves the custom item action (`.avb` + `.avc` + item `.aniproj`s) for `clipName`, returning null while still loading. */
+  private resolveItemAction(
+    set: 'h' | 'a',
+    view: 'f' | 'b',
+    clipName: string,
+    bundles: readonly LoadedItemBundle[],
+  ): { bundle: LoadedItemBundle; clipName: string; anim: AvbFile; extra: AvcClip } | null {
+    const actionState = actionStateForClip(clipName);
+    if (actionState <= 0) return null;
+    const hit = findActionItem(bundles, actionState);
+    if (!hit) return null;
+
+    const tryLoad = (name: string) => {
+      const anim = this.itemClip(set, view, name, hit);
+      const extra = this.itemExtra(set, view, name, hit);
+      if (!anim || !extra) return null;
+      if (!this.warmAttachments(extra, hit)) return null;
+      return { bundle: hit, clipName: name, anim, extra };
+    };
+
+    const hasPreviewFile =
+      clipName !== 'action_preview' ||
+      resolveActionFile(hit.parsed.actionFiles, `${set}_${view}_action_preview_action.avb`) !== null;
+    if (hasPreviewFile) return tryLoad(clipName);
+    if (hit.parsed.actions.includes(1)) return tryLoad('idle');
+    return null;
+  }
+
+  /**
+   * Canonical key of the clip currently ready to draw for `appearance`.
+   * Callers pair this with `ClipClock` so custom action items start at `t = 0` once ready
+   * instead of jumping halfway into playback after async downloads.
+   */
+  activeClipKey(appearance: AvatarAppearance): string {
+    const set: 'h' | 'a' = appearance.animal ? 'a' : 'h';
+    const back = appearance.back === true && this.bodyLoaded.has(`${set}_b`);
+    const view: 'f' | 'b' = back ? 'b' : 'f';
+    const asked = appearance.animation ?? 'idle';
+    const clipName = appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
+    const bundles: LoadedItemBundle[] = [];
+    for (const entry of appearance.items) {
+      const bundle = this.itemLoaded.get(entry.code);
+      if (bundle) bundles.push(bundle);
+    }
+    const itemAction = this.resolveItemAction(set, view, clipName, bundles);
+    if (itemAction) return `item:${itemAction.bundle.id}:${set}_${view}_${itemAction.clipName}`;
+    if (clipName !== 'idle' && clipName !== 'action_preview' && this.clip(set, view, clipName)) {
+      return `clip:${set}_${view}_${clipName}`;
+    }
+    return `base:${set}_${view}_idle`;
+  }
+
   /**
    * Draws the currently configured avatar centered at `(originX, originY)` (feet position, y-down screen px).
    * Returns true if the body rig rendered, false if assets are still loading.
@@ -634,50 +742,27 @@ export class AvatarEngine {
     }
 
     const view: 'f' | 'b' = back ? 'b' : 'f';
-    const timeSec = (timeMs - (this.appearance.animationStart ?? 0)) * 0.001;
+    // Clamp negative skew when `animationStart = performance.now()` slightly leads `rAF`'s vsync timestamp.
+    const timeSec = Math.max(0, (timeMs - (this.appearance.animationStart ?? 0)) * 0.001);
     const asked = this.appearance.animation ?? 'idle';
     const clipName = this.appearance.animal ? (ANIMAL_CLIPS[asked] ?? asked) : asked;
 
     // Resolve custom item action override (`AvAvatar::GetAvatarActionItemCode` 0x29ac79c).
-    const actionState = actionStateForClip(clipName);
-    let actionBundle: LoadedItemBundle | null = null;
-    let actionClipName = clipName;
-    let customAnim: AvbFile | null = null;
-    if (actionState > 0) {
-      const hit = findActionItem(resolvedItems.map((r) => r.bundle), actionState);
-      if (hit) {
-        const hasPreviewFile =
-          clipName !== 'action_preview' ||
-          resolveActionFile(hit.parsed.actionFiles, `${set}_${view}_action_preview_action.avb`) !== null;
-        if (hasPreviewFile) {
-          this.itemExtra(set, view, clipName, hit);
-          const found = this.itemClip(set, view, clipName, hit);
-          if (found) {
-            actionBundle = hit;
-            customAnim = found;
-          }
-        } else if (hit.parsed.actions.includes(1)) {
-          this.itemExtra(set, view, 'idle', hit);
-          const fallback = this.itemClip(set, view, 'idle', hit);
-          if (fallback) {
-            actionBundle = hit;
-            actionClipName = 'idle';
-            customAnim = fallback;
-          }
-        }
-      }
-    }
-
+    const itemAction = this.resolveItemAction(
+      set,
+      view,
+      clipName,
+      resolvedItems.map((r) => r.bundle),
+    );
+    const actionBundle = itemAction?.bundle ?? null;
     const live =
-      customAnim ??
+      itemAction?.anim ??
       (clipName === 'idle' || clipName === 'action_preview' ? null : this.clip(set, view, clipName));
     const animFile = live || rig.idle;
-    const extra = actionBundle
-      ? this.itemExtra(set, view, actionClipName, actionBundle)
-      : this.extra(set, view, live ? clipName : 'idle');
-    const pass = animFile.duration || 1;
-    const inPass = Math.max(0, timeSec) % pass;
-    const face = faceAt(extra, inPass);
+    const extra = itemAction ? itemAction.extra : this.extra(set, view, live ? clipName : 'idle');
+    const extraPass = extra.duration > 0 ? extra.duration : animFile.duration || 1;
+    const inPass = timeSec % extraPass;
+    const face = faceAt(extra.frames, inPass);
 
     // Build 15-node Cocos2d parent-relative tree from base.avb + live animation clip.
     const nodes: Array<AvTreeNode | null> = new Array(NODE_NAMES.length).fill(null);
@@ -852,13 +937,13 @@ export class AvatarEngine {
     }
 
     const facingFlip = (this.appearance.facingRight ?? true) !== back ? -1 : 1;
-    // Exact `AvObject::CreateObject` (0x29b4478) outer actor container (`a2 = AvActor+1448`, unflipped):
-    //   node 20 (z = 0, unflipped)  -> behind avatar body (e.g. ground magic circles)
-    //   root    (z = 255, flipped)  -> body limbs, clothes, nodes 16..19
-    //   node 21 (z = 999, unflipped)-> in front of avatar body (e.g. foreground sparkles/hearts)
-    //   node 0 / 15                 -> attached directly to `actorRoot` at `a.z` (unflipped)
-    const node20 = clone(null);
-    const node21 = clone(null);
+    // Exact `AvObject::CreateObject` (0x29b4478) + `AvAvatar::UpdateEquipSprites` (0x29ac300) outer actor container:
+    //   node 20 (z = 0, flipped with reverse)   -> behind avatar body (e.g. ground magic circles / backdrops)
+    //   root    (z = 255, flipped with reverse) -> body limbs, clothes, nodes 16..19
+    //   node 21 (z = 999, flipped with reverse) -> in front of avatar body (e.g. foreground props/sparkles)
+    //   node 0 / 15                             -> attached directly to `actorRoot` at `a.z` (unflipped)
+    const node20: AvTreeNode = { ...clone(null), flip: facingFlip < 0 };
+    const node21: AvTreeNode = { ...clone(null), flip: facingFlip < 0 };
     const flipRoot: AvTreeNode = { ...clone(null), flip: facingFlip < 0, z: 255, kids: [{ z: 0, node: root }] };
     const actorRoot = clone(null);
     addChildAt(actorRoot, node20, 0);
@@ -879,7 +964,7 @@ export class AvatarEngine {
 
     // Tools in the hand, balloons over the head, and custom item action effects (`AvActor::CustomizeAction` 0x29dabf0).
     this.poleEnd = null;
-    for (const f of extra) {
+    for (const f of extra.frames) {
       for (const a of f.attached) {
         const cut = a.symbol.indexOf('/');
         if (cut <= 0) continue;
@@ -888,7 +973,7 @@ export class AvatarEngine {
         const art = a.itemResource && actionBundle ? this.itemAttachment(actionBundle, stem) : this.attachment(stem);
         if (!art) continue;
         let since = inPass - f.at;
-        if (since < 0 && timeSec >= pass) since += pass; // still there from the pass before
+        if (since < 0 && timeSec >= extraPass) since += extraPass; // still there from the pass before
         const dur = art.duration(symbol);
         if (!dur || since < 0 || (a.times > 0 && since * 1000 >= dur * a.times)) continue;
         addChildAt(

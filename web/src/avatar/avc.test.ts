@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { faceAt, parseAvc } from './avc';
+import { faceAt, parseAvc, parseAvcClip } from './avc';
 
 it('reads faces, sounds and attachments by frame', () => {
   const name = 'set/01_symbol';
@@ -54,11 +54,28 @@ it('reads item-owned sounds and .aniproj attachments when itemAction is true', (
   u16(0); u16(0); u16(0);
   u16(0); u16(0);
 
-  const frames = parseAvc(b.buffer.slice(0, o), true);
+  const clip = parseAvcClip(b.buffer.slice(0, o), true);
+  const frames = clip.frames;
   expect(frames.map((f) => Math.round(f.at * 30))).toEqual([0, 2]);
+  // Frame 2 is the last frame (count=3) and active => duration is (count - 1) / 30 (`OpenAVCFile` 0x29a3084).
+  expect(clip.duration).toBeCloseTo(2 / 30, 5);
   expect(frames[0].attached).toEqual([
     { symbol: fxBack, node: 20, x: 0, y: 0, z: 0, times: 1, itemResource: true },
     { symbol: fxFront, node: 21, x: 2.5, y: -3.5, z: 5, times: 0, itemResource: true },
   ]);
   expect(faceAt(frames, 0.1)).toEqual({ eye: 1, brow: 0, mouth: 2 });
+});
+
+it('pads AVC clip duration to count/30 when the final frame is inactive (OpenAVCFile 0x29a3084)', () => {
+  const b = new DataView(new ArrayBuffer(32));
+  let o = 0;
+  b.setUint16(o, 5, true); o += 2; // 5 frames (0..4)
+  b.setUint8(o++, 1); b.setInt8(o++, 0); b.setInt8(o++, 0); b.setInt8(o++, 0);
+  b.setUint16(o, 0, true); o += 2;
+  b.setUint16(o, 0, true); o += 2;
+  b.setUint16(o, 0, true); o += 2;
+  for (let i = 1; i < 5; i++) b.setUint8(o++, 0); // frames 1..4 inactive
+  const clip = parseAvcClip(b.buffer.slice(0, o));
+  expect(clip.frames).toHaveLength(1);
+  expect(clip.duration).toBeCloseTo(5 / 30, 5);
 });

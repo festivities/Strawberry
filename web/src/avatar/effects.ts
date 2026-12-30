@@ -83,6 +83,7 @@ export class EffectSet {
   private readonly disc: (img: HTMLImageElement, size: number, headCrop: boolean) => Promise<HTMLImageElement>;
   private readonly parse: (xml: string) => Map<string, AnSymbol>;
   private symbols: Map<string, AnSymbol> | null | undefined;
+  private failed = false;
   /** Where the file itself says each picture is, from its own place; the server adds some in a folder of its own. */
   private listed = new Map<string, string>();
   private readonly images = new Map<string, HTMLImageElement | null>();
@@ -122,7 +123,9 @@ export class EffectSet {
           this.listed = listedPictures(xml, this.file);
           this.symbols = this.parse(xml);
         },
-        () => undefined, // not served: the scene goes on without the effect
+        () => {
+          this.failed = true; // not served: the scene goes on without the effect
+        },
       );
     }
     return this.symbols;
@@ -191,6 +194,11 @@ export class EffectSet {
       } else for (const l of all.get(name)?.layers ?? []) for (const p of l.procs) if (p.key === 0) todo.push(...p.props.map((q) => q.sym));
     }
     return ok;
+  }
+
+  /** Like `ready()`, but also returns true once the `.aniproj` itself failed to load so callers never stall on a 404. */
+  settled(symbols: readonly string[]): boolean {
+    return this.failed || this.ready(symbols);
   }
 
   /** Milliseconds one pass takes; 0 until loaded. */

@@ -204,6 +204,7 @@ export class DressupController {
     this.notice = null;
     this.selectedDescript = '';
     this.activeSlotId = null;
+    this.animationStart = performance.now();
     if (!aid || aid === '0') {
       this.mode = 'create';
       this.returnToCloset = false;
@@ -258,6 +259,7 @@ export class DressupController {
 
   toggleFacing(): void {
     this.facingRight = !this.facingRight;
+    this.animationStart = performance.now();
     this.emitAppearance();
     this.render();
   }

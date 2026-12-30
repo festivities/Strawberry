@@ -1,5 +1,5 @@
 import { soundEngine } from '../audio/soundEngine';
-import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { EffectSet } from '../avatar/effects';
 import { AssetCache } from '../net/cache';
 import { WORLD_FONT, uiImage } from '../world/isoView';
@@ -79,6 +79,7 @@ class SceneTransition {
   private readonly curtain = new EffectSet(this.cache, () => this.cdn, 'cloudts.aniproj', 'cloudts/');
   private readonly pages = new EffectSet(this.cache, () => this.cdn, 'disneysq_loading.aniproj', 'disneysq_loading/');
   private readonly avatars = new AvatarEngine();
+  private readonly clipClock = new ClipClock();
   private avatar: AvatarAppearance | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private still: HTMLElement | null = null;
@@ -129,6 +130,7 @@ class SceneTransition {
     if (!shown || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
     const straight = covered || isPage(move) || move === 'wait';
     if (move === 'wait') this.still = freeze();
+    this.clipClock.reset();
     this.now = { move, phase: straight ? 'hold' : 'in', start: performance.now(), change: straight ? null : change, ready, tip: TIPS[Math.floor(Math.random() * TIPS.length)] };
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'lp-transition';
@@ -230,8 +232,12 @@ class SceneTransition {
     at(p.sceneY, () => this.pages.draw(ctx, p.scene, run));
     at(-105, () => this.pages.draw(ctx, p.icon, run));
     if (this.avatar) {
-      this.avatars.setAppearance(this.avatar);
-      at(-50, () => this.avatars.draw(ctx, performance.now(), 0, 0, 1));
+      const now = performance.now();
+      const start = this.clipClock.sync(this.avatars.activeClipKey(this.avatar), now);
+      this.avatars.setAppearance(
+        start === this.avatar.animationStart ? this.avatar : { ...this.avatar, animationStart: start },
+      );
+      at(-50, () => this.avatars.draw(ctx, now, 0, 0, 1));
     }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

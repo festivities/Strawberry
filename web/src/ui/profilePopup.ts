@@ -4,7 +4,7 @@
  */
 
 import { soundEngine } from '../audio/soundEngine';
-import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
 import { fetchAvatarInfo } from '../net/avatarApi';
@@ -171,6 +171,7 @@ export class ProfilePopup {
   private readonly host: HTMLElement;
   private readonly deps: ProfilePopupDeps;
   private readonly avatars = new AvatarEngine();
+  private readonly clipClock = new ClipClock();
   private readonly cache = new AssetCache();
   private readonly effects: EffectSet;
 
@@ -213,6 +214,7 @@ export class ProfilePopup {
     this.busy = false;
     this.profile = null;
     this.appearance = null;
+    this.clipClock.reset();
     this.rotIdx = 0;
     this.heartStart = performance.now();
     this.avatars.setCdnHost(this.deps.cdnHost());
@@ -270,6 +272,7 @@ export class ProfilePopup {
       this.pinned = Boolean(pins?.some((x) => x.avatarNo === aid));
       if (av) {
         const rot = ROTATIONS[this.rotIdx];
+        this.clipClock.reset();
         this.appearance = {
           animal: av.gender === 'ANIMAL',
           skin: skinNumber(av.skin),
@@ -277,6 +280,7 @@ export class ProfilePopup {
           facingRight: rot.facingRight,
           back: rot.back,
           animation: 'idle',
+          animationStart: performance.now(),
         };
         this.avatars.setAppearance(this.appearance);
       } else {
@@ -373,6 +377,12 @@ export class ProfilePopup {
           // Canvas CSS height is 160pt -> ptPx = rect.height / 160.
           const ptPx = rect.height / 160;
           const scale = 0.6 * ptPx * dpr;
+          const clipKey = this.avatars.activeClipKey(this.appearance);
+          const start = this.clipClock.sync(`${this.rotIdx}|${clipKey}`, now, this.appearance.animationStart);
+          if (start !== this.appearance.animationStart) {
+            this.appearance = { ...this.appearance, animationStart: start };
+            this.avatars.setAppearance(this.appearance);
+          }
           this.avatars.draw(ctx, now, cw * 0.5, ch - 14 * ptPx * dpr, scale);
         }
       }
@@ -573,7 +583,7 @@ export class ProfilePopup {
       this.rotIdx = (this.rotIdx + 1) % ROTATIONS.length;
       if (this.appearance) {
         const rot = ROTATIONS[this.rotIdx];
-        this.appearance = { ...this.appearance, facingRight: rot.facingRight, back: rot.back };
+        this.appearance = { ...this.appearance, facingRight: rot.facingRight, back: rot.back, animationStart: performance.now() };
         this.avatars.setAppearance(this.appearance);
       }
     });

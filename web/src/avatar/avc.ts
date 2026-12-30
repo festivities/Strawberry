@@ -27,6 +27,12 @@ export interface AvcFrame {
   attached: AvcAttachment[];
 }
 
+export interface AvcClip {
+  frames: AvcFrame[];
+  /** Total sequence duration in seconds (`AvActorManager::OpenAVCFile` 0x29a3084). */
+  duration: number;
+}
+
 const FPS = 30;
 
 /**
@@ -34,10 +40,12 @@ const FPS = 30;
  * When `itemAction` is true (`a5 != 0` in `OpenAVCFile`), each active frame also carries item-owned
  * sound strings (`SetSoundInfo` `a4=1`) and item-owned `.aniproj` attachments (`SetAnimationInfo` `eResourceType=1`).
  */
-export function parseAvc(buffer: ArrayBuffer, itemAction = false): AvcFrame[] {
+export function parseAvcClip(buffer: ArrayBuffer, itemAction = false): AvcClip {
   const v = new DataView(buffer);
   const text = new TextDecoder();
   const frames: AvcFrame[] = [];
+  let count = 0;
+  let lastActive = false;
   let o = 0;
   const u8 = () => v.getUint8(o++);
   const i8 = () => v.getInt8(o++);
@@ -54,7 +62,7 @@ export function parseAvc(buffer: ArrayBuffer, itemAction = false): AvcFrame[] {
       return entry;
     });
   try {
-    const count = u16();
+    count = u16();
     for (let i = 0; i < count; i++) {
       if (!u8()) continue;
       const [eye, brow, mouth] = [i8(), i8(), i8()];
@@ -71,11 +79,19 @@ export function parseAvc(buffer: ArrayBuffer, itemAction = false): AvcFrame[] {
         attached.push(...readAttached(true));
       }
       frames.push({ at: i / FPS, eye, brow, mouth, sounds, attached });
+      if (i === count - 1) lastActive = true;
     }
   } catch {
     // Cut short: what was read still counts.
   }
-  return frames;
+  // `OpenAVCFile` appends a trailing empty customize node when the last frame is inactive,
+  // making the `MakeCustomizeIntervalSequence` loop length `count / 30` (or `(count - 1) / 30` if active).
+  const duration = count > 0 ? (lastActive ? (count - 1) / FPS : count / FPS) : 0;
+  return { frames, duration };
+}
+
+export function parseAvc(buffer: ArrayBuffer, itemAction = false): AvcFrame[] {
+  return parseAvcClip(buffer, itemAction).frames;
 }
 
 /** The face at `t` seconds into the clip. */

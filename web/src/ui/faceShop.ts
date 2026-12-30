@@ -1,5 +1,5 @@
 import { soundEngine } from '../audio/soundEngine';
-import { AvatarEngine } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { HUMAN_SKIN_COLORS, skinNumber } from '../avatar/colors';
 import { EffectSet } from '../avatar/effects';
 import { codeToId, itemArchiveKindFromId, itemSlot } from '../avatar/itemcode';
@@ -76,6 +76,7 @@ export class FaceShop {
   private readonly canvas: HTMLCanvasElement;
   private readonly stage: HTMLElement;
   private readonly avatars = new AvatarEngine();
+  private readonly clipClock = new ClipClock();
   private readonly rooms: EffectSet;
   private step: Step = 1;
   private scene = '@step_01_02';
@@ -427,14 +428,20 @@ more than ever before!<button class="lp-face-go" type="button">Start</button></p
     const gown = ((this.shop?.pGown ?? []) as Array<{ cd: string }>).map((g) => g.cd);
     const dyes = new Map((this.avatar!.items ?? []).map((i) => [i.cd, i.colorAndTransparencies]));
     const walking = this.walking;
-    this.avatars.setAppearance({
+    const dir = walking ? this.walkTo : this.dir;
+    const look: AvatarAppearance = {
       animal: this.animal || this.avatar!.gender?.toUpperCase() === 'ANIMAL',
       skin: this.skin,
       items: dressed(this.step, this.worn, this.picks, gown).map((code) => ({ code, dyes: dyes.get(code) })),
-      ...ROTATIONS[walking ? this.walkTo : this.dir],
+      ...ROTATIONS[dir],
       animation: walking ? 'walk' : 'idle',
-      animationStart: walking ? this.since : 0,
-    });
+    };
+    look.animationStart = this.clipClock.sync(
+      `${walking ? 'walk' : 'idle'}|${dir}|${this.avatars.activeClipKey(look)}`,
+      now,
+      walking ? this.since : undefined,
+    );
+    this.avatars.setAppearance(look);
     // `BTN9_ROTATE_AV` 68 from the top and 164 high; in it `LAYER_AVATAR`, which grows with the screen; the feet 15 over its edge.
     const feet = 68 + (185 * h) / 480 - 15 - (this.animal ? 10 : 0);
     this.avatars.draw(ctx, now, 160, feet, 1);

@@ -1,5 +1,5 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { AvatarEngine } from '../../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../../avatar/avatarRenderer';
 import { skinNumber } from '../../avatar/colors';
 import { fetchAvatarInfo } from '../../net/avatarApi';
 import { AgentLink } from '../../net/gateway';
@@ -419,15 +419,18 @@ async function drawToken(canvas: HTMLCanvasElement, aid: string, cdnHost: string
   const ctx = canvas.getContext('2d');
   if (!info || !ctx) return;
   const engine = new AvatarEngine();
+  const clock = new ClipClock();
   engine.setCdnHost(cdnHost);
-  engine.setAppearance({
+  const appearance: AvatarAppearance = {
     animal: info.gender === 'ANIMAL',
     skin: skinNumber(info.skin),
     items: info.items.map((i) => ({ code: i.cd, dyes: i.colorAndTransparencies })),
-  });
+  };
+  engine.setAppearance(appearance);
   const loop = (now: number) => {
     if (!alive()) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    appearance.animationStart = clock.sync(engine.activeClipKey(appearance), now);
     engine.draw(ctx, now, canvas.width / 2, canvas.height - 20, 0.95);
     keep(requestAnimationFrame(loop));
   };

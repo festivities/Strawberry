@@ -1,4 +1,4 @@
-import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { ACTION_CLIPS } from '../avatar/colors';
 import { AssetCache } from '../net/cache';
 import { soundEngine } from '../audio/soundEngine';
@@ -85,6 +85,38 @@ export interface IsoActor {
   heard?: { start: number; to: number };
   /** Sitting: where the avatar stands up again, and its chair. */
   seat?: { up: WorldPoint; on: PlacedObject };
+  /** Tracks active clip identity and start timestamp so state changes restart at t = 0 (`ChangeAction` 0x29d055c). */
+  anim?: ClipClock;
+}
+
+/** Whether two worn-item lists carry the exact same item codes in order. */
+function sameItemCodes(a: readonly { code: string }[], b: readonly { code: string }[]): boolean {
+  return a.length === b.length && a.every((it, i) => it.code === b[i].code);
+}
+
+export interface SyncActorAnimInput {
+  mode: 'idle' | 'walk' | 'action' | 'pose' | 'ride' | 'ride_action';
+  dir: Dir4;
+  clipKey: string;
+  now: number;
+  explicitStart?: number;
+  wasWalking: boolean;
+  isLocal: boolean;
+  phase: number;
+}
+
+/**
+ * Computes `animationStart` for an `IsoActor` matching `AvActorManager::ChangeAction` (0x29d055c),
+ * `AvActorManager::MoveStateAction` (0x29d2238), and `AvActor::MoveStop` (0x29d9320):
+ * - Starting/stopping walking, changing direction while walking or idle, ending an emote/pose,
+ *   mounting/dismounting, or finishing async load of a custom item action all restart at `now` (`t = 0`).
+ * - Walking across collinear segments in the same `dir` keeps the current walk loop running.
+ */
+export function syncActorAnim(clock: ClipClock, input: SyncActorAnimInput): number {
+  const key = `${input.mode}|${input.dir}|${input.clipKey}`;
+  const forceRestart = input.wasWalking && input.mode !== 'walk';
+  const initialOffset = !input.isLocal && input.mode === 'idle' && !input.clipKey.startsWith('item:') ? input.phase : 0;
+  return clock.sync(key, input.now, input.explicitStart, forceRestart, initialOffset);
 }
 
 export interface PlacedObject {
@@ -401,8 +433,10 @@ export abstract class IsoView {
   ): IsoActor {
     const old = this.actors.get(aid);
     if (old) {
+      const outfitChanged = !sameItemCodes(old.appearance.items, appearance.items) || old.appearance.animal !== appearance.animal;
       old.name = name;
       old.appearance = appearance;
+      if (teleport || outfitChanged) old.anim?.reset();
       if (teleport) {
         old.px = at.px;
         old.py = at.py;
@@ -428,6 +462,7 @@ export abstract class IsoView {
       action: null,
       phase: Math.random() * 1e4,
       came: aid === this.localAid ? undefined : performance.now(),
+      anim: new ClipClock(),
     };
     this.actors.set(aid, actor);
     return actor;
@@ -738,6 +773,7 @@ export abstract class IsoView {
   }
 
   private stepActor(actor: IsoActor, dt: number, now: number): void {
+    const wasWalking = actor.route.length > 0;
     let left = (actor.speed ?? WALK_SPEED) * dt;
     while (actor.route.length > 0 && left > 0) {
       const next = actor.route[0];
@@ -768,9 +804,13 @@ export abstract class IsoView {
     const a = actor.appearance;
     a.facingRight = actor.dir <= 1;
     a.back = actor.dir === 1 || actor.dir === 2;
+
+    let mode: SyncActorAnimInput['mode'] = 'idle';
+    let clip = 'idle';
+    let explicitStart: number | undefined;
     if (actor.route.length > 0) {
-      a.animation = 'walk';
-      a.animationStart = 0;
+      mode = 'walk';
+      clip = 'walk';
     } else if (actor.action) {
       const { action } = actor;
       const seconds = this.avatars.clipDuration(a.animal, action.clip, a.back);
@@ -783,16 +823,41 @@ export abstract class IsoView {
         actor.action = action.then ? { clip: action.then, start: action.start + seconds * 1000 } : null;
       }
       if (seconds !== null && actor.action) this.hear(actor, actor.action.clip, actor.action.start, now);
-      a.animation = actor.action?.clip ?? 'idle';
-      a.animationStart = actor.action?.start ?? -actor.phase;
-    } else {
+      if (actor.action) {
+        mode = 'action';
+        clip = actor.action.clip;
+        explicitStart = actor.action.start;
+      }
+    } else if (actor.pose) {
       const { pose } = actor;
-      const seconds = pose?.then && this.avatars.clipDuration(a.animal, pose.clip);
+      const seconds = pose.then && this.avatars.clipDuration(a.animal, pose.clip);
       if (seconds && now - pose.start > seconds * 1000) actor.pose = { clip: pose.then!, start: now };
-      if (actor.pose?.audible) this.hear(actor, actor.pose.clip, actor.pose.start, now);
-      a.animation = actor.pose?.clip ?? 'idle';
-      a.animationStart = actor.pose?.start ?? -actor.phase;
+      if (actor.pose.audible) this.hear(actor, actor.pose.clip, actor.pose.start, now);
+      mode = 'pose';
+      clip = actor.pose.clip;
+      explicitStart = actor.pose.start;
     }
+
+    const mount = this.pets.mount(actor.aid)?.code ?? '';
+    if (mount) {
+      const glad = actor.action?.clip === 'heart_get';
+      mode = glad ? 'ride_action' : 'ride';
+      clip = `${itemAssetBasePath(mount)}/{rig}_ride_${glad ? 'happy' : 'idle'}_action.avb`;
+      explicitStart = glad ? actor.action!.start : undefined;
+    }
+
+    a.animation = clip;
+    actor.anim ??= new ClipClock();
+    a.animationStart = syncActorAnim(actor.anim, {
+      mode,
+      dir: actor.dir,
+      clipKey: this.avatars.activeClipKey(a),
+      now,
+      explicitStart,
+      wasWalking,
+      isLocal: actor.isLocal,
+      phase: actor.phase,
+    });
   }
 
   // ---- camera and input ----
@@ -1339,7 +1404,11 @@ export abstract class IsoView {
     if (p.x < -h || p.x > this.width + h || p.y < 0 || p.y > this.height + h) return;
     const glad = actor.action?.clip === 'heart_get';
     const ride = mount && `${itemAssetBasePath(mount)}/{rig}_ride_${glad ? 'happy' : 'idle'}_action.avb`;
-    this.avatars.setAppearance(ride ? { ...actor.appearance, animation: ride, animationStart: glad ? actor.action!.start : 0 } : actor.appearance);
+    const look =
+      ride && actor.appearance.animation !== ride
+        ? { ...actor.appearance, animation: ride, animationStart: glad ? actor.action!.start : now }
+        : actor.appearance;
+    this.avatars.setAppearance(look);
     this.avatars.draw(ctx, now, p.x, p.y + lift, s);
     const end = this.avatars.poleEnd;
     actor.poleEnd = end && { x: end.x / this.dpr, y: end.y / this.dpr };

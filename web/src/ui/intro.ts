@@ -1,5 +1,5 @@
 import { soundEngine } from '../audio/soundEngine';
-import { AvatarEngine } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 import { EffectSet } from '../avatar/effects';
 import { AssetCache } from '../net/cache';
 import { uiImage } from '../world/isoView';
@@ -75,6 +75,7 @@ export class CherryIntro {
   private readonly cdnHost: string;
   private readonly done: () => void;
   private readonly avatars = new AvatarEngine();
+  private readonly clipClock = new ClipClock();
   private readonly scenes: EffectSet;
   private phase: 'meet' | 'closet' | 'bye' = 'meet';
   private scene = 0;
@@ -250,14 +251,19 @@ export class CherryIntro {
   private drawCherry(ctx: CanvasRenderingContext2D, now: number, y: number, size: number): void {
     const long = this.avatars.clipDuration(false, this.pose.clip);
     const over = !this.pose.loop && long !== null && now - this.pose.start > long * 1000;
-    this.avatars.setAppearance({
+    const look: AvatarAppearance = {
       animal: false,
       skin: SKIN,
       items: [...FACE, ...this.worn].map((code) => ({ code })),
       facingRight: this.right,
       animation: over ? 'idle' : this.pose.clip,
-      animationStart: over ? 0 : this.pose.start,
-    });
+    };
+    look.animationStart = this.clipClock.sync(
+      `${this.right}|${this.avatars.activeClipKey(look)}`,
+      now,
+      over ? undefined : this.pose.start,
+    );
+    this.avatars.setAppearance(look);
     this.avatars.draw(ctx, now, 0, y, size);
   }
 }

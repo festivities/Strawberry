@@ -91,4 +91,14 @@ describe('avb parser and CCRotateTo/CCRotateBy evaluator', () => {
     new Uint8Array(base)[2] = 1;
     expect(parseAvb(base).nodes.has('none_head')).toBe(false);
   });
+
+  it('prefers the native 8-byte AVB footer totalDuration over track sums (_OpenAVBFile 0x299efdc)', () => {
+    const core = new Uint8Array(buildSyntheticAvb());
+    const withFooter = new ArrayBuffer(core.byteLength + 8);
+    new Uint8Array(withFooter).set(core, 0);
+    const dv = new DataView(withFooter, core.byteLength);
+    dv.setFloat32(0, 1 / 30, true); // frameTime
+    dv.setFloat32(4, 9.333, true); // totalDuration
+    expect(parseAvb(withFooter).duration).toBeCloseTo(9.333, 3);
+  });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionStateForClip, findActionItem, resolveActionFile } from './avatarRenderer';
+import { ClipClock, actionStateForClip, findActionItem, resolveActionFile } from './avatarRenderer';
 
 describe('custom avatar item action resolution', () => {
   it('maps idle, walk, and action_preview to actor state IDs and ignores ride paths', () => {
@@ -30,5 +30,22 @@ describe('custom avatar item action resolution', () => {
     expect(resolveActionFile(files, '225304416_392_3_magicbox59.aniproj')).toBe('225304416_392_3_Magicbox59.aniproj');
     expect(resolveActionFile(files, 'h_f_idle_action.avc')).toBeNull();
     expect(resolveActionFile([], 'h_f_idle_action.avb')).toBe('h_f_idle_action.avb');
+  });
+});
+
+describe('ClipClock', () => {
+  it('restarts at now on clip transitions, async custom-action loads, and explicit triggers', () => {
+    const clock = new ClipClock();
+    // Explicit trigger while custom action assets are still loading
+    expect(clock.sync('true|false|base:h_f_idle', 1000, 1000)).toBe(1000);
+    expect(clock.sync('true|false|base:h_f_idle', 1150, 1000)).toBe(1000);
+    // Custom action finishes loading asynchronously while explicitStart is unchanged => restarts from t = 0 at 1300
+    expect(clock.sync('true|false|item:225303923:h_f_action_preview', 1300, 1000)).toBe(1300);
+    expect(clock.sync('true|false|item:225303923:h_f_action_preview', 1900, 1000)).toBe(1300);
+    // User taps the same action item again (new explicitStart) => restarts from t = 0
+    expect(clock.sync('true|false|item:225303923:h_f_action_preview', 2500, 2500)).toBe(2500);
+    // Reset clears prior key
+    clock.reset();
+    expect(clock.sync('true|false|item:225303923:h_f_action_preview', 4000)).toBe(4000);
   });
 });

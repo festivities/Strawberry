@@ -1,4 +1,4 @@
-import { AvatarEngine } from '../../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../../avatar/avatarRenderer';
 import { skinNumber } from '../../avatar/colors';
 import { itemSlot } from '../../avatar/itemcode';
 import { fetchStyleSlots, type StyleSlot } from '../../net/avatarApi';
@@ -19,19 +19,22 @@ export function styleItems(style: StyleSlot, faces: StyleMagazine['basicFaceList
 function drawStyles(body: HTMLElement, cdn: string, book: StyleMagazine, styles: StyleSlot[]): void {
   const cells = [...body.querySelectorAll<HTMLCanvasElement>('canvas')].map((canvas, i) => {
     const engine = new AvatarEngine();
+    const clock = new ClipClock();
     engine.setCdnHost(cdn);
-    engine.setAppearance({
+    const appearance: AvatarAppearance = {
       animal: book.magazineAvatarGender === 'ANIMAL',
       skin: skinNumber(book.magazineAvatarSkin),
       items: styleItems(styles[i], book.basicFaceList).map((it) => ({ code: it.itemCode, dyes: it.colorAndTransparencies })),
       facingRight: true,
       animation: 'idle',
-    });
-    return { canvas, engine };
+    };
+    engine.setAppearance(appearance);
+    return { canvas, engine, clock, appearance };
   });
   const tick = (now: number) => {
     if (!cells.some((c) => c.canvas.isConnected)) return;
-    for (const { canvas, engine } of cells) {
+    for (const c of cells) {
+      const { canvas, engine, clock, appearance } = c;
       const { width, height, top, bottom } = canvas.getBoundingClientRect();
       const ctx = canvas.getContext('2d');
       if (!ctx || !width || bottom < 0 || top > innerHeight) continue;
@@ -42,6 +45,7 @@ function drawStyles(body: HTMLElement, cdn: string, book: StyleMagazine, styles:
       }
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       const pt = canvas.width / 151; // the cell is 151 points wide
+      appearance.animationStart = clock.sync(engine.activeClipKey(appearance), now);
       engine.draw(ctx, now, canvas.width / 2, 150 * pt, 0.6 * pt);
     }
     requestAnimationFrame(tick);

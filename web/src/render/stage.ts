@@ -1,4 +1,4 @@
-import { AvatarEngine, type AvatarAppearance } from '../avatar/avatarRenderer';
+import { AvatarEngine, ClipClock, type AvatarAppearance } from '../avatar/avatarRenderer';
 
 export type StageBackdrop = 'login' | 'create' | 'closet';
 
@@ -10,6 +10,8 @@ export type StageBackdrop = 'login' | 'create' | 'closet';
 export class StageRenderer {
   readonly canvas: HTMLCanvasElement;
   readonly avatarEngine = new AvatarEngine();
+  private appearance: AvatarAppearance | null = null;
+  private readonly clipClock = new ClipClock();
 
   private ctx2d: CanvasRenderingContext2D | null = null;
   private rafId = 0;
@@ -55,6 +57,8 @@ export class StageRenderer {
   }
 
   setAvatar(appearance: AvatarAppearance | null): void {
+    this.appearance = appearance;
+    if (!appearance) this.clipClock.reset();
     this.avatarEngine.setAppearance(appearance);
   }
 
@@ -284,7 +288,15 @@ export class StageRenderer {
       }
     }
 
-    if (this.showAvatar) this.avatarEngine.draw(ctx, ts, ox, oy, drawScale);
+    if (this.showAvatar && this.appearance) {
+      const clipKey = this.avatarEngine.activeClipKey(this.appearance);
+      const key = `${this.appearance.facingRight ?? true}|${this.appearance.back ?? false}|${clipKey}`;
+      const start = this.clipClock.sync(key, ts, this.appearance.animationStart);
+      this.avatarEngine.setAppearance(
+        start === this.appearance.animationStart ? this.appearance : { ...this.appearance, animationStart: start },
+      );
+      this.avatarEngine.draw(ctx, ts, ox, oy, drawScale);
+    }
 
     this.rafId = requestAnimationFrame(this.frame);
   };
