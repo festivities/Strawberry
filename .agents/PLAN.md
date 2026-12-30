@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30, 04:16 (`8ee8d99` live; handoff initiated).
+Last revision: 2026-12-30, 17:33 (`d216a16` live).
 
 ---
 
@@ -16,6 +16,20 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
 2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only.
 3. Append **HANDOFF ACCEPTED** below, then ask the owner what is next. (Read-only Cherry DB/log authorization is per-session — ask before inspecting Cherry logs/DB.)
+
+### HANDOFF ACCEPTED — 2026-12-30, 17:33 (`d216a16` live)
+
+Verified `main` = `origin/main` (`b0014f2`), clean working tree, `.opencode/line-play-artifacts` ignored, and read `D:\Dev\projects\Cherry\.agents` comprehensively (strictly read-only).
+
+**Done in this session (`d216a16`, deployed live 2026-12-30 17:33 & externally verified):**
+- **Shop tab caching & in-flight deduplication (`web/src/net/shopCache.ts`, `gameApi.ts`, `dressupView.ts`, `ui/screens/shop.ts`, `sell.ts`, `menu.ts`, `main.ts`):**
+  - Added `TabCache<T>` keeping loaded tabs in memory per 06:00 JST game day (`gameDayKey`, shared with `menu.ts` `popupDayKey`), sharing in-flight requests between browsing and searching, and dropping failed loads so they can be retried.
+  - Fashion Shop (`DressupController`): reuses cached tabs across browsing and searching, continues filtering out owned `closetItems` on every use so purchases vanish immediately without re-downloading tabs, and does not mutate cached rows when filling search names (`findRows`).
+  - `tileShop` (`interiorShop`, `petShop`, `setShop`, `baseItemShop`, `giftShop`): reuses cached tabs via `createTileShopLoader` and clears `tileShop` caches after purchases/recycling (`clearTileShopCaches`) because their rows carry `existInven` (without evicting Fashion Shop tabs). `roomSets()` now treats only 404 as empty so network/5xx failures are dropped and retried.
+  - Global expiry (`clearShopCaches` / `syncShopSession`): clears all shop caches at 06:00 JST, on error `61003` ("shop updated", both HTTP 4xx and `gift/send` 200 `{ result: { errorCode: '61003' } }`), on sign-out (`signedOut` / `onTaken` + `DressupController.reset()`), and on account or species changes.
+- **Coalesced `refreshBalances()` (`RefreshCoalescer` in `web/src/net/shopCache.ts`, wired in `web/src/main.ts`):** combines calls arriving within 1 second into a single Gems/Cash fetch, schedules one final refresh if further changes arrive while a fetch is in flight, cancels pending refreshes on sign-out, and guards against stale post-sign-out responses via `loginEpoch`.
+- **Unit tests (`web/src/net/shopCache.test.ts`):** 10 Vitest tests covering two searches in a row loading each tab only once (Fashion Shop and `tileShop`), in-flight deduplication, failed-load retry, owned-item filtering without refetch, `tileShop` purchase clearing, 06:00 JST / `61003` / sign-out / account / species expiry, `roomSets` 404 vs 5xx, and `RefreshCoalescer`.
+- **Gate & live verification:** `scripts/gate.ps1` passed (`check-repo`, Go format/vet/race/linux-amd64 build, `tsc --noEmit`, 53 files / 192 Vitest tests, Vite production build). Deployed `d216a16` via detached `strawberry-update.sh`; externally verified `200` on `/`, `index-BioLsvSB.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`. Not yet exercised signed-in in a live browser (unit tests only).
 
 **Where things stand.**
 - **Live since 2026-12-28**, on the owner's VPS beside Cherry, for real players. The running build is `8ee8d99` (deployed 2026-12-30 04:15, externally verified `200` on `/`, `index-CQJ465_8.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`); this handoff commit touches only `.agents/{PLAN,HISTORY}.md`. Where it runs, how it is updated and how it is taken away is in the agent's private memory (`production-deployment`), never in this repository.
