@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-30, 18:17 (local working tree ahead of `52896a1`; `d216a16` live).
+Last revision: 2026-12-30, 18:22 (`5166e02` live).
 
 ---
 
@@ -31,7 +31,7 @@ Verified `main` = `origin/main` (`b0014f2`), clean working tree, `.opencode/line
 - **Unit tests (`web/src/net/shopCache.test.ts`):** 10 Vitest tests covering two searches in a row loading each tab only once (Fashion Shop and `tileShop`), in-flight deduplication, failed-load retry, owned-item filtering without refetch, `tileShop` purchase clearing, 06:00 JST / `61003` / sign-out / account / species expiry, `roomSets` 404 vs 5xx, and `RefreshCoalescer`.
 - **Gate & live verification:** `scripts/gate.ps1` passed (`check-repo`, Go format/vet/race/linux-amd64 build, `tsc --noEmit`, 53 files / 192 Vitest tests, Vite production build). Deployed `d216a16` via detached `strawberry-update.sh`; externally verified `200` on `/`, `index-BioLsvSB.js`, `index-StvQXOGB.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`. Not yet exercised signed-in in a live browser (unit tests only).
 
-**Done in this session (uncommitted, ready for review/approval before commit/push/deploy):**
+**Done in this session (`5166e02`, deployed live 2026-12-30 18:21 & externally verified `200` on `/`, `index-D1Nm4NbQ.js`, `index-Bjku7F6B.css`, `/api/health`, `/api/bootstrap`, preview image, and `401` on `/v4/popup/isExists`):**
 - **1:1 Custom Avatar Item Actions (`web/src/avatar/{artsitem,avc,colors,avatarRenderer}.ts`, `web/src/ui/dressupView.ts`, `avatarAction.test.ts`, `artsitem.test.ts`, `avc.test.ts`):**
   - `[S]` Reconstructed `SbItemTableLoader_Dress_V1..V3` (`0x2ac5640`, `0x2ac5690`, `0x2ac71f8`) → `SbItemTableLoader_ActionLoad` (`0x2ac2f74`) in `parseArtsItem`: reads trailing `hasAnim` PNG list, action state IDs (unconditionally appending `289` `action_preview` when non-empty), and `actionFiles` list.
   - `[S]` Reconstructed `AvActorManager::OpenAVCFile` (`0x29a3084`) item-action extra tracks (`a5 != 0`): `parseAvc(buffer, true)` reads item-owned `sounds2` (`SetSoundInfo` `a4=1`) and `anims2` (`SetAnimationInfo` `eResourceType=1`, `0x29a2be0`) so frame alignment stays intact and item-owned `.aniproj` effects load from the item's folder (`${itemBase}/${itemId}_${stem}.aniproj` or `actionFiles` match).
