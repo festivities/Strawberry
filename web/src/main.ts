@@ -34,7 +34,7 @@ import { newsScreen } from './ui/screens/news';
 import { gachaShop, interiorShop, petBookScreen, petShop, remodelShop, setShop } from './ui/screens/shop';
 import { loadQuests } from './net/quests';
 import { nameTiles } from './net/itemNames';
-import { transition } from './ui/transition';
+import { resolveTabTransition, transition } from './ui/transition';
 import { magazineScreen } from './ui/screens/magazine';
 import { editProfile, pictureScreen, wishScreen, wornScreen } from './ui/screens/profile';
 import { sellScreen } from './ui/screens/sell';
@@ -808,19 +808,22 @@ function renderTopHud(): void {
   requestAnimationFrame(syncMoneySpotWidth);
 }
 
-/** Changes the scene as the original does: leaves on a visit, clouds into a room, a curtain out of it, else the ring. */
+/** Changes the scene as the original does: leaves on a visit, clouds into or out of a room, else the ring. */
 function go(tab: NavTab): void {
-  const other = pendingGardenTarget && pendingGardenTarget.aid !== state.account?.aid;
+  const other = Boolean(pendingGardenTarget && pendingGardenTarget.aid !== state.account?.aid);
   const change = () => {
     state.activeTab = tab;
     render();
   };
   if (tab === 'square' && state.activeTab === 'square') squareCtrl?.openList();
   else if (tab === state.activeTab && !pendingGardenTarget && !pendingRoomTarget) change();
-  else if (tab === 'garden') transition.run(other ? 'garden' : state.activeTab === 'room' ? 'curtain' : 'wait', change, () => garden?.ready ?? true);
-  else if (tab === 'room') transition.run('cloud', change, () => roomCtrl?.ready ?? true);
-  else if (tab === 'square' && squareCtrl?.returning) transition.run('square', change, () => squareCtrl?.ready ?? true);
-  else change();
+  else {
+    const move = resolveTabTransition(state.activeTab, tab, other, Boolean(squareCtrl?.returning));
+    if (!move) change();
+    else if (tab === 'garden') transition.run(move, change, () => garden?.ready ?? true);
+    else if (tab === 'room') transition.run(move, change, () => roomCtrl?.ready ?? true);
+    else transition.run(move, change, () => squareCtrl?.ready ?? true);
+  }
 }
 
 function render(): void {
@@ -961,6 +964,20 @@ function render(): void {
   });
 }
 
+function enterAccount(account: AccountSummary, epoch: number): void {
+  if (epoch !== loginEpoch) return;
+  state.busy = false;
+  state.account = account;
+  state.activeTab = 'garden';
+  syncShopSession(account.aid);
+  render();
+  sessionWs?.connect();
+  void refreshBalances();
+  void refreshBadges();
+  void refreshPhoto();
+  void arrive(epoch);
+}
+
 async function loadBootstrap(): Promise<void> {
   state.error = null;
   try {
@@ -980,20 +997,19 @@ async function loadBootstrap(): Promise<void> {
     stage?.setCdnHost(boot.cdnHost);
     soundEngine.setCdnHost(boot.cdnHost);
     await loadVersions();
-    const inside = boot.loggedIn && boot.account?.hasAvatar;
+    const inside = Boolean(boot.loggedIn && boot.account?.hasAvatar);
     const pictures = transition.preload(boot.cdnHost, 2500);
-    if (inside) await pictures;
-    state.account = boot.account;
-    syncShopSession(boot.loggedIn && boot.account ? boot.account.aid : '');
-    if (inside) transition.run('mygarden', render, () => garden?.ready ?? true, true);
-    else render();
-    if (boot.loggedIn && boot.account) {
+    if (inside && boot.account) {
       const epoch = ++loginEpoch;
-      sessionWs?.connect();
-      void refreshBalances();
-      void refreshBadges();
-      void refreshPhoto();
-      void arrive(epoch);
+      await pictures;
+      if (epoch !== loginEpoch) return;
+      transition.run('mygarden', () => enterAccount(boot.account!, epoch), () => garden?.ready ?? true);
+    } else if (boot.loggedIn && boot.account) {
+      enterAccount(boot.account, ++loginEpoch);
+    } else {
+      state.account = null;
+      syncShopSession('');
+      render();
     }
   } catch {
     state.error = 'Cannot connect to server. Please check your network.';
@@ -1006,33 +1022,30 @@ async function handleSignIn(): Promise<void> {
   state.error = null;
   if (sharedLink) keepLink(sharedLink);
   render();
+  let account: AccountSummary | null = null;
   try {
     const res = await startAuth(state.devName.trim() || 'strawberry');
     if (res.authorizeUrl) {
       window.location.assign(res.authorizeUrl);
       return;
     }
-    if (res.loggedIn && res.account) {
-      state.account = res.account;
-      syncShopSession(res.account.aid);
-      state.activeTab = 'garden';
-      sessionWs?.connect();
-      void refreshBalances();
-      void refreshBadges();
-      void refreshPhoto();
-    }
+    if (res.loggedIn && res.account) account = res.account;
   } catch (err) {
     state.error = errorText(err);
   }
-  state.busy = false;
-  if (!state.account) {
+  if (!account) {
+    state.busy = false;
     render();
     return;
   }
   const epoch = ++loginEpoch;
-  if (state.account.hasAvatar) transition.run('mygarden', render, () => garden?.ready ?? true);
-  else render();
-  void arrive(epoch);
+  if (account.hasAvatar) {
+    await transition.preload(state.bootstrap?.cdnHost ?? '', 2500);
+    if (epoch !== loginEpoch) return;
+    transition.run('mygarden', () => enterAccount(account!, epoch), () => garden?.ready ?? true);
+  } else {
+    enterAccount(account, epoch);
+  }
 }
 
 async function handleLogout(): Promise<void> {

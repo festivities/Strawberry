@@ -5,12 +5,37 @@ import { AssetCache } from '../net/cache';
 import { WORLD_FONT, uiImage } from '../world/isoView';
 
 /**
- * Where the player goes: leaves close over a Garden, clouds over a room, a curtain on the way out of one, Squares and
- * Circles have a page of their own. Every other way keeps the old screen under the loading ring until the new one stands:
- * scene action 9, 10 and 0 of Friends, Chat, Diary, News, shops and closet, and 13 out of a Square [S] callers of
- * `CSceneManager::changePrev` 0x1c8cbc8 and `changeToMyGarden` 0x1c8c240.
+ * Where the player goes [S]:
+ * - `mygarden` (`17`) / `garden` (`18`): leaves close over My Garden / Friend's Garden on sign-in or Garden visits
+ *   (`CSceneManager::changeToMyGarden` 0x1c8c240, `changeToGarden` 0x1cba000: `11 -> 17 / 18`).
+ * - `cloud` (`11`): clouds into a Room (`CSceneChange::ChangeMyRoom` 0x1c8b6c8, `NaProfilePopupData::MoveScene` 0x21e075c)
+ *   AND returning from Room (`302`/`303`/`304`) to Garden (`NaMyRoomUI::OnBackBtnTouch` 0x221e928 -> msg `10070` ->
+ *   `NaMyRoomBaseScene::MsgProc` 0x22835a8 -> `CSceneManager::changePrev(0)` 0x1c8cbc8 -> `CSceneManager::change(27, 11, ...)`).
+ * - `curtain` (`12`): only for Interior Set Shop Preview (`depth == 305`: `NaInteriorSetShopLayer::CButtonHandler` 0x1af2758,
+ *   `NaMyRoomUI::OnBackBtnTouch` 0x221e928 L19-22).
+ * - `square` / `circle`: dedicated loading pages (`WorldLoading.plist`, `Circle_Loading.plist`).
+ * - `wait`: keeps the old screen under the loading ring until the new one stands (`scene_action` 9, 10, 0, and 13 out of a Square).
  */
 export type Move = 'mygarden' | 'garden' | 'cloud' | 'curtain' | 'square' | 'circle' | 'wait';
+
+export type TabId = 'garden' | 'dressup' | 'dm' | 'room' | 'square';
+
+/**
+ * Picks the 1:1 scene transition for a top-level tab change [S]:
+ * visiting another player's Garden uses friend-garden leaves (`18`), entering or returning from a Room uses clouds (`11`),
+ * returning to an active Square uses the Square page, and other returns to Garden keep the screen under the loading ring (`wait`).
+ */
+export function resolveTabTransition(
+  from: TabId,
+  to: TabId,
+  visitingOtherGarden: boolean,
+  returningToSquare: boolean,
+): Move | null {
+  if (to === 'garden') return visitingOtherGarden ? 'garden' : from === 'room' ? 'cloud' : 'wait';
+  if (to === 'room') return 'cloud';
+  if (to === 'square' && returningToSquare) return 'square';
+  return null;
+}
 
 /** Symbols of `cloudts.aniproj` [S] `NaSceneLoadingActionLayer::GetActionAniSymbolName` 0x1c8535c and `ShowGardenLoadingAnimation` 0x1c8a6ec. */
 const CURTAINS = {
@@ -66,17 +91,40 @@ function freeze(): HTMLElement | null {
 interface Running {
   move: Move;
   phase: 'in' | 'hold' | 'out';
+  /** Timestamp when the current phase started, or `-1` until anchored on the first live `rAF` paint. */
   start: number;
+  /** Timestamp when the transition began (`in` -> `hold` keeps the z=5/6 indicator running continuously [S] `ShowBeginAction` 0x1c8a8a0). */
+  begun: number;
   change: (() => void) | null;
   ready: () => boolean;
   tip: string;
 }
 
+export interface CurtainSource {
+  ready(symbols: readonly string[]): boolean;
+  settled(symbols: readonly string[]): boolean;
+  duration(symbol: string): number;
+  draw(ctx: CanvasRenderingContext2D, symbol: string, ms: number, loop?: boolean): void;
+}
+
+export interface SceneTransitionDeps {
+  curtain?: CurtainSource;
+  playSfx?: (sfx: 'loading_bell' | 'loading_open' | 'loading_close' | 'cloud_in' | 'cloud_out') => void;
+}
+
+function symbolsForMove(move: keyof typeof CURTAINS): string[] {
+  const c = CURTAINS[move];
+  return [`${c.name}_in`, `${c.name}_hold`, `${c.name}_out`, c.wait];
+}
+
+const MYGARDEN_SYMBOLS = symbolsForMove('mygarden');
+
 /** The original's scene changes: something closes over the old scene, waits for the new one, and opens. */
-class SceneTransition {
+export class SceneTransition {
   private readonly cache = new AssetCache();
   private cdn = '';
-  private readonly curtain = new EffectSet(this.cache, () => this.cdn, 'cloudts.aniproj', 'cloudts/');
+  private readonly curtain: CurtainSource;
+  private readonly playSfx: (sfx: 'loading_bell' | 'loading_open' | 'loading_close' | 'cloud_in' | 'cloud_out') => void;
   private readonly pages = new EffectSet(this.cache, () => this.cdn, 'disneysq_loading.aniproj', 'disneysq_loading/');
   private readonly avatars = new AvatarEngine();
   private readonly clipClock = new ClipClock();
@@ -86,12 +134,18 @@ class SceneTransition {
   private now: Running | null = null;
   private waiting: Array<() => void> = [];
 
-  /** Loads the pictures ahead; resolves when the leaves can be shown, or after `limit` ms. */
+  constructor(deps?: SceneTransitionDeps) {
+    this.curtain = deps?.curtain ?? new EffectSet(this.cache, () => this.cdn, 'cloudts.aniproj', 'cloudts/');
+    this.playSfx = deps?.playSfx ?? ((sfx) => soundEngine.playSfx(sfx));
+  }
+
+  /** Loads the pictures ahead; resolves as soon as the sign-in leaves are ready (or settled), or after `limit` ms. */
   async preload(cdnHost: string, limit: number): Promise<void> {
     this.cdn = cdnHost;
     this.avatars.setCdnHost(cdnHost);
     const until = performance.now() + limit;
-    while (!this.curtain.ready(CURTAIN_SYMBOLS) && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
+    while (!this.curtain.settled(MYGARDEN_SYMBOLS) && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
+    this.curtain.ready(CURTAIN_SYMBOLS); // kick off clouds & friend-garden leaves in the background
     this.pages.ready([PAGES.square.scene, PAGES.square.icon]); // the next likely one
     uiImage(PAGES.square.deco);
   }
@@ -126,27 +180,50 @@ class SceneTransition {
       Object.assign(this.now, { change: null, ready });
       return change();
     }
-    const shown = isPage(move) || move === 'wait' || this.curtain.ready(CURTAIN_SYMBOLS); // a page fills in as its pictures arrive
+    const shown = isPage(move) || move === 'wait' || this.curtain.ready(symbolsForMove(move)); // a page fills in as its pictures arrive
     if (!shown || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
     const straight = covered || isPage(move) || move === 'wait';
     if (move === 'wait') this.still = freeze();
     this.clipClock.reset();
-    this.now = { move, phase: straight ? 'hold' : 'in', start: performance.now(), change: straight ? null : change, ready, tip: TIPS[Math.floor(Math.random() * TIPS.length)] };
+    this.now = {
+      move,
+      phase: straight ? 'hold' : 'in',
+      start: -1,
+      begun: -1,
+      change: straight ? null : change,
+      ready,
+      tip: TIPS[Math.floor(Math.random() * TIPS.length)],
+    };
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'lp-transition';
     document.body.append(this.canvas);
-    if (move === 'garden') soundEngine.playSfx('loading_bell');
-    if (move === 'garden' || move === 'mygarden') soundEngine.playSfx('loading_open');
+    if (move === 'garden') this.playSfx('loading_bell');
+    if (move === 'garden' || move === 'mygarden') this.playSfx('loading_open');
+    else if (move === 'cloud') this.playSfx('cloud_in');
     if (straight) change();
-    this.frame(performance.now());
+    this.paint(this.now, 0, 0);
+    requestAnimationFrame(this.frame);
   }
 
   private readonly frame = (now: number): void => {
     const t = this.now;
-    const ctx = this.canvas?.getContext('2d');
-    if (!t || !ctx) return;
+    if (!t || !this.canvas) return;
+    if (t.start < 0) {
+      // Anchor on the first live vsync paint so page navigation/decode never clips frame 0 of `*_in`.
+      t.start = now;
+      t.begun = now;
+    }
     this.advance(t, now);
     if (!this.now) return;
+    const ms = Math.max(0, now - t.start);
+    const ringMs = Math.max(0, now - t.begun);
+    this.paint(t, ms, ringMs);
+    requestAnimationFrame(this.frame);
+  };
+
+  private paint(t: Running, ms: number, ringMs: number): void {
+    const ctx = this.canvas?.getContext('2d');
+    if (!ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const [w, h] = [window.innerWidth, window.innerHeight];
     if (ctx.canvas.width !== Math.round(w * dpr) || ctx.canvas.height !== Math.round(h * dpr)) {
@@ -156,12 +233,10 @@ class SceneTransition {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.translate(w / 2, h / 2);
-    const ms = Math.max(0, now - t.start);
     if (isPage(t.move)) this.drawPage(ctx, PAGES[t.move], t, ms, w, h);
     else if (t.move === 'wait') ms > RING_AFTER && this.drawRing(ctx, 'loading', ms, Math.max(w / 640, h / 1136));
-    else this.drawCurtain(ctx, CURTAINS[t.move], t, ms, w, h);
-    requestAnimationFrame(this.frame);
-  };
+    else this.drawCurtain(ctx, CURTAINS[t.move], t, ms, ringMs, w, h);
+  }
 
   private advance(t: Running, now: number): void {
     const ms = now - t.start;
@@ -175,8 +250,8 @@ class SceneTransition {
       change?.();
     } else if (t.phase === 'hold' && ms >= MIN_HOLD && (t.ready() || ms >= MAX_HOLD)) {
       Object.assign(t, { phase: 'out', start: now });
-      if (t.move === 'cloud') soundEngine.playSfx('cloud_out');
-      else if (t.move === 'garden' || t.move === 'mygarden') soundEngine.playSfx('loading_close');
+      if (t.move === 'cloud') this.playSfx('cloud_out');
+      else if (t.move === 'garden' || t.move === 'mygarden') this.playSfx('loading_close');
     } else if (t.phase === 'out' && ms >= length) {
       this.canvas?.remove();
       this.canvas = null;
@@ -187,14 +262,26 @@ class SceneTransition {
     }
   }
 
-  /** `createWithSymbolNameForUIWithAutoFit` 0x2989874: drawn for 640 x 1136 and enlarged until it covers the screen. */
-  private drawCurtain(ctx: CanvasRenderingContext2D, c: (typeof CURTAINS)[keyof typeof CURTAINS], t: Running, ms: number, w: number, h: number): void {
+  /**
+   * `createWithSymbolNameForUIWithAutoFit` 0x2989874: drawn for 640 x 1136 and enlarged until it covers the screen.
+   * `ShowBeginAction` 0x1c8a8a0 adds the loading indicator (z=5/6) during `in`, keeps it running seamlessly through
+   * `hold` (`ShowHoldAction` 0x1c85820), and removes it via `ClearAction` at `ShowEndAction` 0x1c85dc4 (`out`).
+   */
+  private drawCurtain(
+    ctx: CanvasRenderingContext2D,
+    c: (typeof CURTAINS)[keyof typeof CURTAINS],
+    t: Running,
+    ms: number,
+    ringMs: number,
+    w: number,
+    h: number,
+  ): void {
     const s = Math.max(w / 640, h / 1136);
     ctx.scale(s, s);
     this.curtain.draw(ctx, `${c.name}_${t.phase}`, t.phase === 'hold' ? 0 : ms, false); // the hold is a single frame
-    if (t.phase === 'hold') {
+    if (t.phase === 'in' || t.phase === 'hold') {
       ctx.scale(1 / s, 1 / s);
-      this.drawRing(ctx, c.wait, ms, s);
+      this.drawRing(ctx, c.wait, ringMs, s);
     }
   }
 

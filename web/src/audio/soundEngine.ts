@@ -64,6 +64,7 @@ export type GameSfx =
   | 'loading_open'
   | 'loading_close'
   | 'loading_bell'
+  | 'cloud_in'
   | 'cloud_out'
   | 'square_chat'
   | 'square_whisper'
@@ -127,6 +128,7 @@ export const GAME_SFX_TRACKS: Record<GameSfx, readonly string[]> = {
   loading_open: ['fx_loading_open.ogg'],
   loading_close: ['fx_loading_close.ogg'],
   loading_bell: ['fx_loading_bell.ogg'],
+  cloud_in: ['potal_turn_cloud.ogg'],
   cloud_out: ['cloud_out.ogg'],
   square_entry: ['fx_square_entry.ogg', 'FX_open_door_st.ogg', 'FX_click_st.ogg'],
   square_chat: ['fx_square_chatsend.ogg', 'FX_chat.ogg', 'FX_click_st.ogg'],
