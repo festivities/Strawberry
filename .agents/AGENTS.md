@@ -159,7 +159,7 @@ Mark every behavioral/protocol/rendering claim in docs and specs:
   4. Implement clean-room Go bridge + TypeScript frontend code with unit tests (including golden binary-parser/codec tests where possible without committing LINE assets).
   5. Verify visually and functionally in `charlotte` across desktop + mobile/tablet viewports against an isolated local Cherry instance, checking console/network logs for zero errors.
   6. Update `.agents/{AGENTS,PLAN,REFERENCE,CONTRACT}.md` as the final step.
-- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2026-12-29):**
+- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2026-12-31):**
   - `scripts/check-repo.ps1` passes (zero forbidden binary/asset/secret files staged or tracked, `.opencode/line-play-artifacts` confirmed ignored)
   - `gofmt -l cmd internal` empty, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...`
   - Web typecheck (`tsc --noEmit`), Vitest unit tests (`vitest run`), production Vite bundle build

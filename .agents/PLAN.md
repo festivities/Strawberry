@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31, 22:47 (HANDOFF ACCEPTED; New Year Countdown adapted to Cherry `ec03b97` / `9409d82`; deploy waits for the owner's go).
+Last revision: 2027-01-01, 01:55 (HANDOFF INITIATED; `5d12341` live, nothing waits for a deploy).
 
 ---
 
@@ -10,49 +10,29 @@ Last revision: 2026-12-31, 22:47 (HANDOFF ACCEPTED; New Year Countdown adapted t
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
 
-### HANDOFF INITIATED — 2026-12-31, 22:23 (New Year Countdown pushed on `main`; VPS still on `1c7a112`, deploy held for Cherry last-minute changes)
+### HANDOFF INITIATED — 2027-01-01, 01:55 (`5d12341` live and quiet; the New Year event is winding down)
 
 **Resume here.**
-1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it (full New Year Countdown `[S]`/`[V]` section is at the bottom of `REFERENCE.md`).
+1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
 2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only.
-3. Append **HANDOFF ACCEPTED** above/below per protocol, then ask the owner what changed on Cherry (or whether to adapt & deploy before **23:00 (+08:00) Tokyo/Seoul `+9` midnight**, **00:00 Taipei/Beijing `+8`**, **01:00 Bangkok `+7`**, **13:00 tomorrow New York `-5`**). (Read-only Cherry DB/log authorization is per-session — ask before inspecting Cherry logs/DB.)
+3. Append **HANDOFF ACCEPTED** below this block, then ask the owner what is next. Nothing is broken and nothing waits for a deploy.
 
 **Where things stand.**
-- **Git vs Live VPS (IMPORTANT):**
-  - **`origin/main` has the LINE City New Year Countdown commit** (gate green, locally & Charlotte verified).
-  - **Live production VPS is STILL running `1c7a112`** (deployed 2026-12-31 05:36). **DO NOT deploy until the owner explicitly asks** — the owner held deployment because Cherry is receiving last-minute changes tonight. Where Strawberry runs and how `strawberry-update.sh` works live in private memory (`production-deployment`), never in this repository.
-- **Asset minimalism verified:** zero assets were added to the repo or VPS (`ui/UIImage_hd/square_event3_{city,dot,num}.png`, `animation/3rd_anniversary.aniproj`, `animation/firework_3rd_hny.aniproj`, `sound/fx_count_01..10.ogg`, `sound/fx_happynewyear.ogg`, and `world/1912269000.mworldpack` + items `122003358`/`122005207` are all served by Cherry). Note: in the local lab, `square_event3_{city,dot,num}.png` also resolved `200 OK` from `/ui_assets/UIImage_hd/`; on production, `uiImage()` tries `/ui_assets/UIImage_hd/...` and falls back to Cherry `/arts_ui_en_<ver>/UIImage_hd/...` (verified in `isoView.ts`).
-- **Gate green:** `scripts/gate.ps1` passed (`check-repo`, `gofmt`, `go vet`, Go `-race` tests, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`, `tsc --noEmit`, 59 files / 259 Vitest tests, Vite production build).
-- **Clean environment:** no lab processes running (`lab.ps1` and `bridge.ps1` killed), temp `%TEMP%\opencode\strawberry\cherry-lab\data\config\countdown.json` deleted, Charlotte lab tab (`tab-2`) closed (left `tab-1` untouched), and temp IDA copy `libgame-countdown.i64` closed and deleted. Always check `charlotte_tabs` before touching any browser tab.
-- **Cherry sync status (verified read-only 2026-12-31):**
-  - **LINE City New Year Countdown (`D:\Dev\projects\Cherry\internal\lpn\countdown.go` & `square.go`):** check Cherry's latest commits on resume if the owner made last-minute changes (e.g., countdown config, `rc_themelist_res` filter, `rc_room_enter_res` `MapFileName`, `TellusEventValue`, `BeginEvent`/`EndEvent` timing or sound name).
-  - **Web-player Geography & IP (`e1c4724`):** keep `X-Strawberry` (`internal/bridge/tag.go`) and `127.77.0.x` loopback slots (`internal/bridge/upstream.go`) unchanged — if either ever has to change, tell the owner first so Cherry can follow.
-  - **Shared links (`35f4833` + `d0d0c50`, `links.web-url`):** live on Cherry since 2026-12-29 16:22 (unconfirmed on a phone yet).
-  - **VPS CPU load mitigation (`d216a16`):** live.
+- **Live: `5d12341`** since 2026-12-31 22:52:21; `main` is ahead by documents only. At 01:51 the page, `/api/health` and `/api/bootstrap` answered 200, and the page named that build's script and styles. Where it runs and how to update it: private memory (`production-deployment`), never this repository.
+- **Gate:** passed in full on that code (59 files / 261 Vitest tests); only documents changed since.
+- **New Year event.** Tokyo, Taipei and Bangkok went out on time on live Cherry (its PLAN, 01:20). At about 01:50 the owner said the event is pretty much over and that they are **reverting everything back**, as there are not many Western players. They did not name the settings; Cherry's PLAN lists two as temporary: only LINE City in the Square list (`listed_squares`) and a room cap of 60 (`square.room-cap`, default 20). Ask before assuming which are back.
+  - **This is the owner's work on Cherry. Revert nothing here:** the countdown code stays for the next New Year and sleeps without the event.
+  - **No change needed here for it `[S]`:** the Square list comes from `rc_themelist_res`, the map from the room entry, the room cap from the player list (`handlePlayerList`), the billboard from the NPC's `TellusEventID`.
+  - If the countdown stays on, New York runs at 13:00 on 2027-01-01 (+08:00), and the billboard then says "HAPPY NEW YEAR! 2027" until the New Year map ends (Cherry's season, up to 01-05). Do not restart Strawberry within 5 minutes of 13:00.
+  - If the countdown is switched off while that map is still in use, the billboard stays dark: not a fault of Strawberry.
+- **Cherry, facts to keep:** `X-Strawberry` (`internal/bridge/tag.go`) and the `127.77.0.x` addresses (`internal/bridge/upstream.go`) stay as they are; if either has to change, tell the owner first. Shared links (`links.web-url`) are live since 2026-12-29, not confirmed on a phone. Its database and logs need the owner's permission each session.
+- **Lab:** stopped. `cherry-new.exe` there is a build of Cherry `9409d82`; its `countdown.json` is removed. Four Square list icons are missing in the lab's bucket (404 there, not live).
 - **Players who reported faults** and drafted texts live in private memory (`player-reports`); the owner writes to them.
 
-**Done in the outgoing session (committed & pushed on `main`, NOT deployed yet; full `[S]`/`[V]` breakdown in [REFERENCE.md](REFERENCE.md) & [HISTORY.md](HISTORY.md)):**
-- **`.mworldpack` stacked roof/child objects & `st_fHeight[8] = 700` (`world/{mworldpack,interior,isoView}.ts`):**
-  - Discovered that both LINE City New Year signs — countdown billboard `122003358` (`RUGO002LA`, `parentIdx 439` `RUTA001K4`, `top = 400`) and Hip-Hop `"HAPPY NEW YEAR!"` sign `122005207` (`RUGO0040N`, `parentIdx 409` `RUGO003XD`, `top = 700`) — are stacked child objects in `global_00003_00004.msector`.
-  - Parsed `parentItemId` (`+22`) / `parentIdx` (`+26`) in `mworldpack.ts`, added missing `HEIGHTS[8] = 700` in `interior.ts` (`CInObjectStatic::st_fHeight` `0x3007840`), split root vs child objects in `isoView.ts` so children render atop their parent's `sprite.info.top` (with `tx/ty` swap when `parent.dir % 2 === 0` per `CalculateSlotFromFLSolt` `0x29df9f0`), and invoked `drawOnTop` on children too.
-- **Square New Year Countdown protocol & event audio (`net/{proto,fishing,squareWs}.ts`, `audio/soundEngine.ts`):**
-  - Added `pbAllNumbers()` (handles unpacked & packed varints), extended `SquareNpc` / `decodeSquareNpcs()` with `interiorId` (`#2 -> #5`), `tellusEventId` (`#25`), and `tellusEventValues` (`#26`).
-  - Wired `rc_notify_npc_update` (`44`), `rc_notify_begin_event` (`37`), and `rc_notify_end_event` (`38`) in `SquareClient` (`SQUARE_EVENT_FIREWORK_NEWYEAR = 4`, `SQUARE_EVENT_COUNTDOWN = 9`, default `fx_happynewyear.ogg`).
-  - Added `pauseBgm()`, `resumeBgm()`, `playNamedSfx()`, `playEventSound()`, and `stopEventSound()` to `soundEngine.ts`, with `bgmPausedByEvent` guarding async `setMapBgm()` completion mid-fireworks until `resumeBgm()`.
-- **1:1 Countdown Billboard, 10s Countdown & Fireworks (`world/{countdown,squareRenderer}.ts`, `avatar/effects.ts`, `ui/squareView.ts`):**
-  - Reconstructed `NewYearCountdownState` (`world/countdown.ts`): processes back-to-back `[status=0, status=1]` resync entries in order, tracks wall-clock `serverOffsetMs = currentTime*1000 - Date.now()` so background-tab throttling never drifts, computes 4-city remaining seconds `[+9 Tokyo/Seoul, +8 Taipei/Beijing, +7 Bangkok, -5 New York]` in exact lockstep (`Math.ceil`) with `10..1`, deduplicates `BeginEvent(4)` after local `T = 0` transition, and tears down cleanly on `remaining <= 0`, `BeginEvent(4)`, `EndEvent(9/4)`, or leaving/destroying Square (never leaving a stuck input lock).
-  - Rendered 1:1 `square_event_2016.plist` billboard on `122003358` (`status 0` `3rd_anniversary/02_newyear_display_1`, `status 1` `square_event3_{city,dot,num}.png` at `posY = [142, 52, -37, -127] pt`, `status 2` `3rd_anniversary/03_newyear_display_2`), full-screen `firework_3rd_hny/{07_count_bg_ef, 06_count_10..01, 05_firework_2016}`, and full-bleed `ms_bg_black.png` sky veil via `EffectSet.draw()` `cover` option on widescreen desktop viewports.
-- **Verified `[V]` locally (unit tests + headless Chrome + Charlotte):**
-  - 9 new tests in `world/countdown.test.ts` + updated `net/fishing.test.ts` and `audio/soundEngine.test.ts` (59 files / 259 tests passing).
-  - Headless Chrome (`%TEMP%\opencode\strawberry\tools\ny_live.mjs`) + live Charlotte browser (`1920×911` desktop, Tokyo `+9` midnight cycle) against freshly built local Cherry lab (`%TEMP%\opencode\strawberry\cherry-lab\cherry-new.exe`): filtered `rc_themelist_res` (`["LINE City"]`), `1912269000.mworldpack` + stacked roof signs, late-join at `T - 13s`, looping `07_count_bg_ef` + `06_count_10..01` + all 10 `fx_count_10..01.ogg` (`200 OK`, spaced 1.00 s apart), full-bleed `05_firework_2016` + `fx_happynewyear.ogg` (`200 OK`) with `BeginEvent(4)` dedup, `EndEvent(9/4)` teardown + unlocked walking, live 4-city ticking billboard (`Bangkok 01:58:54`, `New York 13:58:54`), and `status = 2` (`"HAPPY NEW YEAR! 2024"`). Zero console errors and zero 4xx/5xx on countdown assets.
-
-### HANDOFF ACCEPTED — 2026-12-31, 22:47 (countdown adapted to Cherry's last change)
-
-- Git verified: `85ae734` = `origin/main`, clean at the start; the archive folder is ignored.
-- **Correction to the block above:** Cherry `ec03b97` moved the countdown from its own NPC (`0x3010005`, no longer sent) to the race pole's (`0x3010035`, interior `122003296`). `applyNpcs()` now always uses billboard `122003358` and knows the event by `TellusEventID` alone. `85ae734` by itself would leave the billboard black: never deploy it alone.
-- **Found while checking the bubbles:** `!n.event` hid only the bubble. A tap on the ground within 45×28 px of the pole or the Ride Point shop still opened the Ride Point shop, and one at the ball's place the Bait Shop. `opens()` in `world/squareRenderer.ts` lets those taps through to the ground.
-- The two "2027" pictures (Cherry `9409d82`): the live site served them byte for byte under the announced animation version (plain GETs, 22:46).
-- Tested by unit tests with Cherry's new wire form. **Not tested:** the new NPC form in a browser against a Cherry with `ec03b97`.
+**Done in the outgoing session** (details: [HISTORY.md](HISTORY.md), pair "New Year Countdown → `5d12341`"; protocol: [REFERENCE.md](REFERENCE.md), last section):
+- The countdown follows Cherry `ec03b97`: the event rides on the race pole's NPC, the timers always go on billboard `122003358` (`world/countdown.ts`).
+- Taps near the race pole, the Ride Point shop and the ball no longer open a shop unless a bubble shows (`opens()` in `world/squareRenderer.ts`).
+- Watched in the lab through the real Tokyo midnight, then deployed with the owner's go.
 
 **What recent sessions taught:**
 - The owner wants 1:1 **recursively**: when one screen is touched, compare everything reachable from it, fix it all, report once.
@@ -71,7 +51,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - A browser player and an app player in one Square, Garden or Room Party: never watched live together; a high five, random idle broadcast, or cross-viewed room save slot thumbnail between the two would settle it.
 
 **Not tested:**
-- LINE City New Year Countdown on real physical iPhone/iPad Safari (Ogg Vorbis WASM fallback on `fx_count_01..10.ogg` and `fx_happynewyear.ogg`) and Android Chrome touch devices, audio playback by ear, or live production (pending deployment after Cherry's last-minute changes).
+- LINE City New Year Countdown signed in on the live site, on a real phone (iPhone/iPad Safari with the Ogg Vorbis WASM fallback, Android Chrome), and its sounds by ear.
 - Live signed-in verification of `1c7a112` on production with the reporting player's exact 14-item outfit (never sign in or mutate live accounts without approval), and real physical iPhone/iPad Safari and Android Chrome devices (verified `[V]` in isolated local lab across Human, Animal, and wide aura-backdrop + white-hair outfits on mobile `390×844` and desktop `1440×900`, plus Go & Vitest unit tests).
 - Live signed-in verification of `3842bfe` on production (never sign in live without approval); real physical iOS Safari / Android Chrome soft keyboards & touch-dragging the vertical QoL scrollbar (verified via emulated mobile viewport + synthetic IME events + unit tests in `unsavedAndUx.test.ts` and `hscroll.test.ts`), and a live 20,000+ item production Fashion Shop catalog search (chunking at 5,000 codes verified via unit test over 10,123 codes in `itemNames.test.ts` and against the local lab catalog).
 - Live signed-in verification of `88b27fb` / `ac03eb4` on production (never sign in live without approval); in local lab, not exercised live in browser: DM avatars with tall custom action auras/magic circles on real phone/short landscape viewports (layout math covered by `unsavedAndUx.test.ts`; desktop lab verified live), multi-player broadcast of hero random idle animations from a second player / APK/IPA client and the 17 other idle clips beyond `away_dance_04` (all 18 states + clock math covered by `isoView.test.ts`), cross-viewing web-saved Room Save Slot thumbnails in the native app (and vice versa) + Cherry 503 uploads-disabled fallback live (covered by `room_preset_test.go`), High Five / Room Party greeting overlay mid-flight against a slow/unresponsive peer, animal (`foxy`) accounts in Closet Stylings & 1:1 DM live avatars, and Unlocking/Replacing a Styling slot live against Cherry.
@@ -90,6 +70,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 **Known differences, on purpose:** LINE Camera answers "This feature is not offered."; pinch zoom of the photo page follows the fingers instead of going in steps (owner: ignore); the original's pull-down to refresh in lists is not there; the Footprints List shows its Heart button always, the original only while a Heart can be given. The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
 
 **Seen on the way, not asked for. Offer, do not just do:**
+- 2026-12-31, 21:50 to 23:00: the VPS lost 38 to 50 % of its CPU time to other machines on the same host (`sar`, `%steal`), before and after the deploy alike; `/api/health` took 0.1 to 2 s on the server itself. The many `context canceled` lines in Strawberry's log are browsers that dropped requests, in bursts under the build before, too. The owner knows the host's CPU limit and does not want to write to the provider for now (Cherry's PLAN).
 - Live, nine hours of web traffic on 2026-12-28/29 had 63 answers 400 on `purchase/gacha/multi` that nobody has looked into. Cherry's log needs the owner's permission again.
 - A sideways swipe where a list ends can trigger the browser's back gesture; the Face Shop cancels it in `touchmove` (`ui/faceShop.ts`), other sideways lists (such as Room Deco's drawer) are not checked.
 - Production `assets/ui/` still has ~21 `.plist` files (~1 MB) copied from APK `UIResource` that the browser never fetches; harmless on disk, removable anytime if desired.
@@ -111,6 +92,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - `tools\README.txt` there: two scripted browsers side by side, scenes without a server, screenshots. `tools\tree.mjs <File>` prints a layout (omit `.plist`); `node layout.mjs bucket/static/ui/<File>.plist` prints anchors/positions/pictures; `str.py <id or words>` prints original strings (`PYTHONIOENCODING=utf-8 python -I -X utf8 str.py ...`).
 - Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
 - `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` grants currencies/tickets.
+- New Year countdown: this Cherry reads `countdown.json` only when it starts. `tools\ny_cfg.mjs <seconds until Tokyo midnight>` writes it (0 removes it), then start `lab.ps1` and run `ny_run.mjs`; `ny_verify.mjs` and `ny_live.mjs` still expect a hot reload. `lab_stop.sh` stops the lab's Cherry alone.
 - For shared links use `lab-links.ps1` (`cherry-links.exe` / `data-links`).
 
 ---
