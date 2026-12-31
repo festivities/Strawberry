@@ -19,6 +19,8 @@ import {
   encodeSquareWhisper,
   type SquarePlayer,
 } from '../net/squareWs';
+import { NPC_FISHING_SPOT, NPC_RIDE, RIDE_SHOP, type SquareNpc } from '../net/fishing';
+import { NPC_BALL } from './ball';
 import { squarePxToTile, squareTileToPx } from './iso';
 import { SquareRenderer } from './squareRenderer';
 import { SquareController } from '../ui/squareView';
@@ -236,6 +238,27 @@ function makePlayer(aid: string, px: number, py: number, dir = 0): SquarePlayer 
     dir,
   };
 }
+
+describe('Taps on LINE City things', () => {
+  it('lets a tap through to the ground at the race pole, the Ride Point shop and the ball, unless there is a bubble', () => {
+    withSquareCanvas((renderer) => {
+      const onNpc = vi.fn();
+      const inner = renderer as unknown as { cb: { onNpc: unknown }; npcs: SquareNpc[]; onGroundTap(p: { px: number; py: number }): boolean };
+      inner.cb.onNpc = onNpc;
+      renderer.setLocalAid('1');
+      renderer.setRoster([makePlayer('1', 6840, 3080)]);
+      const tap = (kind: number, event: number) => {
+        inner.npcs = [{ serial: 4, kind, interiorId: 122003296, px: 6840, py: 3080, event, tellusEventId: 1, tellusEventValues: [] }];
+        return inner.onGroundTap({ px: 6840, py: 3080 });
+      };
+      expect(tap(NPC_RIDE, 0)).toBe(false);
+      expect(tap(NPC_BALL, 0)).toBe(false);
+      expect(onNpc).not.toHaveBeenCalled();
+      expect(tap(NPC_RIDE, RIDE_SHOP)).toBe(true);
+      expect(tap(NPC_FISHING_SPOT, 0)).toBe(true);
+    });
+  });
+});
 
 describe('Square switching and spawn reset (1:1 ClearWorldMapSquareToSquare / AddHeroToWorld_2_0)', () => {
   it('teleports local and shared players to the new Square spawn when switching from LINE Park (180) to LINE Cafe (160)', () => {

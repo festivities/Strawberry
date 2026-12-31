@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   NEWYEAR_BILLBOARD_INTERIOR_ID,
-  NPC_NEWYEAR_COUNTDOWN,
+  NPC_RIDE,
   TELLUS_EVENT_NEWYEAR_COUNT,
   decodeSquareNpcs,
 } from '../net/fishing';
@@ -29,10 +29,15 @@ import {
 import { parseInteriorInfo } from './interior';
 import { parseSectorObjects } from './mworldpack';
 
-function encodeBillboardNpc(status: number, currentTime: number, targetTime: number, interiorId = NEWYEAR_BILLBOARD_INTERIOR_ID): Uint8Array {
+const RACE_POLE_INTERIOR_ID = 122003296;
+
+/** The race pole's NPC with the countdown on it, as Cherry sends it (`squareCountdownNpc`). */
+function encodeCountdownNpc(status: number, currentTime: number, targetTime: number): Uint8Array {
   const npc = pbConcat(
-    pbVarint(1, 6),
-    pbBytes(2, pbConcat(pbBytes(1, pbVarint(1, NPC_NEWYEAR_COUNTDOWN)), pbVarint(5, interiorId))),
+    pbVarint(1, 4),
+    pbBytes(2, pbConcat(pbBytes(1, pbVarint(1, NPC_RIDE)), pbVarint(5, RACE_POLE_INTERIOR_ID))),
+    pbVarint(10, 6840),
+    pbVarint(11, 3080),
     pbVarint(25, TELLUS_EVENT_NEWYEAR_COUNT),
     pbVarint(26, status),
     pbVarint(26, currentTime),
@@ -60,12 +65,12 @@ describe('LINE City New Year Countdown protocol & map stacking', () => {
     expect(themes[0]).toMatchObject({ themeId: 1, listName: 'LINE City', visible: true, userCount: 18 });
   });
 
-  it('decodes rc_room_enter_res (6) for map 1912269000 with billboard NPC fields 25/26', () => {
+  it('decodes rc_room_enter_res (6) for map 1912269000 with the countdown on the race pole (fields 25/26)', () => {
     const nyMidnight = Math.floor(Date.UTC(2027, 0, 1, 5, 0, 0) / 1000);
     const nowSec = nyMidnight - 14 * 3600 - 30; // 30s before Tokyo midnight
     const enterBody = pbConcat(
       pbVarint(1, SQUARE_ENTER_OK),
-      pbBytes(2, encodeBillboardNpc(1, nowSec, nyMidnight)),
+      pbBytes(2, encodeCountdownNpc(1, nowSec, nyMidnight)),
       pbVarint(4, 1),
       pbVarint(5, 1),
       pbString(6, '1912269000'),
@@ -76,11 +81,11 @@ describe('LINE City New Year Countdown protocol & map stacking', () => {
     expect(info.mapFile).toBe('1912269000');
     expect(info.npcs).toHaveLength(1);
     expect(info.npcs[0]).toEqual({
-      serial: 6,
-      kind: NPC_NEWYEAR_COUNTDOWN,
-      interiorId: NEWYEAR_BILLBOARD_INTERIOR_ID,
-      px: 0,
-      py: 0,
+      serial: 4,
+      kind: NPC_RIDE,
+      interiorId: RACE_POLE_INTERIOR_ID,
+      px: 6840,
+      py: 3080,
       event: 0,
       tellusEventId: TELLUS_EVENT_NEWYEAR_COUNT,
       tellusEventValues: [1, nowSec, 0, nyMidnight],
@@ -91,8 +96,8 @@ describe('LINE City New Year Countdown protocol & map stacking', () => {
     const nyMidnight = Math.floor(Date.UTC(2027, 0, 1, 5, 0, 0) / 1000);
     const nowSec = nyMidnight - 14 * 3600 - 15;
     const resyncBody = pbConcat(
-      encodeBillboardNpc(0, nowSec, nyMidnight),
-      encodeBillboardNpc(1, nowSec, nyMidnight),
+      encodeCountdownNpc(0, nowSec, nyMidnight),
+      encodeCountdownNpc(1, nowSec, nyMidnight),
     );
     const npcs = decodeSquareNpcs(resyncBody);
     expect(npcs).toHaveLength(2);
@@ -203,6 +208,19 @@ describe('NewYearCountdownState lifecycle, clock sync, deduplication, and late j
     expect(countSoundName(1)).toBe('fx_count_01.ogg');
   });
 
+  it('puts the timers on billboard 122003358 though the event rides on the race pole', () => {
+    const state = new NewYearCountdownState();
+    const npcs = decodeSquareNpcs(encodeCountdownNpc(1, tokyoMid - 60, nyMidnight));
+    expect(npcs[0].interiorId).toBe(RACE_POLE_INTERIOR_ID);
+    expect(state.applyNpcs(npcs, (tokyoMid - 60) * 1000, 0)).toBe(true);
+    expect(state.billboard).toMatchObject({ interiorId: NEWYEAR_BILLBOARD_INTERIOR_ID, interiorCode: 'RUGO002LA', status: 1 });
+
+    // The same pole without the event (any other LINE City map) is no countdown.
+    const plain = new NewYearCountdownState();
+    expect(plain.applyNpcs([{ ...npcs[0], tellusEventId: 0, tellusEventValues: [] }])).toBe(false);
+    expect(plain.billboard).toBeNull();
+  });
+
   it('runs full T-15s -> 10..1 -> T=0 fireworks -> deduplicated BeginEvent(4) -> EndEvent -> status=2', () => {
     const state = new NewYearCountdownState();
     // Simulate local wall clock 2.5s ahead of server clock
@@ -212,7 +230,7 @@ describe('NewYearCountdownState lifecycle, clock sync, deduplication, and late j
     // Resync [status=0, status=1] at T-15s before Tokyo midnight
     const tMinus15 = tokyoMid - 15;
     const resyncNpcs = decodeSquareNpcs(
-      pbConcat(encodeBillboardNpc(0, tMinus15, nyMidnight), encodeBillboardNpc(1, tMinus15, nyMidnight)),
+      pbConcat(encodeCountdownNpc(0, tMinus15, nyMidnight), encodeCountdownNpc(1, tMinus15, nyMidnight)),
     );
     expect(state.applyNpcs(resyncNpcs, wallAt(tMinus15), 1000)).toBe(true);
     expect(state.billboard?.status).toBe(1);
@@ -259,7 +277,7 @@ describe('NewYearCountdownState lifecycle, clock sync, deduplication, and late j
     expect(state.endEvent(SQUARE_EVENT_FIREWORK_NEWYEAR)).toEqual({});
 
     // After New York midnight + 12s: status=2 ("HAPPY NEW YEAR!")
-    const postNy = decodeSquareNpcs(encodeBillboardNpc(2, nyMidnight + 12, nyMidnight));
+    const postNy = decodeSquareNpcs(encodeCountdownNpc(2, nyMidnight + 12, nyMidnight));
     state.applyNpcs(postNy, wallAt(nyMidnight + 12), 50_000);
     expect(state.billboard?.status).toBe(2);
   });
@@ -267,7 +285,7 @@ describe('NewYearCountdownState lifecycle, clock sync, deduplication, and late j
   it('handles late-join mid-countdown (T-6.2s) without replaying skipped numbers', () => {
     const state = new NewYearCountdownState();
     const joinSec = taipeiMid - 6.2;
-    state.applyNpcs(decodeSquareNpcs(encodeBillboardNpc(1, Math.floor(joinSec), nyMidnight)), joinSec * 1000, 500);
+    state.applyNpcs(decodeSquareNpcs(encodeCountdownNpc(1, Math.floor(joinSec), nyMidnight)), joinSec * 1000, 500);
     state.beginEvent(SQUARE_EVENT_COUNTDOWN, 'fx_happynewyear.ogg', joinSec * 1000, 500);
     expect(state.countdownActive).toBe(true);
     expect(state.countdownTargetMidnightSec).toBe(taipeiMid);
@@ -281,7 +299,7 @@ describe('NewYearCountdownState lifecycle, clock sync, deduplication, and late j
   it('handles late-join mid-fireworks (T+3s) immediately on BeginEvent(4)', () => {
     const state = new NewYearCountdownState();
     const joinSec = bangkokMid + 3;
-    state.applyNpcs(decodeSquareNpcs(encodeBillboardNpc(1, joinSec, nyMidnight)), joinSec * 1000, 100);
+    state.applyNpcs(decodeSquareNpcs(encodeCountdownNpc(1, joinSec, nyMidnight)), joinSec * 1000, 100);
 
     const fx = state.beginEvent(SQUARE_EVENT_FIREWORK_NEWYEAR, 'fx_happynewyear.ogg', joinSec * 1000, 100);
     expect(fx).toEqual({ startFireworksSound: 'fx_happynewyear.ogg' });
@@ -295,7 +313,7 @@ describe('NewYearCountdownState lifecycle, clock sync, deduplication, and late j
   it('never drifts on background-tab throttle and never leaves a stuck countdown if midnight was missed', () => {
     const state = new NewYearCountdownState();
     const startSec = tokyoMid - 15;
-    state.applyNpcs(decodeSquareNpcs(encodeBillboardNpc(1, startSec, nyMidnight)), startSec * 1000, 0);
+    state.applyNpcs(decodeSquareNpcs(encodeCountdownNpc(1, startSec, nyMidnight)), startSec * 1000, 0);
     state.beginEvent(SQUARE_EVENT_COUNTDOWN, 'fx_happynewyear.ogg', startSec * 1000, 0);
 
     // Tab sleeps from T-15s to T-3.4s (zero rAF frames during sleep): wakes accurately at 4!

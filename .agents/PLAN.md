@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2026-12-31, 22:23 (HANDOFF INITIATED; LINE City New Year Countdown committed & pushed on `main`, NOT deployed yet — live VPS still on `1c7a112` while Cherry takes last-minute changes).
+Last revision: 2026-12-31, 22:47 (HANDOFF ACCEPTED; New Year Countdown adapted to Cherry `ec03b97` / `9409d82`; deploy waits for the owner's go).
 
 ---
 
@@ -45,6 +45,14 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - **Verified `[V]` locally (unit tests + headless Chrome + Charlotte):**
   - 9 new tests in `world/countdown.test.ts` + updated `net/fishing.test.ts` and `audio/soundEngine.test.ts` (59 files / 259 tests passing).
   - Headless Chrome (`%TEMP%\opencode\strawberry\tools\ny_live.mjs`) + live Charlotte browser (`1920×911` desktop, Tokyo `+9` midnight cycle) against freshly built local Cherry lab (`%TEMP%\opencode\strawberry\cherry-lab\cherry-new.exe`): filtered `rc_themelist_res` (`["LINE City"]`), `1912269000.mworldpack` + stacked roof signs, late-join at `T - 13s`, looping `07_count_bg_ef` + `06_count_10..01` + all 10 `fx_count_10..01.ogg` (`200 OK`, spaced 1.00 s apart), full-bleed `05_firework_2016` + `fx_happynewyear.ogg` (`200 OK`) with `BeginEvent(4)` dedup, `EndEvent(9/4)` teardown + unlocked walking, live 4-city ticking billboard (`Bangkok 01:58:54`, `New York 13:58:54`), and `status = 2` (`"HAPPY NEW YEAR! 2024"`). Zero console errors and zero 4xx/5xx on countdown assets.
+
+### HANDOFF ACCEPTED — 2026-12-31, 22:47 (countdown adapted to Cherry's last change)
+
+- Git verified: `85ae734` = `origin/main`, clean at the start; the archive folder is ignored.
+- **Correction to the block above:** Cherry `ec03b97` moved the countdown from its own NPC (`0x3010005`, no longer sent) to the race pole's (`0x3010035`, interior `122003296`). `applyNpcs()` now always uses billboard `122003358` and knows the event by `TellusEventID` alone. `85ae734` by itself would leave the billboard black: never deploy it alone.
+- **Found while checking the bubbles:** `!n.event` hid only the bubble. A tap on the ground within 45×28 px of the pole or the Ride Point shop still opened the Ride Point shop, and one at the ball's place the Bait Shop. `opens()` in `world/squareRenderer.ts` lets those taps through to the ground.
+- The two "2027" pictures (Cherry `9409d82`): the live site served them byte for byte under the announced animation version (plain GETs, 22:46).
+- Tested by unit tests with Cherry's new wire form. **Not tested:** the new NPC form in a browser against a Cherry with `ec03b97`.
 
 **What recent sessions taught:**
 - The owner wants 1:1 **recursively**: when one screen is touched, compare everything reachable from it, fix it all, report once.

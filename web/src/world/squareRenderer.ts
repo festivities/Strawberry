@@ -35,6 +35,9 @@ export function themeMapSize(themeId: number): number {
   return MAP_SIZES[themeId] ?? 160;
 }
 
+/** Whether a tap on the NPC opens something: a Riding Pet thing only while it shows its bubble, the ball never. */
+const opens = (n: SquareNpc): boolean => (n.kind === NPC_RIDE ? n.event !== 0 : n.kind !== NPC_BALL);
+
 export interface SquareRendererCallbacks {
   onActorTap: (actor: IsoActor) => void;
   onWalk: (curPx: number, curPy: number, targetPx: number, targetPy: number, dir: Dir4) => void;
@@ -398,7 +401,7 @@ export class SquareRenderer extends IsoView {
   protected override onGroundTap(world: WorldPoint): boolean {
     this.applyCountdownEffects(this.countdown.tick());
     if (this.countdown.countdownActive) return true;
-    const near = this.npcs.find((n) => Math.abs(n.px - world.px) < 45 && Math.abs(n.py - world.py) < 28);
+    const near = this.npcs.find((n) => opens(n) && Math.abs(n.px - world.px) < 45 && Math.abs(n.py - world.py) < 28);
     if (!near || !this.cb.onNpc) return false;
     this.approach(near);
     return true;

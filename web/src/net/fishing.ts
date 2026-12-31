@@ -9,7 +9,6 @@ const NONE = new Uint8Array(0);
 
 export const NPC_FISHING_SPOT = 0x3010007;
 export const NPC_FISH_SHOP = 0x3010001;
-export const NPC_NEWYEAR_COUNTDOWN = 0x3010005;
 export const NPC_EXCHANGE = 0x3010034;
 /** Riding Pet things of LINE City; their event says what a tap opens. */
 export const NPC_RIDE = 0x3010035;

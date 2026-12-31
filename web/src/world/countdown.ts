@@ -143,13 +143,15 @@ export class NewYearCountdownState {
    * Processes NPC entries from `rc_room_enter_res` (field 2) or `rc_notify_npc_update` (msgid 44) in order.
    * Handles Cherry's back-to-back `[status=0, status=1]` resync quirk cleanly so the final state is `status=1`
    * with the fresh server clock offset.
+   * The event may ride on any NPC (Cherry puts it on the race pole), so its own interior says nothing: the billboard
+   * is always 122003358, as in the original [S] `QuestEvent_HappyNewYearCount::Init` 0x2263dec.
    */
   applyNpcs(npcs: readonly SquareNpc[], nowWallMs = Date.now(), nowPerfMs = performance.now()): boolean {
     let updated = false;
     for (const npc of npcs) {
       if (npc.tellusEventId !== TELLUS_EVENT_NEWYEAR_COUNT || npc.tellusEventValues.length < 4) continue;
       const [status, currentTimeSec, , targetTimeSec] = npc.tellusEventValues;
-      const interiorId = npc.interiorId || NEWYEAR_BILLBOARD_INTERIOR_ID;
+      const interiorId = NEWYEAR_BILLBOARD_INTERIOR_ID;
       const interiorCode = idToCode(interiorId);
       if (!interiorCode) continue;
       const prevStatus = this.billboard?.status;
