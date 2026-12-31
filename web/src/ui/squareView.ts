@@ -275,6 +275,9 @@ export class SquareController {
           if (ok) this.renderer?.updatePetRide(aid, petId, rideState);
           else if (aid === this.selfAid) void tell(NOT_MAIN_PET);
         },
+        onNpcUpdate: (npcs) => this.renderer?.updateNpcs(npcs),
+        onBeginEvent: (ev) => this.renderer?.beginEvent(ev.eventType, ev.soundName),
+        onEndEvent: (ev) => this.renderer?.endEvent(ev.eventType),
       });
     }
 

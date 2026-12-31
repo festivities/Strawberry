@@ -159,6 +159,8 @@ export interface PlacedObject {
   dir: number;
   /** World px it is raised by what it stands on. */
   lift?: number;
+  /** Map pack object index (for stacked map child objects). */
+  idx?: number;
 }
 
 /** A touch that moves something instead of the camera, from the moment the finger is down. */
@@ -369,6 +371,8 @@ export abstract class IsoView {
 
   protected ground: WorldGround | null = null;
   protected mapObjects: MapPackObject[] = [];
+  private mapRootObjects: MapPackObject[] = [];
+  private mapChildren = new Map<number, MapPackObject[]>();
   protected blocked: ReadonlySet<number> = new Set();
   private atlas: HTMLImageElement | null = null;
   protected loadedMap = '';
@@ -488,6 +492,8 @@ export abstract class IsoView {
     this.edge = null;
     this.mapMusic = null;
     this.mapObjects = [];
+    this.mapRootObjects = [];
+    this.mapChildren.clear();
     this.blocked = new Set();
     try {
       const url = resolveAssetUrl(`/${folder}/${encodeURIComponent(stem)}.mworldpack`, this.cdnHost);
@@ -504,6 +510,24 @@ export abstract class IsoView {
         this.setZoom(this.zoom);
       }
       this.mapObjects = pack.objects;
+      const byIdx = new Set(pack.objects.map((o) => o.idx));
+      this.mapRootObjects = [];
+      this.mapChildren.clear();
+      for (const o of pack.objects) {
+        if (o.parentIdx && byIdx.has(o.parentIdx)) {
+          let list = this.mapChildren.get(o.parentIdx);
+          if (!list) {
+            list = [];
+            this.mapChildren.set(o.parentIdx, list);
+          }
+          list.push(o);
+        } else {
+          this.mapRootObjects.push(o);
+        }
+      }
+      for (const list of this.mapChildren.values()) {
+        list.sort((a, b) => a.tx + a.ty - (b.tx + b.ty));
+      }
       this.mapMusic = pack.music;
       const png = pack.tiles.get(pack.tileNames[0]);
       const atlas = png ? await decodePng(png) : null;
@@ -1394,6 +1418,25 @@ export abstract class IsoView {
       if (tap) this.addHitBox(x0, y0, x1 - x0, y1 - y0, tap, solid);
     }
     this.drawOnTop(ctx, o, sprite);
+    // Stacked child objects from `.mworldpack` (`MpObjManager::DepthSort` 0x2bd50f0 + `CInObject::AddInObject` 0x29f0d68 [S]).
+    const kids = o.idx !== undefined ? this.mapChildren.get(o.idx) : undefined;
+    if (kids) {
+      const lift = (o.lift ?? 0) + sprite.info.top;
+      const swap = o.dir % 2 === 0;
+      for (const child of kids) {
+        const cs = this.sprites.get(child.code, child.dir);
+        if (!cs) continue;
+        const placedChild: PlacedObject = {
+          idx: child.idx,
+          code: child.code,
+          tx: o.tx + (swap ? child.ty : child.tx),
+          ty: o.ty + (swap ? child.tx : child.ty),
+          dir: child.dir,
+          lift,
+        };
+        this.drawSprite(ctx, cs, placedChild);
+      }
+    }
   }
 
   protected blit(
@@ -1454,7 +1497,7 @@ export abstract class IsoView {
       this.drawGround(ctx);
       this.drawUnderlay(ctx);
       const shownObjects: SceneObject[] = [];
-      for (const list of [this.mapObjects, this.objects()]) {
+      for (const list of [this.mapRootObjects, this.objects()]) {
         for (const o of list) {
           const s = this.sprites.get(o.code, o.dir);
           if (s) shownObjects.push({ o, s });
@@ -1489,7 +1532,7 @@ export abstract class IsoView {
 
   private drawScene(ctx: CanvasRenderingContext2D, now: number): void {
     const shownObjects: SceneObject[] = [];
-    for (const list of [this.mapObjects, this.objects()]) {
+    for (const list of [this.mapRootObjects, this.objects()]) {
       for (const o of list) {
         const s = this.sprites.get(o.code, o.dir);
         if (s) shownObjects.push({ o, s });

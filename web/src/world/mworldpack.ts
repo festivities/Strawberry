@@ -26,6 +26,8 @@ export interface MapPackObject {
   tx: number;
   ty: number;
   dir: number; // 0 fr, 1 br, 2 bl, 3 fl
+  /** Parent object's `idx` when stacked on top of a map building (`MpObjManager::DepthSort` 0x2bd50f0 [S]). */
+  parentIdx?: number;
 }
 
 /** Tile layer, collision and camera limits of a map (`MpLoader20190712::MpInfoWorld`). */
@@ -121,10 +123,14 @@ export function parseSectorObjects(sectorBytes: Uint8Array): MapPackObject[] {
     const nul = codeBytes.indexOf(0);
     if (nul >= 0) codeBytes = codeBytes.subarray(0, nul);
     const code = asciiDecoder.decode(codeBytes);
+    const parentItemId = view.getUint32(o + 22, true);
+    const parentIdx = view.getUint32(o + 26, true);
     const tx = Math.round(view.getFloat32(o + 30, true) * 100) / 100;
     const ty = Math.round(view.getFloat32(o + 34, true) * 100) / 100;
     if (code) {
-      out.push({ idx, code, tx, ty, dir: sectorBytes[o + 38] & 3 });
+      const obj: MapPackObject = { idx, code, tx, ty, dir: sectorBytes[o + 38] & 3 };
+      if (parentIdx > 0 && parentItemId > 0) obj.parentIdx = parentIdx;
+      out.push(obj);
     }
   }
   return out;

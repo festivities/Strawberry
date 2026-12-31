@@ -38,8 +38,8 @@ export interface InteriorInfo {
   wallStrips: number;
 }
 
-/** `CInObjectStatic::st_fHeight` 0x3007840. */
-const HEIGHTS = [0, 40, 60, 120, 200, 315, 400, 550];
+/** `CInObjectStatic::st_fHeight` 0x3007840 [S] (indices 0..8: 0, 40, 60, 120, 200, 315, 400, 550, 700). */
+const HEIGHTS = [0, 40, 60, 120, 200, 315, 400, 550, 700];
 
 /** World-px point of a sitting avatar on an object whose back tile centre is `(cx, cy)` [S] `CInObject::GetInteractonPosition` 0x29f1058. */
 export function interiorSeat(info: InteriorInfo, dir: number, cx: number, cy: number): { px: number; py: number } | null {

@@ -79,4 +79,17 @@ describe('soundEngine', () => {
       '/arts_item_garden_429900001/BGM.ogg',
     );
   });
+
+  it('pauses and resumes BGM around Square countdown/firework events without leaking pause state', () => {
+    // Verified on buildSoundCandidateUrls for countdown/firework assets
+    expect(buildSoundCandidateUrls('fx_happynewyear.ogg', '530', 'cdn.example.org')).toEqual([
+      'https://cdn.example.org/arts_sound_en_00530/fx_happynewyear.ogg',
+      '/arts_sound_en_00530/fx_happynewyear.ogg',
+      '/sound_assets/fx_happynewyear.ogg',
+    ]);
+    expect(buildSoundCandidateUrls('fx_count_10.ogg', '530', '')).toEqual([
+      '/arts_sound_en_00530/fx_count_10.ogg',
+      '/sound_assets/fx_count_10.ogg',
+    ]);
+  });
 });

@@ -47,6 +47,16 @@ export const WHISPER_ERR_NOT_FOUND = 458754;
 export const WHISPER_ERR_BUSY = 458755;
 export const WHISPER_ERR_NOT_PAIRED = 458756;
 
+/** `NaWorldManager::eWorldEventType` (`libgame.so` `CreateWorldEvent` 0x18bf1a4 [S]). */
+export const SQUARE_EVENT_FIREWORK_NEWYEAR = 4;
+export const SQUARE_EVENT_COUNTDOWN = 9;
+export const DEFAULT_NEWYEAR_SOUND = 'fx_happynewyear.ogg';
+
+export interface SquareEventNotify {
+  eventType: number;
+  soundName: string;
+}
+
 export interface SquareThemeInfo {
   themeId: number;
   codeSquareEnabled: boolean;
@@ -145,6 +155,12 @@ export interface SquareClientCallbacks {
   onPlaced?: (serial: number, px: number, py: number) => void;
   /** `ok` is false when the server does not let that pet be ridden. */
   onPetRide?: (ok: boolean, aid: string, petId: number, rideState: number) => void;
+  /** `rc_notify_npc_update` (44): live NPC / billboard updates (repeated entries processed in order). */
+  onNpcUpdate?: (npcs: SquareNpc[]) => void;
+  /** `rc_notify_begin_event` (37): Square-wide event start (e.g. countdown 9, New Year fireworks 4). */
+  onBeginEvent?: (ev: SquareEventNotify) => void;
+  /** `rc_notify_end_event` (38): Square-wide event end. */
+  onEndEvent?: (ev: SquareEventNotify) => void;
 }
 
 function buildSquareOpenFrame(sid: Uint8Array): Uint8Array {
@@ -196,6 +212,14 @@ export function decodeSquareEnter(body: Uint8Array): SquareEnterInfo {
     themeId: pbFirstNumber(body, 4),
     mapFile: pbFirstString(body, 6),
     npcs: decodeSquareNpcs(pbFirstBytes(body, 2)),
+  };
+}
+
+/** Decodes `rc_notify_begin_event` (37) and `rc_notify_end_event` (38): `{1: EventType, 2: SoundName}`. */
+export function decodeSquareEventNotify(body: Uint8Array): SquareEventNotify {
+  return {
+    eventType: pbFirstNumber(body, 1),
+    soundName: pbFirstString(body, 2) || DEFAULT_NEWYEAR_SOUND,
   };
 }
 
@@ -722,6 +746,22 @@ export class SquareClient {
       case 34: {
         // rc_soccer_notify_kickball
         this.cb.onKick?.(decodeKick(body));
+        break;
+      }
+      case 37: {
+        // rc_notify_begin_event
+        this.cb.onBeginEvent?.(decodeSquareEventNotify(body));
+        break;
+      }
+      case 38: {
+        // rc_notify_end_event
+        this.cb.onEndEvent?.(decodeSquareEventNotify(body));
+        break;
+      }
+      case 44: {
+        // rc_notify_npc_update
+        const npcs = decodeSquareNpcs(body);
+        if (npcs.length > 0) this.cb.onNpcUpdate?.(npcs);
         break;
       }
       case 24: {

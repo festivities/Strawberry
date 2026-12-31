@@ -6,8 +6,23 @@ import type { SquarePetInfo, SquarePlayer } from '../net/squareWs';
 import type { PetLook, PetScene } from './petPack';
 import { soundEngine } from '../audio/soundEngine';
 import { ballAt, BALL_REACH, KICK_GOAL, NPC_BALL, type Kick } from './ball';
+import {
+  BILLBOARD_CLIP_BEFORE,
+  BILLBOARD_CLIP_HAPPY,
+  BILLBOARD_DOT_POS_Y_PT,
+  COUNTDOWN_BG_CLIP,
+  COUNTDOWN_TZ_OFFSETS,
+  FIREWORK_CLIP,
+  NewYearCountdownState,
+  cityRemainingSec,
+  countClipName,
+  countSoundName,
+  formatCountdownHMS,
+  type CountdownTickEffects,
+} from './countdown';
 import { resolveAssetUrl } from '../net/urls';
 import { animationUrl } from '../net/versions';
+import { interiorOrigin, type InteriorSprite } from './interior';
 import { IsoView, SQUARE_GEM, uiImage, type IsoActor, type PlacedObject } from './isoView';
 import { AVATAR_HEIGHT, dir4, tileKey, type Dir4, type TileCoord, type WorldPoint } from './iso';
 
@@ -88,6 +103,9 @@ export class SquareRenderer extends IsoView {
   private readonly signs = new EffectSet(this.cache, () => this.cdnHost, 'world_icon.aniproj', 'world_icon/');
   private readonly icons = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
   private readonly cheers = new EffectSet(this.cache, () => this.cdnHost, 'avatar_effect/avef_cti.aniproj', 'avatar_effect/');
+  private readonly anniversary = new EffectSet(this.cache, () => this.cdnHost, '3rd_anniversary.aniproj', '3rd_anniversary/');
+  private readonly fireworks = new EffectSet(this.cache, () => this.cdnHost, 'firework_3rd_hny.aniproj', 'firework_3rd_hny/');
+  private readonly countdown = new NewYearCountdownState();
   private readonly pictures = new Map<string, HTMLImageElement>();
   private ball: Ball | null = null;
   private theme = 0;
@@ -117,7 +135,19 @@ export class SquareRenderer extends IsoView {
     this.whisperPartner = '';
     this.npcs = [];
     this.ball = null;
+    if (this.countdown.reset().hadFireworks) {
+      soundEngine.stopEventSound();
+      soundEngine.resumeBgm();
+    }
     this.setZoom(1);
+  }
+
+  override destroy(): void {
+    if (this.countdown.reset().hadFireworks) {
+      soundEngine.stopEventSound();
+      soundEngine.resumeBgm();
+    }
+    super.destroy();
   }
 
   loadSquareMap(themeId: number, mapFile: string): void {
@@ -135,6 +165,49 @@ export class SquareRenderer extends IsoView {
     const ball = npcs.find((n) => n.kind === NPC_BALL);
     this.ball = ball ? { serial: ball.serial, px: ball.px, py: ball.py, turn: 0, kick: null } : null;
     if (ball) this.readyKicks();
+    if (this.countdown.applyNpcs(npcs)) this.preloadCountdownAssets();
+  }
+
+  /** Applies live `rc_notify_npc_update` (44) entries in order (including back-to-back resync updates). */
+  updateNpcs(npcs: SquareNpc[]): void {
+    if (this.countdown.applyNpcs(npcs)) this.preloadCountdownAssets();
+  }
+
+  /** Handles `rc_notify_begin_event` (37): countdown overlay (`9`) or New Year fireworks (`4`). */
+  beginEvent(eventType: number, soundName: string): void {
+    this.preloadCountdownAssets();
+    this.applyCountdownEffects(this.countdown.beginEvent(eventType, soundName));
+  }
+
+  /** Handles `rc_notify_end_event` (38): tears down countdown (`9`) or fireworks (`4`) and resumes BGM. */
+  endEvent(eventType: number): void {
+    this.applyCountdownEffects(this.countdown.endEvent(eventType));
+  }
+
+  private preloadCountdownAssets(): void {
+    this.anniversary.ready([BILLBOARD_CLIP_BEFORE, BILLBOARD_CLIP_HAPPY]);
+    this.fireworks.ready([
+      COUNTDOWN_BG_CLIP,
+      FIREWORK_CLIP,
+      ...Array.from({ length: 10 }, (_, i) => countClipName(i + 1)),
+    ]);
+    uiImage('square_event3_city');
+    uiImage('square_event3_dot');
+    uiImage('square_event3_num');
+  }
+
+  private applyCountdownEffects(fx: CountdownTickEffects): void {
+    if (fx.countNumber !== undefined) {
+      soundEngine.playNamedSfx(countSoundName(fx.countNumber));
+    }
+    if (fx.startFireworksSound !== undefined) {
+      soundEngine.pauseBgm();
+      soundEngine.playEventSound(fx.startFireworksSound);
+    }
+    if (fx.stopFireworks) {
+      soundEngine.stopEventSound();
+      soundEngine.resumeBgm();
+    }
   }
 
   /** Paints a player's head and shoulders into a round picture. */
@@ -323,6 +396,8 @@ export class SquareRenderer extends IsoView {
   }
 
   protected override onGroundTap(world: WorldPoint): boolean {
+    this.applyCountdownEffects(this.countdown.tick());
+    if (this.countdown.countdownActive) return true;
     const near = this.npcs.find((n) => Math.abs(n.px - world.px) < 45 && Math.abs(n.py - world.py) < 28);
     if (!near || !this.cb.onNpc) return false;
     this.approach(near);
@@ -428,7 +503,93 @@ export class SquareRenderer extends IsoView {
     this.playAction(aid, 133 + Math.floor(Math.random() * 3));
   }
 
+  protected override drawOnTop(ctx: CanvasRenderingContext2D, o: PlacedObject, s: InteriorSprite): void {
+    const bb = this.countdown.billboard;
+    if (!bb || o.code !== bb.interiorCode) return;
+    const layer0 = s.layers.find((l) => l.layer === 0) ?? s.layers[0];
+    if (!layer0) return;
+
+    const base = this.tilePx(o.tx, o.ty);
+    const at = interiorOrigin(s.info, o.dir, layer0.layer, base.px, base.py + (o.lift ?? 0));
+    const bl = this.toScreen(at.left, at.bottom);
+    const imgW = layer0.img.naturalWidth;
+    const imgH = layer0.img.naturalHeight;
+    const sw = imgW * this.scale;
+    const sh = imgH * this.scale;
+    if (bl.x > this.width || bl.x + sw < 0 || bl.y < 0 || bl.y - sh > this.height) return;
+
+    // 1:1 `NaWorldEventManager::AttachTimeSquareDisplay2` (0x1e52790) + `NaWorldTimerDisplay::InitObject2` (0x1e5244c [S]):
+    // `CUIBaseLayer` anchored at bottom-left of layer 0 with `contentSize = (imgW, imgH - 50)`, `UIContentsFactor = 2.0`.
+    const boxH = imgH - 50;
+    const cx = bl.x + (imgW / 2) * this.scale;
+    const cy = bl.y - (boxH / 2) * this.scale;
+    const now = performance.now();
+
+    if (bb.status === 0 || bb.status === 2) {
+      // `square_event_2016.plist` `L_ANI`: `coordi=4, posX=-1pt (-2px), posY=4pt (+8px y-up)`.
+      const clip = bb.status === 0 ? BILLBOARD_CLIP_BEFORE : BILLBOARD_CLIP_HAPPY;
+      ctx.save();
+      ctx.translate(cx - 2 * this.scale, cy - 8 * this.scale);
+      ctx.scale(this.scale, this.scale);
+      this.anniversary.draw(ctx, clip, Math.max(0, now - bb.statusStartedAt), true);
+      ctx.restore();
+      return;
+    }
+
+    if (bb.status === 1) {
+      const cityImg = uiImage('square_event3_city');
+      const dotImg = uiImage('square_event3_dot');
+      const numImg = uiImage('square_event3_num');
+      if (cityImg) {
+        const cw = cityImg.naturalWidth * this.scale;
+        const ch = cityImg.naturalHeight * this.scale;
+        ctx.drawImage(cityImg, cx - cw / 2, cy - ch / 2, cw, ch);
+      }
+      const syncedNowSec = this.countdown.syncedServerNowSec();
+      const dotW = dotImg ? dotImg.naturalWidth : 400;
+      const dotH = dotImg ? dotImg.naturalHeight : 100;
+      const glyphW = numImg ? numImg.naturalWidth / 10 : 45;
+      const glyphH = numImg ? numImg.naturalHeight : 100;
+      const drawTwoDigits = (digits: string, leftX: number, topY: number) => {
+        if (!numImg) return;
+        for (let k = 0; k < 2; k++) {
+          const d = digits.charCodeAt(k) - 48;
+          if (d < 0 || d > 9) continue;
+          ctx.drawImage(
+            numImg,
+            d * glyphW,
+            0,
+            glyphW,
+            glyphH,
+            leftX + k * glyphW * this.scale,
+            topY,
+            glyphW * this.scale,
+            glyphH * this.scale,
+          );
+        }
+      };
+
+      for (let i = 0; i < COUNTDOWN_TZ_OFFSETS.length; i++) {
+        const rem = cityRemainingSec(bb.targetTimeSec, syncedNowSec, COUNTDOWN_TZ_OFFSETS[i]);
+        const { hh, mm, ss } = formatCountdownHMS(rem);
+        // `square_event_2016.plist` `IMG_DOT1..4`: `coordi=4`, `posY = [142, 52, -37, -127]` pt (* 2 world px y-up).
+        const ry = cy - BILLBOARD_DOT_POS_Y_PT[i] * 2 * this.scale;
+        const rowLeft = cx - (dotW / 2) * this.scale;
+        const rowTop = ry - (dotH / 2) * this.scale;
+        if (dotImg) {
+          ctx.drawImage(dotImg, rowLeft, rowTop, dotW * this.scale, dotH * this.scale);
+        }
+        // `IMGNUM_H` (`coordi=3, posX=13.5pt=27px`), `IMGNUM_M` (`coordi=4, posX=0.5pt=1px`), `IMGNUM_S` (`coordi=5, posX=13.5pt=27px`).
+        const digitTop = ry - (glyphH / 2) * this.scale;
+        drawTwoDigits(hh, rowLeft + 27 * this.scale, digitTop);
+        drawTwoDigits(mm, cx + (1 - glyphW) * this.scale, digitTop);
+        drawTwoDigits(ss, rowLeft + (dotW - 27 - 2 * glyphW) * this.scale, digitTop);
+      }
+    }
+  }
+
   protected override drawOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    this.applyCountdownEffects(this.countdown.tick(Date.now(), now));
     const scorer = this.scored && this.actors.get(this.scored.aid);
     if (this.scored && scorer) {
       const p = this.toScreen(scorer.px, scorer.py + 300);
@@ -472,6 +633,48 @@ export class SquareRenderer extends IsoView {
       const y = p.y - 34 - 14 * (1 + Math.sin(now / 320) * 0.2);
       ctx.drawImage(img, p.x - size / 2, y - size / 2, size, size);
       this.addHitBox(p.x - 24, y - 24, 48, 48, () => this.approach(n));
+    }
+    this.drawNewYearOverlay(ctx, now);
+  }
+
+  /**
+   * 1:1 `NaCountDownLayer` (`0x1df5c38`/`0x1ed687c`) & `NaFireworkLayer` (`0x1df56ec` [S]):
+   * draws looping `07_count_bg_ef`, per-second `06_count_10..01`, and one-shot `05_firework_2016` centered on screen.
+   */
+  private drawNewYearOverlay(ctx: CanvasRenderingContext2D, now: number): void {
+    if (!this.countdown.countdownActive && !this.countdown.fireworksActive) return;
+    const cx = this.width / 2;
+    const cy = this.height / 2;
+    const coverScale = Math.max(this.width / 640, this.height / 1136);
+    const fitScale = Math.min(this.width / 640, this.height / 960);
+
+    if (this.countdown.countdownActive) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(coverScale, coverScale);
+      this.fireworks.draw(ctx, COUNTDOWN_BG_CLIP, Math.max(0, now - this.countdown.countdownStartedAt), true);
+      ctx.restore();
+
+      if (this.countdown.countAnim) {
+        const { num, startAt } = this.countdown.countAnim;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(fitScale, fitScale);
+        this.fireworks.draw(ctx, countClipName(num), Math.max(0, now - startAt), false);
+        ctx.restore();
+      }
+    }
+
+    if (this.countdown.fireworksActive) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(fitScale, fitScale);
+      this.fireworks.draw(ctx, FIREWORK_CLIP, Math.max(0, now - this.countdown.fireworksStartedAt), false, {
+        image: 'ms_bg_black.png',
+        w: this.width / fitScale,
+        h: this.height / fitScale,
+      });
+      ctx.restore();
     }
   }
 

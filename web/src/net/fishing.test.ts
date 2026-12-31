@@ -16,7 +16,18 @@ describe('Square fishing', () => {
       pbVarint(10, 5000),
       pbVarint(11, 2880),
     );
-    expect(decodeSquareNpcs(pbBytes(1, pbBytes(2, spot)))).toEqual([{ serial: 7, kind: NPC_FISHING_SPOT, px: 5000, py: 2880, event: 0 }]);
+    expect(decodeSquareNpcs(pbBytes(1, pbBytes(2, spot)))).toEqual([
+      {
+        serial: 7,
+        kind: NPC_FISHING_SPOT,
+        interiorId: 120401834,
+        px: 5000,
+        py: 2880,
+        event: 0,
+        tellusEventId: 0,
+        tellusEventValues: [],
+      },
+    ]);
     expect(decodeSquareNpcs(null)).toEqual([]);
   });
 

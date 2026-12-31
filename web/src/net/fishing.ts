@@ -1,5 +1,5 @@
 /** Square fishing messages of agent 7 (Cherry `internal/lpn/square_fishing.go`). */
-import { pbAllBytes, pbConcat, pbFirstBigInt, pbFirstBytes, pbFirstNumber, pbFirstString, pbVarint } from './proto';
+import { pbAllBytes, pbAllNumbers, pbConcat, pbFirstBigInt, pbFirstBytes, pbFirstNumber, pbFirstString, pbVarint } from './proto';
 
 /** Sends a Square request and resolves with the body of its reply. */
 export type SquareAsk = (msgid: number, body: Uint8Array, replyId: number) => Promise<Uint8Array>;
@@ -9,27 +9,51 @@ const NONE = new Uint8Array(0);
 
 export const NPC_FISHING_SPOT = 0x3010007;
 export const NPC_FISH_SHOP = 0x3010001;
+export const NPC_NEWYEAR_COUNTDOWN = 0x3010005;
 export const NPC_EXCHANGE = 0x3010034;
 /** Riding Pet things of LINE City; their event says what a tap opens. */
 export const NPC_RIDE = 0x3010035;
 export const RIDE_SHOP = 2;
 export const RIDE_RACE = 4;
 
+/** `TLUP::QuestEventType = 1` (`QuestEvent_HappyNewYearCount`, `libgame.so` 0x21ca930 [S]). */
+export const TELLUS_EVENT_NEWYEAR_COUNT = 1;
+/** `RUGO002LA`: countdown billboard interior on LINE City New Year map (`1912269000.mworldpack`). */
+export const NEWYEAR_BILLBOARD_INTERIOR_ID = 122003358;
+
 export interface SquareNpc {
   serial: number;
   kind: number;
+  interiorId: number;
   px: number;
   py: number;
   event: number;
+  tellusEventId: number;
+  tellusEventValues: number[];
 }
 
-/** The interior NPCs of `rc_room_enter_res` field 2. */
+/**
+ * The interior NPCs of `rc_room_enter_res` field 2 (`NpcList`) and `rc_notify_npc_update` (msgid 44):
+ * repeated `{1: NPCEnum{2: _SQInteriorNpc}}`.
+ */
 export function decodeSquareNpcs(list: Uint8Array | null): SquareNpc[] {
   return pbAllBytes(list ?? NONE, 1).flatMap((entry) => {
     const npc = pbFirstBytes(entry, 2);
     if (!npc) return [];
-    const appearance = pbFirstBytes(pbFirstBytes(npc, 2) ?? NONE, 1) ?? NONE;
-    return [{ serial: pbFirstNumber(npc, 1), kind: pbFirstNumber(appearance, 1), px: pbFirstNumber(npc, 10), py: pbFirstNumber(npc, 11), event: pbFirstNumber(npc, 75) ? pbFirstNumber(npc, 76) : 0 }];
+    const interiorApp = pbFirstBytes(npc, 2) ?? NONE;
+    const appearance = pbFirstBytes(interiorApp, 1) ?? NONE;
+    return [
+      {
+        serial: pbFirstNumber(npc, 1),
+        kind: pbFirstNumber(appearance, 1),
+        interiorId: pbFirstNumber(interiorApp, 5),
+        px: pbFirstNumber(npc, 10),
+        py: pbFirstNumber(npc, 11),
+        event: pbFirstNumber(npc, 75) ? pbFirstNumber(npc, 76) : 0,
+        tellusEventId: pbFirstNumber(npc, 25),
+        tellusEventValues: pbAllNumbers(npc, 26),
+      },
+    ];
   });
 }
 

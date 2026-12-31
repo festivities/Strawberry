@@ -206,6 +206,9 @@ class SoundEngine {
   private sfxGain: GainNode | null = null;
   private currentBgmSource: AudioBufferSourceNode | null = null;
   private voice: AudioBufferSourceNode | null = null;
+  private eventSound: AudioBufferSourceNode | null = null;
+  private eventSoundSeq = 0;
+  private bgmPausedByEvent = false;
   private currentBgmScene: SceneBgm | null = null;
   private desiredBgmScene: SceneBgm | null = null;
   private bgmLoadSeq = 0;
@@ -290,7 +293,7 @@ class SoundEngine {
     if (this.sfxGain && this.ctx) {
       this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : 0.65, this.ctx.currentTime, 0.02);
     }
-    if (!this.muted && this.desiredBgmScene && !this.currentBgmSource) {
+    if (!this.muted && !this.bgmPausedByEvent && this.desiredBgmScene && !this.currentBgmSource) {
       void this.startSceneBgm(this.desiredBgmScene);
     }
     if (!this.muted) {
@@ -301,9 +304,33 @@ class SoundEngine {
 
   setSceneBgm(scene: SceneBgm): void {
     this.desiredBgmScene = scene;
-    if (this.muted || !this.unlocked) return;
+    if (this.muted || !this.unlocked || this.bgmPausedByEvent) return;
     if (this.currentBgmScene === scene && this.currentBgmSource) return;
     void this.startSceneBgm(scene);
+  }
+
+  /** Pauses scene BGM during a Square-wide sound event (`NaLogicWorldMap::OnPlaySquareSound(..., 1)` 0x18867d8 [S]). */
+  pauseBgm(): void {
+    this.bgmPausedByEvent = true;
+    this.bgmLoadSeq++;
+    if (this.currentBgmSource) {
+      try {
+        this.currentBgmSource.stop();
+        this.currentBgmSource.disconnect();
+      } catch {
+        // Ignore already-stopped source
+      }
+      this.currentBgmSource = null;
+    }
+  }
+
+  /** Resumes scene BGM after a Square-wide sound event (`NaLogicWorldMap::OnPlaySquareSound(..., 0)` 0x18867d8 [S]). */
+  resumeBgm(): void {
+    if (!this.bgmPausedByEvent) return;
+    this.bgmPausedByEvent = false;
+    if (!this.muted && this.unlocked && this.desiredBgmScene && !this.currentBgmSource) {
+      void this.startSceneBgm(this.desiredBgmScene);
+    }
   }
 
   /** The music that a Square's map brings along, or null when it has none. */
@@ -319,7 +346,7 @@ class SoundEngine {
   setGardenRecord(path: string): void {
     if (path === this.gardenRecord) return;
     this.gardenRecord = path;
-    if (this.desiredBgmScene === 'garden' && !this.muted && this.unlocked) {
+    if (this.desiredBgmScene === 'garden' && !this.muted && this.unlocked && !this.bgmPausedByEvent) {
       void this.startSceneBgm('garden');
     }
   }
@@ -329,7 +356,7 @@ class SoundEngine {
     if (path === this.roomRecord) return;
     this.roomRecord = path;
     const active = this.desiredBgmScene;
-    if ((active === 'myroom' || active === 'friendroom') && !this.muted && this.unlocked) {
+    if ((active === 'myroom' || active === 'friendroom') && !this.muted && this.unlocked && !this.bgmPausedByEvent) {
       void this.startSceneBgm(active);
     }
   }
@@ -340,6 +367,53 @@ class SoundEngine {
 
   playSfx(sfx: GameSfx): void {
     this.playFirst(GAME_SFX_TRACKS[sfx]);
+  }
+
+  /** Plays a named sound file from the sound archive (e.g. `fx_count_10.ogg`). Fails silently if blocked or muted. */
+  playNamedSfx(filename: string): void {
+    const clean = filename.trim();
+    if (!clean) return;
+    const file = clean.endsWith('.ogg') ? clean : `${clean}.ogg`;
+    this.playFirst([file]);
+  }
+
+  /** Plays a stoppable Square event sound (e.g. `fx_happynewyear.ogg`). Cancels any previous event sound. */
+  playEventSound(filename: string): void {
+    const clean = filename.trim();
+    if (!clean) return;
+    const file = clean.endsWith('.ogg') ? clean : `${clean}.ogg`;
+    this.stopEventSound();
+    if (this.muted || !this.unlocked || !this.ctx || !this.sfxGain) return;
+    const seq = ++this.eventSoundSeq;
+    void this.loadBuffer(file).then((buf) => {
+      if (seq !== this.eventSoundSeq || !buf || this.muted || !this.ctx || !this.sfxGain) return;
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(this.sfxGain);
+        src.onended = () => {
+          if (this.eventSound === src) this.eventSound = null;
+        };
+        src.start();
+        this.eventSound = src;
+      } catch {
+        // Fail gracefully if browser autoplay blocks audio
+      }
+    });
+  }
+
+  /** Stops any active or in-flight Square event sound (`NaFireworkLayer::StopFireWorkAnimaion` 0x1df53d0 [S]). */
+  stopEventSound(): void {
+    this.eventSoundSeq++;
+    if (this.eventSound) {
+      try {
+        this.eventSound.stop();
+        this.eventSound.disconnect();
+      } catch {
+        // Ignore already-stopped source
+      }
+      this.eventSound = null;
+    }
   }
 
   /** A sound of an avatar clip, by its number. */
@@ -426,7 +500,7 @@ class SoundEngine {
     if (!AudioCtx) return;
     if (this.dead) {
       void this.ctx?.close().catch(() => {});
-      this.ctx = this.currentBgmSource = this.voice = null;
+      this.ctx = this.currentBgmSource = this.voice = this.eventSound = null;
       this.dead = this.unlocked = false; // the music starts again below
     }
     if (!this.ctx) {
@@ -445,7 +519,7 @@ class SoundEngine {
     }
     if (!this.unlocked) {
       this.unlocked = true;
-      if (!this.muted && this.desiredBgmScene) {
+      if (!this.muted && !this.bgmPausedByEvent && this.desiredBgmScene) {
         void this.startSceneBgm(this.desiredBgmScene);
       }
     }
@@ -457,7 +531,7 @@ class SoundEngine {
     const own = scene === 'square_map' ? this.mapTrack?.ogg : null;
     // A copy: decoding takes the bytes away, and they are needed again after muting.
     const buf = (own && (await this.decodeOggBuffer(own.slice().buffer).catch(() => null))) || (await this.loadFirstAvailable(tracks));
-    if (seq !== this.bgmLoadSeq || !buf || !this.ctx || !this.bgmGain) return;
+    if (seq !== this.bgmLoadSeq || this.bgmPausedByEvent || !buf || !this.ctx || !this.bgmGain) return;
 
     if (this.currentBgmSource) {
       try {

@@ -208,7 +208,13 @@ export class EffectSet {
   }
 
   /** Draws a symbol around the canvas origin at `ms` since its start; a one-shot is gone after its last frame. */
-  draw(ctx: CanvasRenderingContext2D, symbol: string, ms: number, loop = true): void {
+  draw(
+    ctx: CanvasRenderingContext2D,
+    symbol: string,
+    ms: number,
+    loop = true,
+    cover?: { image: string; w: number; h: number },
+  ): void {
     const symbols = this.load();
     if (!symbols || (!loop && ms >= this.duration(symbol))) return;
     for (const d of evaluateAniprojSymbol(symbols, symbol, Math.max(0, ms))) {
@@ -218,6 +224,13 @@ export class EffectSet {
         continue;
       }
       const img = this.image(d.imageName);
+      if (cover && img && d.imageName === cover.image) {
+        ctx.save();
+        ctx.globalAlpha *= d.alpha;
+        ctx.drawImage(img, -cover.w / 2, -cover.h / 2, cover.w, cover.h);
+        ctx.restore();
+        continue;
+      }
       paintPiece(ctx, d, img);
     }
   }

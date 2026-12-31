@@ -164,3 +164,21 @@ export function pbAllBytes(buf: Uint8Array, fieldNum: number): Uint8Array[] {
   });
   return out;
 }
+
+export function pbAllNumbers(buf: Uint8Array, fieldNum: number): number[] {
+  const out: number[] = [];
+  pbScan(buf, (f) => {
+    if (f.fieldNum === fieldNum && f.wireType === 0) {
+      out.push(Number(f.varint));
+    } else if (f.fieldNum === fieldNum && f.wireType === 2) {
+      let pos = 0;
+      while (pos < f.bytes.length) {
+        const res = readVarint(f.bytes, pos);
+        if (!res) break;
+        out.push(Number(res[0]));
+        pos = res[1];
+      }
+    }
+  });
+  return out;
+}
