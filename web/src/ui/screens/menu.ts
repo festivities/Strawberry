@@ -1,9 +1,10 @@
 import { soundEngine } from '../../audio/soundEngine';
-import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loginPopups, mailList, menuRows, receiveMail, shopRows, tipList, type EventRow, type LoginPopup, type MailRow, type MenuRow } from '../../net/gameApi';
+import { birthday, claimBirthday, eventList, fashionContests, heartSenders, loginPopups, mailList, menuRows, receiveMail, shopRows, type LoginPopup, type MailRow, type MenuRow } from '../../net/gameApi';
 import { fetchRandomRoom } from '../../net/roomApi';
 import { gameDayKey } from '../../net/shopCache';
 import { fetchProfile, sendHeart } from '../../net/socialApi';
 import { resolveAssetUrl } from '../../net/urls';
+import { showCherrysTips } from '../cherrysTips';
 import { art, errorText, esc, face, icon, tell } from '../dom';
 import { circleScreen } from './circle';
 import { diaryScreen, emptyList, openProfiles, paint, when } from './diary';
@@ -151,8 +152,8 @@ function linkTarget(linkType: string, title = ''): ((host: ScreenHost) => void) 
     diary: (h) => void ownDiary(h),
     subMoreShop: open(shopMenu),
     subMoreGacha: open(gachaShop),
-    subMoreEvent: open(listScreen(title || 'Event', eventList, 'No events going on right now.')),
-    cherrytip: open(listScreen(title, tipList, 'Empty')),
+    subMoreEvent: open(eventScreen(title || 'Event')),
+    cherrytip: (h) => void showCherrysTips(h.game.cdnHost()),
     fashionista: () => void fashionista(),
     randomRoom: (h) => void visitRandomRoom(h),
     randomGarden: leave((g) => g.randomGarden()),
@@ -483,14 +484,14 @@ async function visitRandomRoom(host: ScreenHost): Promise<void> {
   }
 }
 
-/** A list of the server (`more_shop_cell3.plist`): banner, title, period and text; a tap follows the row's link. */
-const listScreen = (title: string, load: () => Promise<EventRow[]>, empty: string): Screen => ({
+/** The events of the server (`more_shop_cell3.plist`): banner, title, period and text; a tap follows the row's link. */
+const eventScreen = (title: string): Screen => ({
   title,
   look: 'lp-theme-news',
   async draw(body, host) {
-    const rows = await load();
+    const rows = await eventList();
     if (rows.length === 0) {
-      body.innerHTML = `<div class="sb-empty">${empty}</div>`;
+      body.innerHTML = '<div class="sb-empty">No events going on right now.</div>';
       return;
     }
     const banner = (path: string) =>

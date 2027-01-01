@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01, 15:45 (`80af9d0` is live: room chores and cravings; nothing waits for a deploy).
+Last revision: 2027-01-01 (`80af9d0` is live: room chores and cravings. Cherry's Tips 1:1, `ui/cherrysTips.ts`, is done and passed the gate; it waits for the owner's word to commit and deploy).
 
 ---
 
@@ -51,6 +51,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - A browser player and an app player in one Square, Garden or Room Party: never watched live together; a high five, random idle broadcast, or cross-viewed room save slot thumbnail between the two would settle it.
 
 **Not tested:**
+- Cherry's Tips on a real phone and its sounds by ear; a tip with a picture from a foreign host (lab: periods and a picture of our own, by a patched answer).
 - LINE City New Year Countdown signed in on the live site, on a real phone (iPhone/iPad Safari with the Ogg Vorbis WASM fallback, Android Chrome), and its sounds by ear.
 - Live signed-in verification of `1c7a112` on production with the reporting player's exact 14-item outfit (never sign in or mutate live accounts without approval), and real physical iPhone/iPad Safari and Android Chrome devices (verified `[V]` in isolated local lab across Human, Animal, and wide aura-backdrop + white-hair outfits on mobile `390×844` and desktop `1440×900`, plus Go & Vitest unit tests).
 - Live signed-in verification of `3842bfe` on production (never sign in live without approval); real physical iOS Safari / Android Chrome soft keyboards & touch-dragging the vertical QoL scrollbar (verified via emulated mobile viewport + synthetic IME events + unit tests in `unsavedAndUx.test.ts` and `hscroll.test.ts`), and a live 20,000+ item production Fashion Shop catalog search (chunking at 5,000 codes verified via unit test over 10,123 codes in `itemNames.test.ts` and against the local lab catalog).
@@ -149,7 +150,7 @@ Measured: 150 walking players = at most 92 MB and about 12 % of one core for the
 - **No LINE asset ever goes to the public repository**; whoever hosts Strawberry brings their own.
 - **The name is configurable** (live: "LINE REPLAY"). No "Cherry" in the interface, except as the name of the mascot. The original's wording, sounds and type (Roboto 400 and 700, the system font on Apple devices).
 - **Start screen (2026-12-29):** plain white name on a deeper sky, no outline; "Dress up, hang out, make friends." above the button. The text of the link preview stays as it is and does not say "fan-run"; its picture is the owner's own banner on the server.
-- **Left out on purpose:** VIP, Charge, Notices, LINE Official Account, "Cherry's Special Lesson", "Cherry's Tips", Story and Select in the shop, "Visit Gardens", the "My Garden" title. 1:1 chat is text only, as in the original.
+- **Left out on purpose:** VIP, Charge, Notices, LINE Official Account, "Cherry's Special Lesson", Story and Select in the shop, "Visit Gardens", the "My Garden" title. 1:1 chat is text only, as in the original.
 - **The Riding Pet Race stays hidden** until the owner has found its Square. It opens from an NPC `0x3010035` with event 4.
 - Order NEWS, then QUEST. A tap on the gramophone does nothing. No bubbles over the Garden's things, **except the Footprint Pad** (owner, 2026-12-29) and **the Mailbox NPC new-mail bubble** (`23_n_icon`, owner, 2026-12-31).
 - **Never open the reference screenshots and recordings** in the archives (AGENTS).
