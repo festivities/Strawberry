@@ -610,7 +610,7 @@ export class GardenController {
     this.showFish();
   }
 
-  private async handleRandomVisit(): Promise<void> {
+  async handleRandomVisit(): Promise<void> {
     try {
       const { hostAvatarId: host } = await api<{ hostAvatarId?: string }>('/v4/room/random/hostaid');
       if (!host) {

@@ -86,3 +86,14 @@ func TestSendTLUPEventCollectsTheAnswerUpToThePing(t *testing.T) {
 		t.Error("a cut message must give nothing")
 	}
 }
+
+func TestTLUPRoomEvents(t *testing.T) {
+	owner := append([]byte{0x1a, 13, 0x0a, 9}, "owner_aid\x10\x07"...)
+	if got, want := BuildTLUPRoomEvent(7, ""), append([]byte{0x08, 101, 0x10, 1}, owner...); !bytes.Equal(got, want) {
+		t.Fatalf("entered = %x, want %x", got, want)
+	}
+	item := append([]byte{0x1a, 17, 0x0a, 4}, "item\x22\x09RUTA001K4"...)
+	if got, want := BuildTLUPRoomEvent(7, "RUTA001K4"), append(append([]byte{0x08, 101, 0x10, 3}, owner...), item...); !bytes.Equal(got, want) {
+		t.Fatalf("finished = %x, want %x", got, want)
+	}
+}

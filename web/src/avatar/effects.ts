@@ -178,6 +178,28 @@ export class EffectSet {
       );
   }
 
+  /** Writes something on the picture `name` wherever the symbols show it. */
+  async paint(name: string, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): Promise<void> {
+    while (this.symbols === undefined || (this.symbols === null && !this.failed)) {
+      this.load();
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const v = this.nextGen(name);
+    this.images.set(name, null);
+    const img = await this.fetch(this.listed.get(name) ?? `${this.pictures}${name}`).then((b) => this.decode(new Uint8Array(b))).catch(() => null);
+    if (this.gen.get(name) !== v) return;
+    if (!img) return void this.missing.add(name);
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    draw(ctx, canvas.width, canvas.height);
+    const out = new Image();
+    out.src = canvas.toDataURL('image/png');
+    await out.decode();
+    if (this.gen.get(name) === v) this.images.set(name, out);
+  }
+
   /** Whether these symbols can be drawn whole; starts loading what is missing. A picture that is not served counts as there. */
   ready(symbols: readonly string[]): boolean {
     const all = this.load();

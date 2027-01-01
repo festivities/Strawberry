@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01, 01:55 (HANDOFF INITIATED; `5d12341` live, nothing waits for a deploy).
+Last revision: 2027-01-01, 15:40 (room chores after Cherry `bddae1d` built and tried in the lab; not committed, not deployed; `5d12341` is live).
 
 ---
 
@@ -95,6 +95,24 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - New Year countdown: this Cherry reads `countdown.json` only when it starts. `tools\ny_cfg.mjs <seconds until Tokyo midnight>` writes it (0 removes it), then start `lab.ps1` and run `ny_run.mjs`; `ny_verify.mjs` and `ny_live.mjs` still expect a hot reload. `lab_stop.sh` stops the lab's Cherry alone.
 - For shared links use `lab-links.ps1` (`cherry-links.exe` / `data-links`).
 
+### HANDOFF ACCEPTED — 2027-01-01, 15:40 (Strawberry follows Cherry `7d3294e` to `2254987`)
+
+- Git verified: `082ce5c` = `origin/main`, clean at the start; the archive folder is ignored. Cherry only read (its 11 "modified" files are line endings).
+- **What Cherry changed, and what it means here:**
+  - **Room chores and cravings** (`7b33df1`, `a52e3db`, `377adda`, `bddae1d`; live there since 04:42): built here, see below. Until Strawberry is deployed, web players see no chores, though their quest list already names both.
+  - **The MENU's cells are a live document** (`70d56d3`): the list is asked for at every opening, so nothing to do there. The operator can now put any link type in; `addfriends`, `profileedit` and `randomGarden` had a screen here but no link, and have one now. Left at "Coming soon.": `otherRoom`, `invitation`, `subMoreGame`, `roompartyInvite`, `viplounge`.
+  - **`prices`, `gacha`, `news`, `popups`, `squares` are live documents** (`2755caa`): nothing to do. Shop tabs kept for the day are dropped when Cherry answers 61003.
+  - The Hearts quest has another picture: it comes from Cherry.
+- **Built, not committed, not deployed** (REFERENCE, last section):
+  - Chores: buttons on the furniture, the thought over the avatar with its own idle, the way, the work, the card, the Gem, the "QUEST COMPLETE" popup; in the own room, in others', at parties, after Room Deco.
+  - The same popup takes the place of a plain message at the twentieth high five in Squares.
+  - 696 ornaments play their own animation when they are cleaned.
+- **Found and mended on the way:** at a party, a visitor's screen let the computer go on steering the room's owner, so they wandered about; a random room showed neither its owner nor their Heart button nor pets.
+- **Gate green** (266 Vitest tests, Go race tests, Linux build). **`[V]` in the lab** against Cherry `2254987`, headless Chrome, phone and desktop, human and animal: all six chores, the popup to its end, a friend's room with its owner, a party seen from both sides, a failed answer, Room Deco, the three MENU links, a Square.
+- **For a deploy:** Cherry first is not needed (it is live); no new art on the server (the clips and pictures answer 200 there, checked 15:20).
+- **Not tested:** the live site signed in, a real phone, an app player at the same party, sounds by ear, the popup's Escape key, the high five popup at 20 (same code as the chores').
+- **Lab:** `lab-chores.ps1` runs `cherry-chores.exe` on `data-chores`; `tools\examples\choredoc.mjs <goal> <cravings a day>` and `menudoc.mjs all` publish documents live; `ch4.mjs` furnishes a room in the test page only. charlotte's tabs stay hidden, so the sign-in does not get on there: use the headless browsers of `tools\README.txt`.
+
 ---
 
 ## State of the Client (2026-12-29)
@@ -109,7 +127,7 @@ Feature parity with the app is reached for everything Cherry offers, apart from 
 | **Garden** | Mood and weather, entrance-animated buttons, Footprints with the bubble over their pad, Mailbox new-mail bubble, the gathering games and the pond, Edit Garden, Atelier, Bag | `world/{gardenRenderer,gatherGame,wallpaper}.ts`, `ui/gardenView.ts`, `ui/screens/garden.ts` |
 | **People without a player** | Owners in visited rooms and Gardens, the chief butler in one's own Garden | `world/npcBrain.ts` |
 | **Butlers** | Hire, gather, chat, special orders, skins, voices, Memories | `ui/screens/{butler,garden}.ts` |
-| **Rooms** | Editor as in the original with things on furniture, presets with 200×200 OBS thumbnails, Room Party, greeting and heart buttons, Enter-to-chat, pets of the room | `world/{roomEdit,roomRenderer}.ts`, `ui/roomView.ts`, `internal/bridge/room_preset.go` |
+| **Rooms** | Chores and cravings with their card and popup, editor as in the original with things on furniture, presets with 200×200 OBS thumbnails, Room Party, greeting and heart buttons, Enter-to-chat, pets of the room | `world/{roomEdit,roomRenderer}.ts`, `net/chores.ts`, `ui/{roomView,questComplete}.ts`, `internal/bridge/{room_preset,social_heart}.go` |
 | **Squares** | List (dynamic `rc_themelist_res`), code rooms, chat (Enter-to-chat), whispers, high five with tap overlay & quest card, emotes, invitations, fishing, Boss Raid, stadium ball, Ride Exchange, LINE City New Year Countdown (stacked roof signs, 4-city billboard, 10s countdown, fireworks & audio) | `world/{squareRenderer,countdown,ball}.ts`, `ui/{squareView,fishing,bossRaid,questProgress,invite}.ts` |
 | **Pets** | The original's behaviour trees, riding, Minipet Book, petting, adopting | `world/{pets,petBrain,petPack}.ts`, `ui/petPopups.ts` |
 | **Look** | Creation with the tutorial, Closet with several accessories at once & live Stylings avatars, unsaved leave prompts, Face Shop in three steps with its tickets, Colorant, Avatar Pic, Style Magazine, profile pictures | `avatar/equip.ts`, `ui/{closetLogic,dressupView,faceShop,faceTickets,intro}.ts`, `ui/screens/{avatarPic,magazine}.ts`, `internal/bridge/profile_picture.go` |
@@ -149,7 +167,7 @@ Measured: 150 walking players = at most 92 MB and about 12 % of one core for the
 
 **No original found:** sticker art of Lounge Chat and Circles (`ls_<set>_<n>`); a received sticker reads "Sticker".
 
-**Not built:** non-New-Year Square parade music, the souvenir photo of the Boss Raid, changing the pole in its waiting room.
+**Not built:** the own animation of 54 chairs that carry the sitting avatar along (REFERENCE, "Room chores"), non-New-Year Square parade music, the souvenir photo of the Boss Raid, changing the pole in its waiting room.
 
 **Not reached in the lab:** a finished Circle point step or mission claim, Treasure World's season end and full exchange square, the broken-link resume of a Circle room. To test birthdays: `accounts.data_hash` is `sha256(guest_code_hash + "\n" + data)`.
 

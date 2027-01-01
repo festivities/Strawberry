@@ -31,7 +31,7 @@ const IDEAS: Readonly<Record<NpcKind, readonly Idea[]>> = {
 };
 
 /** What the player does that they notice [S] `SbAINpc::GenerateEnvironmentalChageEvent` 0x2b18928, actions 0x3014978. */
-export type Notice = 'arrive' | 'elsewhere' | 'come' | 'glad' | 'pet' | 'watch' | 'fish' | 'essence' | 'ore' | 'won' | 'lost';
+export type Notice = 'arrive' | 'elsewhere' | 'come' | 'glad' | 'pet' | 'watch' | 'fish' | 'essence' | 'ore' | 'won' | 'lost' | 'clean' | 'water' | 'eat';
 
 const REACTIONS: Readonly<Partial<Record<Notice, { clip: string; now?: boolean; cheer?: boolean }>>> = {
   glad: { clip: 'heart_get', now: true },
@@ -42,6 +42,9 @@ const REACTIONS: Readonly<Partial<Record<Notice, { clip: string; now?: boolean; 
   fish: { clip: 'ai_fighting_3', cheer: true },
   won: { clip: 'congratu', now: true },
   lost: { clip: 'idle', now: true },
+  clean: { clip: 'work_cleaning' },
+  water: { clip: 'work_water' },
+  eat: { clip: 'work_eat' },
 };
 
 /** Their body in the scene. */

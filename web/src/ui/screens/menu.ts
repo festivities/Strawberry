@@ -143,6 +143,7 @@ function linkTarget(linkType: string, title = ''): ((host: ScreenHost) => void) 
     colorantShop: leave((g) => g.studio('dye')),
     colorantInven: leave((g) => g.studio('dye')),
     myfriends: leave((g) => g.friends('friends')),
+    addfriends: leave((g) => g.friends('find')),
     avatarChat: leave((g) => g.friends('talks')),
     myRoom: leave((g) => g.go('room')),
     roomEdit: leave((g) => g.go('room')),
@@ -154,6 +155,7 @@ function linkTarget(linkType: string, title = ''): ((host: ScreenHost) => void) 
     cherrytip: open(listScreen(title, tipList, 'Empty')),
     fashionista: () => void fashionista(),
     randomRoom: (h) => void visitRandomRoom(h),
+    randomGarden: leave((g) => g.randomGarden()),
     interiorShop: open(interiorShop),
     minipetShop: open(petShop),
     modelhouse: open(setShop),
@@ -178,6 +180,7 @@ function linkTarget(linkType: string, title = ''): ((host: ScreenHost) => void) 
     treasureWorld: (h) => h.open(treasureWorld()),
     recommendPostList: open(todaysBest),
     setting: open(settingsScreen),
+    profileedit: (h) => h.game.editProfile(),
   };
   const name = /^goSomewhere\((\w+)\)$/.exec(linkType)?.[1] ?? '';
   return name.startsWith('gacha') ? open(gachaShop) : Object.hasOwn(places, name) ? places[name] : undefined;

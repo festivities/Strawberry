@@ -55,6 +55,28 @@ func BuildTLUPPetEvent(pet uint64, heart bool) []byte {
 	return pbAppendBytes(ev, 3, param)
 }
 
+// BuildTLUPRoomEvent tells which My Room the player entered (ServiceId=101, Eventid=1, owner_aid; NaQuestManager::ReqRoomEnter
+// @0x22b2ec4) or, with the code of a piece of furniture, that the avatar does its chore there (Eventid=3, item;
+// NaQuestManager::MsgProc @0x22bac0c, message 10147).
+func BuildTLUPRoomEvent(owner uint64, item string) []byte {
+	event := uint64(1)
+	if item != "" {
+		event = 3
+	}
+	param := pbAppendBytes(nil, 1, []byte("owner_aid"))
+	param = pbAppendVarint(param, 2, owner)
+
+	ev := pbAppendVarint(nil, 1, 101)
+	ev = pbAppendVarint(ev, 2, event)
+	ev = pbAppendBytes(ev, 3, param)
+	if item != "" {
+		param = pbAppendBytes(nil, 1, []byte("item"))
+		param = pbAppendBytes(param, 4, []byte(item))
+		ev = pbAppendBytes(ev, 3, param)
+	}
+	return ev
+}
+
 // BuildTLUPEventFrame builds the full length-prefixed Cherry :10000 D frame that carries one event.
 func BuildTLUPEventFrame(sessionKey string, senderAid, packetNo uint64, event []byte) []byte {
 	sessMsg := pbAppendBytes(nil, 1, []byte(sessionKey))
@@ -84,8 +106,8 @@ const (
 
 // tlupCommand is one command of a tc_questevent_push {Action#1 {Command#1 {Id#2, Param#3 {name#1, int#2, string#4}}}}.
 type tlupCommand struct {
-	ID     uint64
-	Params map[string]any
+	ID     uint64         `json:"id"`
+	Params map[string]any `json:"params"`
 }
 
 // pbEach calls f for every field of data; it reports false when the bytes are not a message.
@@ -300,4 +322,34 @@ func (s *Server) handlePetTouch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "answer": nil})
+}
+
+// maxItemCode leaves room beyond the nine characters of an item code.
+const maxItemCode = 16
+
+// handleRoomEvent serves POST /api/social/room {"ownerAid":"<digits>","item":"<code>"}: the player entered somebody's My Room
+// or, with an item, the avatar does the chore of that piece of furniture. "commands" is what Cherry answers: the chores to
+// show (101), one that is done (103) or refused (102), and the day's last one (109).
+func (s *Server) handleRoomEvent(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		OwnerAid string `json:"ownerAid"`
+		Item     string `json:"item"`
+	}
+	key, sender, ok := s.tlupRequest(w, r, &req)
+	if !ok {
+		return
+	}
+	owner, err := strconv.ParseUint(strings.TrimSpace(req.OwnerAid), 10, 63)
+	if err != nil || owner == 0 || len(req.Item) > maxItemCode {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid room event"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	answers, err := s.sendTLUPEvent(ctx, key, sender, BuildTLUPRoomEvent(owner, req.Item))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "commands": append([]tlupCommand{}, answers...)})
 }

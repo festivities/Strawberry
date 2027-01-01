@@ -87,7 +87,7 @@ Strawberry splits cleanly into two components so VPS resource usage stays minima
    - Keeps VPS footprint tiny (tens of KB RAM per online player, zero server-side rendering, zero game-state duplication — Cherry remains the sole database and authority).
    - Bridges browser WebSockets to Cherry's raw TCP listeners:
      - `/ws/session` ↔ Cherry `:10123` (handles TCP framing, banner/hello handshake, `LO` frames, AvatarChat `0x0A`/`0x1A`/`0x1B` with server-stamped `userId`).
-     - `/ws/gateway` ↔ Cherry `:10000` (handles banner/hello, `MS`/`MU` maintenance, binary length-prefixed `G`/`D`/`M` frames, and server-side `InjectGatewayLogin` stamping authenticated `sessionKey` + `aid` on outbound agent logins for Garden Agent 10, Room Party Agent 4, and Square Agent 7; `POST /api/social/heart` dispatches TLUP `D` frame Agent 5).
+     - `/ws/gateway` ↔ Cherry `:10000` (handles banner/hello, `MS`/`MU` maintenance, binary length-prefixed `G`/`D`/`M` frames, and server-side `InjectGatewayLogin` stamping authenticated `sessionKey` + `aid` on outbound agent logins for Garden Agent 10, Room Party Agent 4, and Square Agent 7; `POST /api/social/heart`, `/api/social/pet` and `/api/social/room` each send one TLUP `D` frame, Agent 5, over a connection of their own and return what Cherry says to it).
    - Proxies game REST API (`/v4/*`, `/notice/*`, `/cherry/*`, `/garden/*`, `/world/*`, `/circle/*`, `/arts_*`, `/img/read/*`, media uploads) to Cherry's HTTPS endpoint with exact native headers/cookies (`AV_AUTH`, `X-LINEPLAY-ACNT`, `OBSOBS_` multipart format) and sequential per-session command ordering (matching native `ADICMDThread=1` FIFO semantics for dependent mutations), plus thin native-format upload endpoints (`/api/profile/picture`, `/api/room/preset/save/{slot}`).
    - Optional operator runtime asset directories (never committed to Git): `-avatar-data-dir` (`/avatar_data/*`), `-ui-assets-dir` (`/ui_assets/*`), `-sound-dir` (`/sound_assets/*`), and configurable brand name (`brand.name` / `-brand-name` / `STRAWBERRY_BRAND_NAME`, default `"LINE PLAY"`, e.g. `"LINE REPLAY"`).
    - Enforces its own **outer per-real-browser-IP rate and connection limits** (honoring `CF-Connecting-IP` only when `server.trust-cloudflare` is on and the TCP peer is in `server.trusted-proxies`, default loopback plus Cloudflare's published ranges) so one browser user cannot saturate Cherry's peer bucket.
@@ -159,7 +159,7 @@ Mark every behavioral/protocol/rendering claim in docs and specs:
   4. Implement clean-room Go bridge + TypeScript frontend code with unit tests (including golden binary-parser/codec tests where possible without committing LINE assets).
   5. Verify visually and functionally in `charlotte` across desktop + mobile/tablet viewports against an isolated local Cherry instance, checking console/network logs for zero errors.
   6. Update `.agents/{AGENTS,PLAN,REFERENCE,CONTRACT}.md` as the final step.
-- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2026-12-31):**
+- **Quality Gate (`scripts/gate.ps1`, active & passing as of 2027-01-01):**
   - `scripts/check-repo.ps1` passes (zero forbidden binary/asset/secret files staged or tracked, `.opencode/line-play-artifacts` confirmed ignored)
   - `gofmt -l cmd internal` empty, `go vet ./...`, `go test -race -count=1 ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...`
   - Web typecheck (`tsc --noEmit`), Vitest unit tests (`vitest run`), production Vite bundle build

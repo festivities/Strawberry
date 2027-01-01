@@ -385,6 +385,13 @@ function initShell(): void {
       pendingRoomTarget = { aid };
       go('room');
     },
+    randomGarden: () => {
+      if (state.activeTab !== 'garden') {
+        state.activeTab = 'garden';
+        render();
+      }
+      void garden?.handleRandomVisit();
+    },
     studio: openStudio,
     friends: (tab) => {
       social?.showTab(tab);

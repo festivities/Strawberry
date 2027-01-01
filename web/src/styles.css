@@ -16122,3 +16122,59 @@ button.lp-set-row:active {
     max-height: none;
   }
 }
+
+/* `QuestPopupComplete.plist`: black at 180 of 255, the glow at the foot, the words 93 pt under the middle, the animation over all. */
+.lp-quest-done {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: rgba(0, 0, 0, 0.706);
+}
+
+.lp-quest-done::backdrop {
+  background: none;
+}
+
+.lp-quest-done > img {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: calc(132 * var(--pt));
+}
+
+.lp-quest-done p {
+  position: absolute;
+  top: calc(50% + 93 * var(--pt));
+  left: 50%;
+  width: calc(275 * var(--pt));
+  margin: 0;
+  color: #fff;
+  font-size: calc(13 * var(--pt));
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre-line;
+  transform: translate(-50%, -50%);
+}
+
+.lp-quest-done canvas,
+.lp-quest-done button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lp-quest-done button {
+  border: 0;
+  outline: none;
+  background: none;
+}

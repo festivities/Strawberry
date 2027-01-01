@@ -38,6 +38,7 @@ import { baitShop, exchangeOffice, fishBook } from './screens/fishing';
 import type { Screen } from './screens/host';
 import { raceScreen, rideShop } from './screens/ride';
 import { ChatBar } from './chatBar';
+import { showQuestComplete } from './questComplete';
 import { showQuestProgress } from './questProgress';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask as question, askToDismount, backButton, badge, errorText, esc, icon, keepFocus, tell } from './dom';
 import { petInfo } from './petPopups';
@@ -700,7 +701,7 @@ export class SquareController {
     if (goal && ev.count >= goal) {
       this.highFiveTargets.clear();
       this.deps.onBalanceChanged();
-      void tell(`High five\nQUEST COMPLETE${gems ? `\nYou got ${gems} Gems!` : ''}`);
+      showQuestComplete('High five\nQUEST COMPLETE', gems, this.deps.cdnHost());
     }
     this.renderOverlay();
   }

@@ -21,6 +21,10 @@ export interface InteriorInfo {
   playsAlone: boolean;
   /** The animation shows the whole object: its still picture is hidden [S] `UpdateAnimationDir` 0x29f036c. */
   replaced: boolean;
+  /** It hides only while the object is in use [S] `sub_29F0588`: `ShowInteriorObjImage`. */
+  hides: boolean;
+  /** What the object is for [S] `CInObject::GetInteractionType` 0x29eef5c: 1 cleaned, 2 watered, 4 eaten, 5 a seat, 6 a bed, 7 a bath. */
+  use: number;
   /** Where one sits or lies, from the object's own upper left corner, and how; null when one does not. */
   seat: { x: number; y: number; clip: string } | null;
   /** Where a button over the object stands, by direction, up and right from its corner; null: over its middle [S] `CInObject::GetIconPos` 0x29f0fa0. */
@@ -60,6 +64,8 @@ export interface InteriorAni {
   x: number;
   y: number;
   symbol: string;
+  /** How often it plays when the object is used; 0 is on and on. */
+  times: number;
 }
 
 export interface InteriorLayer {
@@ -92,7 +98,7 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
     const out: InteriorAni[] = [];
     const n = f[1] ? Math.min(f[at] || 0, 64) : 0;
     for (let r = at + 1; out.length < n; r += 7) {
-      out.push({ dir: f[r], depth: f[r + 1], x: Number(raw[r + 2]) || 0, y: Number(raw[r + 3]) || 0, symbol: `IA_${f[r + 4]}` });
+      out.push({ dir: f[r], depth: f[r + 1], x: Number(raw[r + 2]) || 0, y: Number(raw[r + 3]) || 0, symbol: `IA_${f[r + 4]}`, times: f[r + 6] || 0 });
     }
     at += 1 + n * 7;
     return out;
@@ -101,7 +107,7 @@ export function parseInteriorInfo(text: string, category = 0): InteriorInfo | nu
   const plays = list();
   const icon = f[2] >= 1 && f[at] ? [0, 1, 2, 3].map((d) => ({ x: f[at + 1 + 2 * d] || 0, y: f[at + 2 + 2 * d] || 0 })) : null;
   const wallStrips = f[17] >= 1 && f[17] <= 3 ? f[17] : 1;
-  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, seat: rest(f[35], f[9] !== 0, f[36], f[37]), icon, height: HEIGHTS[f[6]] ?? 0, tall: f[6], top: HEIGHTS[f[7]] ?? 0, small: f[8] !== 0, turns: f[11], wallStrips };
+  return { category, sizeX: f[4] || 1, sizeY: f[5] || 1, dirMask: f[18], offsets: f.slice(19, 35), anis, plays, playsAlone: (f[40] & 4) !== 0, replaced: (f[40] & 1) === 1, hides: (f[40] & 2) !== 0, use: f[35], seat: rest(f[35], f[9] !== 0, f[36], f[37]), icon, height: HEIGHTS[f[6]] ?? 0, tall: f[6], top: HEIGHTS[f[7]] ?? 0, small: f[8] !== 0, turns: f[11], wallStrips };
 }
 
 /** The layer files of a direction; a missing direction borrows its mirror (fr<->fl, br<->bl). */
@@ -120,6 +126,18 @@ export function interiorFiles(mask: number, dir: number): Array<{ file: string; 
 /** World-px corner of an object whose back tile centre is `(cx, cy)`; pictures and animations are placed from it. */
 export function interiorCorner(info: InteriorInfo, cx: number, cy: number): { left: number; bottom: number } {
   return { left: cx - 40 - ((info.sizeY - 1) * 40 + 10), bottom: cy - 20 - (info.sizeX + info.sizeY - 2) * 20 };
+}
+
+/**
+ * World-px point of a button over an object whose back tile centre is `(cx, cy)`: where its file says, else over the middle of
+ * its tiles as high as its tallest picture [S] `CInObject::GetIconPos` 0x29f0fa0, `GetImageMiddleTopPosition` 0x29ef964,
+ * `GetCenterBuildPosition` 0x29ef808.
+ */
+export function interiorIcon(info: InteriorInfo, dir: number, pictures: readonly number[], cx: number, cy: number): { px: number; py: number } {
+  const corner = interiorCorner(info, cx, cy);
+  const turned = dir % 2 === 0 ? (info.sizeY - info.sizeX) * 40 : 0;
+  const at = info.icon?.[dir] ?? { x: (info.sizeX + info.sizeY) * 20 + 10 + turned, y: pictures.length ? Math.max(...pictures) : info.height };
+  return { px: corner.left + at.x, py: corner.bottom + at.y };
 }
 
 /** World-px left and bottom edge of an object's layer whose back tile centre is `(cx, cy)`. */

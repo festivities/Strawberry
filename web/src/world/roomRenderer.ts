@@ -1,6 +1,7 @@
 import type { AvatarAppearance } from '../avatar/avatarRenderer';
 import { EffectSet } from '../avatar/effects';
 import { itemAssetBasePath } from '../avatar/itemcode';
+import { CHORES, GEM_PICTURES, type Chore } from '../net/chores';
 import type { RoomPet } from '../net/gameApi';
 import { isRoomVoiceItem, type RoomLayoutData, type RoomPlacedItem } from '../net/roomApi';
 import { PARTY_SPAWN_TX, PARTY_SPAWN_TY, type PartyMoveState, type PartyPetInfo, type PartyPetMove } from '../net/roomPartyWs';
@@ -61,6 +62,8 @@ export interface RoomRendererCallbacks {
   onActorTap: (actor: IsoActor) => void;
   /** The button over an avatar. */
   onButton: (aid: string, kind: 'hi' | 'heart') => void;
+  /** The avatar is at a piece of furniture and does its chore. */
+  onChore: (chore: Chore, item: string) => void;
 }
 
 interface RoomObject extends PlacedObject {
@@ -68,6 +71,20 @@ interface RoomObject extends PlacedObject {
   /** What stands on it, from back to front. */
   over: RoomObject[];
 }
+
+/** A chore of this room; its furniture is picked once everything stands, and may be missing. */
+interface ChoreMark {
+  chore: Chore;
+  seq?: string | null;
+  touchedAt?: number;
+  /** Since when the server is asked. */
+  waiting?: number;
+  /** Where its button was drawn last, on the screen. */
+  box?: { x: number; y: number; r: number; o: RoomObject };
+}
+
+/** Over the avatar's feet [S] `NaQuestManager::kThinkButtonPos` and `kGemEffectPos`, set at 0x153c4e8 and 0x153c514. */
+const [THOUGHT, GEM] = [{ x: 30, y: 190 }, { x: 0, y: 190 }];
 
 /** Atlas cell of a floor pattern of `count` cells ([S] `MpManager::FloorPattern` 0x2ba0e00). */
 export function floorCell(tx: number, ty: number, count: number): number {
@@ -110,6 +127,12 @@ export class RoomRenderer extends IsoView {
   private readonly petSigns = new EffectSet(this.cache, () => this.cdnHost, 'icon_effect.aniproj', 'icon_effect/');
   private selectedSeq: string | null = null;
   private openDoor: RoomObject | null = null;
+  private chores: ChoreMark[] = [];
+  private craving: Chore | null = null;
+  /** Since when a thing plays what it does when it is used. */
+  private readonly used = new Map<string, number>();
+  private gemShown: { start: number; gems: number } | null = null;
+  private readonly gemNumbers = new EffectSet(this.cache, () => this.cdnHost, 'gem_number_animation.aniproj', 'gem_number_animation/');
   private capturingThumb = false;
   private readonly surfaces = new Map<string, HTMLImageElement | null>();
   private readonly wallCounts = new Map<string, number>();
@@ -235,6 +258,7 @@ export class RoomRenderer extends IsoView {
 
   dropHost(): void {
     if (this.host && !this.party) this.removePartyMember(this.host);
+    this.handOver(this.host); // at a party the owner is there in person, under the same number
     this.host = '';
   }
 
@@ -286,7 +310,163 @@ export class RoomRenderer extends IsoView {
   }
 
   protected override onHeroWalk(end: WorldPoint): void {
-    this.notice(this.toPet ? 'come' : 'elsewhere', end);
+    if (!this.toChore) this.notice(this.toPet ? 'come' : 'elsewhere', end);
+  }
+
+  // ---- chores ----
+
+  private toChore = false;
+
+  /** The chores of the room that was just entered; those of the one before are gone [S] `NaQuestManager::ReqRoomEnter` 0x22b2ec4. */
+  setChores(list: readonly Chore[]): void {
+    this.chores = list.map((chore) => ({ chore }));
+    this.craving = list.find((c) => CHORES[c].desire) ?? null;
+    this.used.clear();
+  }
+
+  /** One piece of furniture for each, any of the right kind [S] `CInObjectCache::GetSerialForQuest` 0x29e81d0. */
+  private placeChores(): void {
+    if (!this.settled) return;
+    for (const m of this.chores) {
+      if (m.seq !== undefined) continue;
+      const { use, kinds } = CHORES[m.chore];
+      const fit = this.everything().filter((o) => kinds.test(o.code) && this.sprites.get(o.code, o.dir)?.info.use === use);
+      m.seq = fit[Math.floor(Math.random() * fit.length)]?.placed.seq ?? null;
+    }
+  }
+
+  private choreAt(o: PlacedObject): ChoreMark | undefined {
+    const seq = (o as Partial<RoomObject>).placed?.seq;
+    return seq === undefined ? undefined : this.chores.find((m) => m.seq === seq);
+  }
+
+  /** A touch of the button or of the furniture: the avatar goes there and does it, and the owner of the room comes along [S] `ClickQuestButton` 0x22b75f8. */
+  private doChore(m: ChoreMark, o: RoomObject): void {
+    const me = this.actors.get(this.localAid);
+    const sprite = this.sprites.get(o.code, o.dir);
+    if (!me || !sprite || m.waiting !== undefined) return;
+    const { state, notice } = CHORES[m.chore];
+    // Something on a table is reached from beside the table. `[I]`
+    const base = this.items.find((i) => this.everything([i]).includes(o)) ?? o;
+    const at = this.beside(base, me);
+    const host = this.actors.get(this.host);
+    const along = host && this.beside(base, host, at);
+    if (state !== undefined && !at) return;
+    if (along) this.notice('come', along);
+    this.toChore = true;
+    if (state === undefined) this.sitOn(o);
+    else {
+      this.walkTo(at!, () => {
+        if (Math.hypot(me.px - at!.px, me.py - at!.py) > 40 || !this.chores.includes(m) || this.blockedByRide()) return;
+        me.dir = o.dir <= 1 ? 0 : 3; // as the furniture stands; these clips are drawn from the front only
+        this.playAction(this.localAid, state);
+        this.cb.onAction?.(state, me.dir);
+        if (notice) this.notice(notice);
+        if (sprite.info.plays.length && !this.used.has(o.placed.seq)) this.used.set(o.placed.seq, performance.now());
+        this.report(m, o);
+      }, this.iconSpot(o, sprite));
+    }
+    this.toChore = false;
+  }
+
+  private report(m: ChoreMark, o: PlacedObject): void {
+    if (m.waiting !== undefined) return;
+    m.waiting = performance.now();
+    this.cb.onChore(m.chore, o.code);
+  }
+
+  protected override onSat(o: PlacedObject): void {
+    const m = this.choreAt(o);
+    if (m) this.report(m, o);
+  }
+
+  /** The server did not answer: the button can be touched again [S] `OnQuestFailed` 0x22676c8. */
+  freeChore(chore: Chore): void {
+    const m = this.chores.find((c) => c.chore === chore);
+    if (m) m.waiting = undefined;
+  }
+
+  dropChore(chore: Chore): void {
+    this.chores = this.chores.filter((m) => m.chore !== chore);
+    if (this.craving === chore) this.craving = null;
+  }
+
+  /** The button goes, the avatar gets up and is glad, and a Gem rises over it [S] `QuestDoneForHero` 0x221a698, `ShowRewardGemEffect` 0x221a318. */
+  choreDone(chore: Chore, gems: number): void {
+    this.dropChore(chore);
+    this.notice('glad');
+    const me = this.actors.get(this.localAid);
+    if (!me) return;
+    this.getUp(me);
+    me.dir = 3;
+    this.playAction(this.localAid, 16);
+    this.cb.onAction?.(16, me.dir);
+    if (gems <= 0) return;
+    this.gemShown = { start: performance.now(), gems };
+    soundEngine.playClipSound(25);
+  }
+
+  protected override inUse(o: PlacedObject): { start: number; once: null } | null {
+    const start = this.used.get((o as Partial<RoomObject>).placed?.seq ?? '');
+    return start === undefined ? null : { start, once: null };
+  }
+
+  /** The button belongs to its furniture: who stands before that also stands before the button. */
+  protected override drawAbove(ctx: CanvasRenderingContext2D, root: PlacedObject, now: number): void {
+    if (this.editMode) return;
+    for (const o of this.everything([root as RoomObject])) {
+      const m = this.choreAt(o);
+      const sprite = m && this.sprites.get(o.code, o.dir);
+      if (!m || !sprite) continue;
+      const at = this.iconSpot(o, sprite);
+      const p = this.toScreen(at.px, at.py + 40);
+      m.box = { ...p, r: Math.max(22, 40 * this.scale), o };
+      this.drawAniButton(ctx, this.petSigns, CHORES[m.chore].icon, now, { px: at.px, py: at.py - 200 }, this.scale, undefined, {
+        touchedAt: m.touchedAt,
+        loading: m.waiting === undefined ? undefined : { set: this.petSigns, startedAt: m.waiting },
+      });
+    }
+  }
+
+  /** But a touch reaches it through them. */
+  private touchChores(): void {
+    this.placeChores();
+    for (const m of this.chores) {
+      const { box } = m;
+      if (!box) continue;
+      this.addHitBox(box.x - box.r, box.y - box.r, 2 * box.r, 2 * box.r, () => {
+        if (m.waiting !== undefined) return;
+        m.touchedAt = performance.now();
+        this.doChore(m, box.o);
+      });
+      m.box = undefined;
+    }
+  }
+
+  protected override drawOver(ctx: CanvasRenderingContext2D, actor: IsoActor, now: number): void {
+    if (!actor.isLocal) return;
+    const show = (set: EffectSet, symbol: string, { x, y }: { x: number; y: number }, ms: number, loop: boolean) => {
+      const p = this.toScreen(actor.px + x, actor.py + y);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(this.scale, this.scale);
+      set.draw(ctx, symbol, ms, loop);
+      ctx.restore();
+    };
+    const desire = this.craving && CHORES[this.craving].desire;
+    if (desire) show(this.petSigns, desire.icon, THOUGHT, now, true);
+    if (!this.gemShown) return;
+    const { start, gems } = this.gemShown;
+    show(this.petSigns, '10_gem_get_quest', GEM, now - start, false);
+    if (GEM_PICTURES.includes(gems)) show(this.gemNumbers, `${gems}gem`, GEM, now - start, false);
+  }
+
+  protected override idleState(state: number): number {
+    const desire = this.craving && CHORES[this.craving].desire;
+    const me = this.actors.get(this.localAid);
+    if (!desire || !me) return state;
+    me.dir = me.dir <= 1 ? 0 : 3;
+    return desire.state;
   }
 
   /** The round buttons over pets and their furniture [S] `NaPetStrokeMgr`: 601 call, 602 wait, 603 pat, 604 heart. */
@@ -386,6 +566,7 @@ export class RoomRenderer extends IsoView {
     if (this.editMode) this.drawLifted(ctx);
     else this.drawButtons(ctx, now);
     if (!this.editMode && !this.party) this.drawPetButtons(ctx, now);
+    if (!this.editMode) this.touchChores();
   }
 
   protected override petScene(): Partial<PetScene> {
@@ -494,7 +675,8 @@ export class RoomRenderer extends IsoView {
 
   protected override objectTap(o: PlacedObject): (() => void) | undefined {
     if (this.editMode) return undefined;
-    const baseTap = super.objectTap(o);
+    const chore = this.choreAt(o);
+    const baseTap = chore && chore.waiting === undefined ? () => this.doChore(chore, o as RoomObject) : super.objectTap(o);
     if (isRoomVoiceItem(o.code)) {
       const base = itemAssetBasePath(o.code);
       return () => {

@@ -479,7 +479,7 @@ export class SocialController {
   }
 
   /** Shows a list; a thread left open would hide it on phones. */
-  showTab(tab: 'talks' | 'friends'): void {
+  showTab(tab: SocialSubTab): void {
     this.subTab = tab;
     this.closeThread();
   }

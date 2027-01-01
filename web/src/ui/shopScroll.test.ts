@@ -290,6 +290,7 @@ function makeGameContext(): GameContext {
     onPush: () => () => undefined,
     sceneMusic: () => undefined,
     go: () => undefined,
+    randomGarden: () => undefined,
     visitRoom: () => undefined,
     joinSquare: () => undefined,
     studio: () => undefined,

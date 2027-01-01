@@ -1,3 +1,4 @@
+import { CHORES, CHORE_GLAD_MS, enterRoom, finishChore, type Chore } from '../net/chores';
 import { roomReport } from '../net/safety';
 import { callPet, mainPet, roomPets, touchPet, type RoomPet } from '../net/gameApi';
 import { reportAvatar } from './report';
@@ -39,6 +40,8 @@ import { ChatBar } from './chatBar';
 import { NOT_MAIN_PET, NO_EMOTE_RIDING, art, ask, askToDismount, backButton, badge, choose, errorText, esc, icon, keepFocus, tell } from './dom';
 import { bindHScrollStrip, hscrollChromeHtml, roomEditFillerCount } from './hscroll';
 import { petAdopted, petInfo, petWaiting } from './petPopups';
+import { showQuestComplete } from './questComplete';
+import { showQuestProgress } from './questProgress';
 import { itemArt } from './screens/shop';
 import { shareLink } from './screens/shareLink';
 import { transition } from './transition';
@@ -153,6 +156,8 @@ export class RoomController {
   /** The owner of this room, if they can be given a heart. */
   private heartFor = '';
   private roomMusicPath = '';
+  /** Counts the rooms entered: an answer for one before is late. */
+  private visit = 0;
   private notice: { kind: 'ok' | 'err'; text: string } | null = null;
 
   constructor(deps: RoomControllerDeps) {
@@ -197,8 +202,9 @@ export class RoomController {
           this.party?.sendMove(move);
         },
         onAction: (action, dir) => {
-          this.party?.sendAction(action, dir);
+          if (action !== 19) this.party?.sendAction(action, dir); // others do not see that one [S] `ActionHeroAvatar` 0x1fc14ac
         },
+        onChore: (chore, item) => void this.doChore(chore, item),
         onPetWalk: (move) => this.party?.sendPetMove(move),
         onPetPose: (id, clip, dir) => this.party?.sendPetPose(id, clip, dir),
         onRide: (petId, on) => this.party?.sendPetRide(petId, on),
@@ -222,12 +228,14 @@ export class RoomController {
   }
 
   unmount(): void {
+    this.visit++;
     delete document.body.dataset.roomMode;
     this.roomMusicPath = '';
     soundEngine.setRoomRecord('');
     this.phoneMenuOpen = false;
     this.partyMenuOpen = false;
     this.rejoin = false;
+    this.partyStatus = 'disconnected'; // the room is left as well: nothing of it is to be loaded again
     this.leaveParty();
     this.renderer?.destroy();
     this.renderer = null;
@@ -301,24 +309,69 @@ export class RoomController {
         hostAid === this.selfAid
           ? await fetchMyRoom(floor)
           : await fetchFriendRoom(hostAid, floor);
-      this.hostAid = hostAid;
-      this.hostName = hostAid === this.selfAid ? this.selfName : res.name || 'Avatar';
-      void this.loadHeart(hostAid);
-      this.currentFloor = floor;
-      this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
-      this.savedLayout = cloneLayout(res.roomInfo);
-      this.draftLayout = cloneLayout(res.roomInfo);
-
-      this.syncRoomMusic(this.draftLayout);
-      soundEngine.setSceneBgm(this.isOwner() ? 'myroom' : 'friendroom');
-      this.renderer?.setEditMode(false, null);
-      this.renderer?.setLayout(this.draftLayout, true);
-      this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, hostAid !== this.selfAid);
-      this.renderOverlay();
-      void this.loadPets();
+      this.showRoom(hostAid, floor, res);
     } catch (err) {
       this.setNotice('err', errorText(err));
     }
+  }
+
+  private showRoom(hostAid: string, floor: number, res: { name?: string; ownMaxGroundLevel: string; roomInfo: RoomLayoutData }): void {
+    this.hostAid = hostAid;
+    this.hostName = hostAid === this.selfAid ? this.selfName : res.name || 'Avatar';
+    void this.loadHeart(hostAid);
+    this.currentFloor = floor;
+    this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
+    this.savedLayout = cloneLayout(res.roomInfo);
+    this.draftLayout = cloneLayout(res.roomInfo);
+
+    this.syncRoomMusic(this.draftLayout);
+    soundEngine.setSceneBgm(this.isOwner() ? 'myroom' : 'friendroom');
+    this.renderer?.setEditMode(false, null);
+    this.renderer?.setLayout(this.draftLayout, true);
+    this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, hostAid !== this.selfAid);
+    this.renderOverlay();
+    void this.loadPets();
+    void this.loadChores();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chores and cravings
+  // ---------------------------------------------------------------------------
+
+  /** Every time a room is entered, by oneself, at a party and after Room Deco [S] `NaRoutineLoadMyRoomJson::LoadFinal` 0x22ca74c. */
+  private async loadChores(): Promise<void> {
+    const visit = ++this.visit;
+    this.renderer?.setChores([]);
+    if (!this.hostAid || !this.container) return;
+    const list = await enterRoom(this.hostAid).catch(() => []);
+    if (visit === this.visit && !this.editMode) this.renderer?.setChores(list);
+  }
+
+  /** The avatar is at it: the day's count shows at once, the avatar is glad and the Gems come a second later. */
+  private async doChore(chore: Chore, item: string): Promise<void> {
+    const visit = this.visit;
+    let done;
+    try {
+      done = await finishChore(this.hostAid, item);
+    } catch (err) {
+      if (visit === this.visit) this.renderer?.freeChore(chore);
+      return void (await tell(errorText(err)));
+    }
+    if (!done) {
+      if (visit === this.visit) this.renderer?.dropChore(chore);
+      return;
+    }
+    const { quest } = CHORES[chore];
+    if (quest && this.container && done.count < done.goal) showQuestProgress(this.container, quest.picture, quest.text, done.count, done.goal);
+    if (quest && done.complete > 0) {
+      showQuestComplete(quest.done, done.complete, this.deps.cdnHost());
+      this.deps.onBalanceChanged();
+    }
+    const { gems } = done;
+    setTimeout(() => {
+      if (visit === this.visit) this.renderer?.choreDone(chore, gems);
+      this.deps.onBalanceChanged();
+    }, CHORE_GLAD_MS);
   }
 
   // ---------------------------------------------------------------------------
@@ -331,6 +384,8 @@ export class RoomController {
       this.leaveParty();
     }
     this.editMode = true;
+    this.visit++;
+    this.renderer?.setChores([]);
     this.phoneMenuOpen = false;
     this.partyMenuOpen = false;
     this.editPanel = null;
@@ -397,6 +452,7 @@ export class RoomController {
     this.beforeEdit = null;
     this.renderer?.setEditMode(false, null);
     this.renderOverlay();
+    void this.loadChores();
   }
 
   /** Shows the room as it is now, with the selected thing in hand. */
@@ -627,6 +683,7 @@ export class RoomController {
           this.maxFloors = maxF;
           this.currentFloor = floor;
           this.renderOverlay();
+          void this.loadChores();
         },
         onEnterRefused: (reason) => {
           this.leaveParty();
@@ -783,6 +840,7 @@ export class RoomController {
   }
 
   private leaveParty(): void {
+    if (this.partyStatus === 'live') void this.loadChores();
     this.party?.disconnect(true);
     this.party = null;
     this.partyStatus = 'disconnected';
@@ -882,17 +940,7 @@ export class RoomController {
         return;
       }
       soundEngine.playSfx('visit');
-      this.hostAid = res.hostAvatarId;
-      this.hostName = res.name || 'Avatar';
-      this.currentFloor = 1;
-      this.maxFloors = maxFloorNumber(res.ownMaxGroundLevel);
-      this.savedLayout = cloneLayout(res.roomInfo);
-      this.draftLayout = cloneLayout(res.roomInfo);
-      this.syncRoomMusic(this.draftLayout);
-      soundEngine.setSceneBgm('friendroom');
-      this.renderer?.setLayout(this.draftLayout, true);
-      this.renderer?.setLocalActor(this.selfAid, this.selfName, this.selfAppearance, true);
-      this.renderOverlay();
+      this.showRoom(res.hostAvatarId, 1, res);
     } catch (err) {
       this.setNotice('err', errorText(err));
     }

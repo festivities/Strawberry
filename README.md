@@ -136,6 +136,7 @@ What a feature offers in detail (shops, prices, quests, Squares, events) depends
 <summary><b>Daily things</b></summary>
 
 - Quests, requests and episodes, the daily gifts, events and login popups.
+- Room chores: cleaning, watering and what your avatar craves, in your own room and in others'.
 - **Treasure World**, the dice board game, with its seasons and rewards.
 
 </details>

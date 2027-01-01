@@ -10,6 +10,7 @@ import {
   decodePng,
   interiorFootprint,
   interiorCorner,
+  interiorIcon,
   interiorOrigin,
   interiorSeat,
   type InteriorAni,
@@ -454,14 +455,18 @@ export abstract class IsoView {
   protected drawOnTop(_ctx: CanvasRenderingContext2D, _o: PlacedObject, _s: InteriorSprite): void {}
   /** What hangs over a thing that lies on the ground: people walk over the thing, but before and behind this. */
   protected drawAbove(_ctx: CanvasRenderingContext2D, _o: PlacedObject, _now: number): void {}
-  /** Since when the object plays its second animation, if it does; `once` stays on the last frame. */
-  protected inUse(_o: PlacedObject): { start: number; once: boolean } | null {
+  /** Since when the object plays its second animation, if it does; `once` stays on the last frame, null goes by the item's file. */
+  protected inUse(_o: PlacedObject): { start: number; once: boolean | null } | null {
     return null;
   }
   /** What a tap on this object does: a chair is sat on, scenery does nothing. */
   protected objectTap(o: PlacedObject): (() => void) | undefined {
     return this.sprites.get(o.code, o.dir)?.info.seat ? () => this.sitOn(o) : undefined;
   }
+  /** The player has sat down on something. */
+  protected onSat(_o: PlacedObject): void {}
+  /** Drawn with an avatar, over it. */
+  protected drawOver(_ctx: CanvasRenderingContext2D, _actor: IsoActor, _now: number): void {}
   /** Things of the scene that move about like avatars, drawn in their depth order. */
   protected movers(_now: number): Array<WorldPoint & { draw: () => void }> {
     return [];
@@ -626,6 +631,11 @@ export abstract class IsoView {
     if (!this.brains.has(aid)) this.brains.set(aid, new NpcBrain(kind, this.body(aid)));
   }
 
+  /** From now on a player moves it. */
+  protected handOver(aid: string): void {
+    this.brains.delete(aid);
+  }
+
   protected isNpc(aid: string): boolean {
     return this.brains.has(aid);
   }
@@ -664,7 +674,36 @@ export abstract class IsoView {
     return best;
   }
 
-  private getUp(actor: IsoActor): void {
+  /** The free tile beside an object that is closest to `from` [S] `FindInteractionTriggerTile` 0x29f9f3c, `GetActorMovePathInfo` 0x194dd38. */
+  protected beside(o: PlacedObject, from: WorldPoint, but?: WorldPoint | null): WorldPoint | null {
+    const info = this.sprites.get(o.code, o.dir)?.info;
+    if (!info) return null;
+    const { w, h } = interiorFootprint(info, o.dir);
+    const blocked = this.blockedNow();
+    const me = this.pxTile(from.px, from.py);
+    const not = but && this.pxTile(but.px, but.py);
+    let best: TileCoord | null = null;
+    let far = Infinity;
+    for (let y = o.ty; y < o.ty + h; y++) {
+      for (let x = o.tx; x < o.tx + w; x++) {
+        for (const [tx, ty] of [[x + 1, y], [x, y - 1], [x - 1, y], [x, y + 1]]) {
+          if (tx < 0 || ty < 0 || tx >= this.mapSize || ty >= this.mapSize || blocked.has(tileKey(tx, ty))) continue;
+          if (not && Math.round(not.tx) === tx && Math.round(not.ty) === ty) continue;
+          const d = Math.hypot(tx - me.tx, ty - me.ty);
+          if (d < far) [best, far] = [{ tx, ty }, d];
+        }
+      }
+    }
+    return best && this.tilePx(best.tx, best.ty);
+  }
+
+  /** Where a button over an object stands. */
+  protected iconSpot(o: PlacedObject, s: InteriorSprite): WorldPoint {
+    const c = this.centre(o);
+    return interiorIcon(s.info, o.dir, s.layers.map((l) => l.img.naturalHeight), c.px, c.py);
+  }
+
+  protected getUp(actor: IsoActor): void {
     if (actor.seat) Object.assign(actor, actor.seat.up);
     Object.assign(actor, { seat: undefined, pose: null, action: null, route: [], onArrive: undefined });
   }
@@ -749,6 +788,11 @@ export abstract class IsoView {
   /** Whether the local hero may trigger 40 s random-idle animations in this scene state. */
   protected allowRandomIdle(): boolean {
     return true;
+  }
+
+  /** The state that idle really shows. */
+  protected idleState(state: number): number {
+    return state;
   }
 
   /** Called when the local hero starts a random-idle animation (`AvActorManager::BeginStateAction` 0x29d22cc). */
@@ -950,8 +994,9 @@ export abstract class IsoView {
     const mount = this.pets.mount(actor.aid)?.code ?? '';
     if (actor.isLocal && !this.mapLoading) {
       const heroIdle = !mount && actor.route.length === 0 && !actor.action && !actor.pose && this.allowRandomIdle();
-      const idleState = heroRandomIdle.step(now, heroIdle);
-      if (idleState !== null) {
+      const beat = heroRandomIdle.step(now, heroIdle);
+      if (beat !== null) {
+        const idleState = this.idleState(beat);
         this.playAction(actor.aid, idleState, now);
         this.onHeroRandomIdle(idleState, actor.dir);
       }
@@ -1251,7 +1296,9 @@ export abstract class IsoView {
     if (!seat) return;
     this.walkTo(seat, () => {
       const me = this.actors.get(this.localAid);
-      if (me && !this.blockedByRide()) this.sit(me, o, seat);
+      if (!me || this.blockedByRide()) return;
+      this.sit(me, o, seat);
+      this.onSat(o);
     }, seat);
   }
 
@@ -1364,7 +1411,8 @@ export abstract class IsoView {
     const time = (a: InteriorAni) => {
       if (!use || !plays.includes(a)) return performance.now();
       const ms = performance.now() - use.start;
-      return use.once ? Math.min(ms, Math.max(0, sprite.effects!.duration(a.symbol) - 1)) : ms;
+      const passes = use.once === null ? a.times : Number(use.once);
+      return passes ? Math.min(ms, Math.max(0, passes * sprite.effects!.duration(a.symbol) - 1)) : ms;
     };
     // The item's own looping animations [S] `ArtsIn::CInObject::UpdateAnimationDir` 0x29f036c.
     const animate = (depth: number) => {
@@ -1393,7 +1441,8 @@ export abstract class IsoView {
     let x1 = -Infinity;
     let y1 = -Infinity;
     // Until its animation is loaded, the still picture stands in.
-    const replaced = sprite.info.replaced && sprite.info.anis.some((a) => a.dir === o.dir && sprite.effects?.duration(a.symbol));
+    const plain = (list: InteriorAni[]) => !list.some((a) => a.dir === o.dir && sprite.effects?.duration(a.symbol));
+    const replaced = (sprite.info.replaced && !plain(anis)) || (use !== null && sprite.info.hides && !plain(plays));
     const drawn: DrawnLayer[] = [];
     for (const layer of sprite.layers) {
       const at = interiorOrigin(sprite.info, o.dir, layer.layer, c.px, c.py);
@@ -1671,6 +1720,7 @@ export abstract class IsoView {
     this.avatars.draw(ctx, now, p.x, p.y + lift, s);
     const end = this.avatars.poleEnd;
     actor.poleEnd = end && { x: end.x / this.dpr, y: end.y / this.dpr };
+    this.drawOver(ctx, actor, now);
     if (!actor.isLocal) {
       this.addHitBox(p.x - 45 * s, p.y - h, 90 * s, h, () => this.onActorTap(actor));
     }

@@ -26,10 +26,12 @@ export interface GameContext {
   sceneMusic(): void;
   go(tab: 'garden' | 'dressup' | 'dm' | 'room' | 'square'): void;
   visitRoom(aid: string): void;
+  /** Into some stranger's Garden, as the Warp Hole does. */
+  randomGarden(): void;
   /** Follows a friend's invitation into their Square. */
   joinSquare(aid: string): void;
   studio(mode: 'closet' | 'fashion' | 'faceshop' | 'dye'): void;
-  friends(tab: 'talks' | 'friends'): void;
+  friends(tab: 'talks' | 'friends' | 'find'): void;
   profile(aid: string): void;
   chatWith(aid: string): void;
   editProfile(): void;
