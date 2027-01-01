@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01 (`80af9d0` is live: room chores and cravings. Cherry's Tips 1:1, `ui/cherrysTips.ts`, is done and passed the gate; it waits for the owner's word to commit and deploy).
+Last revision: 2027-01-01, 16:00 (`b9702e1` is live: Cherry's Tips 1:1; nothing waits for a deploy).
 
 ---
 
@@ -104,7 +104,8 @@ When the user moves to a new conversation with zero prior context, the outgoing 
   - **The MENU's cells are a live document** (`70d56d3`): the list is asked for at every opening, so nothing to do there. The operator can now put any link type in; `addfriends`, `profileedit` and `randomGarden` had a screen here but no link, and have one now. Left at "Coming soon.": `otherRoom`, `invitation`, `subMoreGame`, `roompartyInvite`, `viplounge`.
   - **`prices`, `gacha`, `news`, `popups`, `squares` are live documents** (`2755caa`): nothing to do. Shop tabs kept for the day are dropped when Cherry answers 61003.
   - The Hearts quest has another picture: it comes from Cherry.
-- **Live as `80af9d0`** since 2027-01-01 15:35:43 (owner's go; Cherry untouched). Checked from outside: page, script and styles (byte for byte the gated build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists` and `POST /api/social/room`. The host lost about 41 % of its CPU time to others before the deploy.
+- **Live as `b9702e1`** since 2027-01-01 15:55:57 (owner's go; Cherry untouched): Cherry's Tips 1:1. Checked from outside: page, script and styles (byte for byte the gated build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists`, the tip list and all its pictures.
+- Before it, `80af9d0` since 2027-01-01 15:35:43 (owner's go; Cherry untouched). Checked from outside: page, script and styles (byte for byte the gated build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists` and `POST /api/social/room`. The host lost about 41 % of its CPU time to others before the deploy.
 - **Built** (REFERENCE, last section):
   - Chores: buttons on the furniture, the thought over the avatar with its own idle, the way, the work, the card, the Gem, the "QUEST COMPLETE" popup; in the own room, in others', at parties, after Room Deco.
   - The same popup takes the place of a plain message at the twentieth high five in Squares.
