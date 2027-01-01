@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01, 15:40 (room chores after Cherry `bddae1d` built and tried in the lab; not committed, not deployed; `5d12341` is live).
+Last revision: 2027-01-01, 15:45 (`80af9d0` is live: room chores and cravings; nothing waits for a deploy).
 
 ---
 
@@ -99,17 +99,17 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 
 - Git verified: `082ce5c` = `origin/main`, clean at the start; the archive folder is ignored. Cherry only read (its 11 "modified" files are line endings).
 - **What Cherry changed, and what it means here:**
-  - **Room chores and cravings** (`7b33df1`, `a52e3db`, `377adda`, `bddae1d`; live there since 04:42): built here, see below. Until Strawberry is deployed, web players see no chores, though their quest list already names both.
+  - **Room chores and cravings** (`7b33df1`, `a52e3db`, `377adda`, `bddae1d`; live there since 04:42): built here, see below.
   - **The MENU's cells are a live document** (`70d56d3`): the list is asked for at every opening, so nothing to do there. The operator can now put any link type in; `addfriends`, `profileedit` and `randomGarden` had a screen here but no link, and have one now. Left at "Coming soon.": `otherRoom`, `invitation`, `subMoreGame`, `roompartyInvite`, `viplounge`.
   - **`prices`, `gacha`, `news`, `popups`, `squares` are live documents** (`2755caa`): nothing to do. Shop tabs kept for the day are dropped when Cherry answers 61003.
   - The Hearts quest has another picture: it comes from Cherry.
-- **Built, not committed, not deployed** (REFERENCE, last section):
+- **Live as `80af9d0`** since 2027-01-01 15:35:43 (owner's go; Cherry untouched). Checked from outside: page, script and styles (byte for byte the gated build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists` and `POST /api/social/room`. The host lost about 41 % of its CPU time to others before the deploy.
+- **Built** (REFERENCE, last section):
   - Chores: buttons on the furniture, the thought over the avatar with its own idle, the way, the work, the card, the Gem, the "QUEST COMPLETE" popup; in the own room, in others', at parties, after Room Deco.
   - The same popup takes the place of a plain message at the twentieth high five in Squares.
   - 696 ornaments play their own animation when they are cleaned.
 - **Found and mended on the way:** at a party, a visitor's screen let the computer go on steering the room's owner, so they wandered about; a random room showed neither its owner nor their Heart button nor pets.
 - **Gate green** (266 Vitest tests, Go race tests, Linux build). **`[V]` in the lab** against Cherry `2254987`, headless Chrome, phone and desktop, human and animal: all six chores, the popup to its end, a friend's room with its owner, a party seen from both sides, a failed answer, Room Deco, the three MENU links, a Square.
-- **For a deploy:** Cherry first is not needed (it is live); no new art on the server (the clips and pictures answer 200 there, checked 15:20).
 - **Not tested:** the live site signed in, a real phone, an app player at the same party, sounds by ear, the popup's Escape key, the high five popup at 20 (same code as the chores').
 - **Lab:** `lab-chores.ps1` runs `cherry-chores.exe` on `data-chores`; `tools\examples\choredoc.mjs <goal> <cravings a day>` and `menudoc.mjs all` publish documents live; `ch4.mjs` furnishes a room in the test page only. charlotte's tabs stay hidden, so the sign-in does not get on there: use the headless browsers of `tools\README.txt`.
 
