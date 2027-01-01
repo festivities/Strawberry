@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01, 16:00 (`b9702e1` is live: Cherry's Tips 1:1; nothing waits for a deploy).
+Last revision: 2027-01-01, 16:10 (`b9702e1` is live; handoff initiated, nothing open).
 
 ---
 
@@ -10,7 +10,7 @@ Last revision: 2027-01-01, 16:00 (`b9702e1` is live: Cherry's Tips 1:1; nothing 
 
 When the user moves to a new conversation with zero prior context, the outgoing agent MUST record a self-sufficient **HANDOFF INITIATED** block at the top of this file, and the receiving agent MUST append **HANDOFF ACCEPTED** (dated, with Git verification and any corrections) after loading context. Move accepted older pairs verbatim into [HISTORY.md](HISTORY.md).
 
-### HANDOFF INITIATED — 2027-01-01, 01:55 (`5d12341` live and quiet; the New Year event is winding down)
+### HANDOFF INITIATED — 2027-01-01, 16:10 (`b9702e1` live; nothing open)
 
 **Resume here.**
 1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
@@ -18,21 +18,16 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below this block, then ask the owner what is next. Nothing is broken and nothing waits for a deploy.
 
 **Where things stand.**
-- **Live: `5d12341`** since 2026-12-31 22:52:21; `main` is ahead by documents only. At 01:51 the page, `/api/health` and `/api/bootstrap` answered 200, and the page named that build's script and styles. Where it runs and how to update it: private memory (`production-deployment`), never this repository.
-- **Gate:** passed in full on that code (59 files / 261 Vitest tests); only documents changed since.
-- **New Year event.** Tokyo, Taipei and Bangkok went out on time on live Cherry (its PLAN, 01:20). At about 01:50 the owner said the event is pretty much over and that they are **reverting everything back**, as there are not many Western players. They did not name the settings; Cherry's PLAN lists two as temporary: only LINE City in the Square list (`listed_squares`) and a room cap of 60 (`square.room-cap`, default 20). Ask before assuming which are back.
-  - **This is the owner's work on Cherry. Revert nothing here:** the countdown code stays for the next New Year and sleeps without the event.
-  - **No change needed here for it `[S]`:** the Square list comes from `rc_themelist_res`, the map from the room entry, the room cap from the player list (`handlePlayerList`), the billboard from the NPC's `TellusEventID`.
-  - If the countdown stays on, New York runs at 13:00 on 2027-01-01 (+08:00), and the billboard then says "HAPPY NEW YEAR! 2027" until the New Year map ends (Cherry's season, up to 01-05). Do not restart Strawberry within 5 minutes of 13:00.
-  - If the countdown is switched off while that map is still in use, the billboard stays dark: not a fault of Strawberry.
+- **Live: `b9702e1`** since 2027-01-01 15:55:57; `main` is ahead by documents only. Checked from outside after the deploy: page, script and styles (byte for byte the local build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists`, the tip list and all pictures of its screen. Where it runs and how to update it: private memory (`production-deployment`), never this repository.
+- **Gate:** passed in full on that code (61 files / 269 Vitest tests, Go race tests, Linux build, check-repo); only documents changed since.
+- **Cherry is followed up to its `2254987`.** When the owner asks to follow it again, start with `git log 2254987..` there. Its "modified" files in the working copy are line endings, not work in progress.
 - **Cherry, facts to keep:** `X-Strawberry` (`internal/bridge/tag.go`) and the `127.77.0.x` addresses (`internal/bridge/upstream.go`) stay as they are; if either has to change, tell the owner first. Shared links (`links.web-url`) are live since 2026-12-29, not confirmed on a phone. Its database and logs need the owner's permission each session.
-- **Lab:** stopped. `cherry-new.exe` there is a build of Cherry `9409d82`; its `countdown.json` is removed. Four Square list icons are missing in the lab's bucket (404 there, not live).
+- **New Year event:** the owner was taking it back on Cherry in the night to 2027-01-01. The countdown code stays here for the next New Year and sleeps without the event; revert nothing.
 - **Players who reported faults** and drafted texts live in private memory (`player-reports`); the owner writes to them.
 
-**Done in the outgoing session** (details: [HISTORY.md](HISTORY.md), pair "New Year Countdown → `5d12341`"; protocol: [REFERENCE.md](REFERENCE.md), last section):
-- The countdown follows Cherry `ec03b97`: the event rides on the race pole's NPC, the timers always go on billboard `122003358` (`world/countdown.ts`).
-- Taps near the race pole, the Ride Point shop and the ball no longer open a shop unless a bubble shows (`opens()` in `world/squareRenderer.ts`).
-- Watched in the lab through the real Tokyo midnight, then deployed with the owner's go.
+**Done in the outgoing session** (details: [HISTORY.md](HISTORY.md), pair "`5d12341` → `b9702e1`"; findings: [REFERENCE.md](REFERENCE.md), last two sections):
+- `80af9d0`: room chores and cravings with the "QUEST COMPLETE" popup, three more MENU links, two faults in visited rooms and parties.
+- `b9702e1`: Cherry's Tips 1:1 (`ui/cherrysTips.ts`), after the owner saw that it did not look like the original. A tap on a tip says "Network Error.", as the original does for a tip without a link.
 
 **What recent sessions taught:**
 - The owner wants 1:1 **recursively**: when one screen is touched, compare everything reachable from it, fix it all, report once.
@@ -44,6 +39,10 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - In headless/background Charlotte tabs (`document.visibilityState === 'hidden'`), `requestAnimationFrame` pauses and `HTMLDialogElement.close()` can defer the `close` event; resolve dialog promises inside the `submit`/`cancel` handler (as in `ask()`, `choose()`, and `showSavedNextPopup()`) and pump `rAF` gently when capturing canvas screenshots. Always check `charlotte_tabs` before calling `charlotte_reload` / `charlotte_evaluate` so any live owner tab is never mutated.
 - On VPS deploys, the server update script does not have `+x`; run it detached via `sh` with output redirected to a log file (exact path and flags live in private memory `production-deployment`).
 - Keep commands short, never search Cherry's `.opencode` folder with `grep -r`, and always copy `%TEMP%\opencode\cherry\libgame.so.i64` to `%TEMP%\opencode\strawberry\ida\libgame-<job>.i64`, close via `ida-mcp`, and delete the copy when done.
+- `CommonUtilFN::SetString(int)` takes one off the string number; `NaMessageBox(int)` and `tableIdx` in a `.plist` do not.
+- `button:disabled` is half transparent everywhere (`styles.css`); a disabled button that carries a picture needs its own `opacity: 1`.
+- The lab's asset folder is complete, the live one is not: pictures of the interface come from Cherry there. Ask the live site for each new file by a plain GET before a deploy.
+- In Git Bash, never start `python` with a bare `-` and no input, and run long checks side by side (the owner asked for quick commands).
 
 **Waiting for an answer from outside:**
 - The owner and reporting player are verifying `1c7a112` (1:1 profile picture capture with oversized accessories/white hair/animal avatars) and `3842bfe` / `88b27fb` / `ac03eb4` (1:1 Fashion Shop mobile/desktop UI, item names on select & tile shops, `Common_popup.plist` confirmation dialogs, mobile Fashion Shop search & QoL vertical scrollbar, Closet Stylings avatars, High Five overlay, 1:1 DM unclipped live avatars, Enter-to-chat, Circles UI, Garden sign-in animation, unsaved leave prompts, Mailbox bubble, hero random idles, Room Save Slot thumbnails) and earlier `ad42008` / `5166e02` / `84bb096` / `769716b` live, as well as Room Deco, Closet, ChatBar, the Face Shop, and News taps on a real phone. So far only emulated touch has tried them.
@@ -51,7 +50,8 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - A browser player and an app player in one Square, Garden or Room Party: never watched live together; a high five, random idle broadcast, or cross-viewed room save slot thumbnail between the two would settle it.
 
 **Not tested:**
-- Cherry's Tips on a real phone and its sounds by ear; a tip with a picture from a foreign host (lab: periods and a picture of our own, by a patched answer).
+- Room chores and cravings, and the "QUEST COMPLETE" popup: the live site signed in, a real phone, an app player at the same party, sounds by ear, the popup's Escape key, the popup at the twentieth high five in a Square (same code).
+- Cherry's Tips signed in on the live site, on a real phone and its sounds by ear; a tip with a picture from a foreign host (lab: periods and a picture of our own, by a patched answer).
 - LINE City New Year Countdown signed in on the live site, on a real phone (iPhone/iPad Safari with the Ogg Vorbis WASM fallback, Android Chrome), and its sounds by ear.
 - Live signed-in verification of `1c7a112` on production with the reporting player's exact 14-item outfit (never sign in or mutate live accounts without approval), and real physical iPhone/iPad Safari and Android Chrome devices (verified `[V]` in isolated local lab across Human, Animal, and wide aura-backdrop + white-hair outfits on mobile `390×844` and desktop `1440×900`, plus Go & Vitest unit tests).
 - Live signed-in verification of `3842bfe` on production (never sign in live without approval); real physical iOS Safari / Android Chrome soft keyboards & touch-dragging the vertical QoL scrollbar (verified via emulated mobile viewport + synthetic IME events + unit tests in `unsavedAndUx.test.ts` and `hscroll.test.ts`), and a live 20,000+ item production Fashion Shop catalog search (chunking at 5,000 codes verified via unit test over 10,123 codes in `itemNames.test.ts` and against the local lab catalog).
@@ -64,13 +64,16 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - On a real phone: copying and the share sheet, the camera of the Diary, the sliding Diary head, the bubble over the pad.
 - An animal wearing several accessories; "Pin !" from the Profile tab.
 - An app player looking at a room with things stacked on the web; sounds by ear; the friend request button in the bell list; the update script's rollback path.
-- The high five's QUEST COMPLETE at 20, the owner's or butler's company at the pond and the tree, and the owner's reaction to petting (`npcBrain.test.ts` covers their logic).
+- The owner's or butler's company at the pond and the tree, and the owner's reaction to petting (`npcBrain.test.ts` covers their logic).
 - Android, iPad, Mac, Firefox and Edge on real devices; landscape phones, which get the wide layout.
 - Search in the Pets, Sets, Gifts and Colorant shops; the Circle's loading page live; coming back after a one-minute phone lock on a real iPhone.
 
 **Known differences, on purpose:** LINE Camera answers "This feature is not offered."; pinch zoom of the photo page follows the fingers instead of going in steps (owner: ignore); the original's pull-down to refresh in lists is not there; the Footprints List shows its Heart button always, the original only while a Heart can be given. The Face Shop opens on its Sets tab as in the app, which is empty while Cherry lists no sets; buying a set is not built.
 
 **Seen on the way, not asked for. Offer, do not just do:**
+- MENU → Event is still drawn as the plain list Cherry's Tips had (`eventScreen` in `ui/screens/menu.ts`). It has not been compared with the original's code; As far as we know Cherry's list is still empty.
+- A tip whose `linkType` is `event` would open a web page in the original; not built, as Cherry never sends one.
+- The host lost about 41 % of its CPU time to others on 2027-01-01 at 15:30 as well.
 - 2026-12-31, 21:50 to 23:00: the VPS lost 38 to 50 % of its CPU time to other machines on the same host (`sar`, `%steal`), before and after the deploy alike; `/api/health` took 0.1 to 2 s on the server itself. The many `context canceled` lines in Strawberry's log are browsers that dropped requests, in bursts under the build before, too. The owner knows the host's CPU limit and does not want to write to the provider for now (Cherry's PLAN).
 - Live, nine hours of web traffic on 2026-12-28/29 had 63 answers 400 on `purchase/gacha/multi` that nobody has looked into. Cherry's log needs the owner's permission again.
 - A sideways swipe where a list ends can trigger the browser's back gesture; the Face Shop cancels it in `touchmove` (`ui/faceShop.ts`), other sideways lists (such as Room Deco's drawer) are not checked.
@@ -88,32 +91,13 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Check from outside (unauthenticated GETs only): page, script/CSS bundles, `/api/health`, `/api/bootstrap`, `/v4/popup/isExists` (401), and the preview picture.
 4. Only Strawberry restarts, for about a second. Never change or restart Cherry.
 
-**Lab.** In `%TEMP%\opencode\strawberry\`, each in its own background shell: `pwsh -NoProfile -File lab.ps1` (Cherry), then `bridge.ps1` (page at `127.0.0.1:18088`). `npm --prefix web run build` updates the page at once; for Go changes stop the bridge and rebuild `strawberry.exe` there. `bridge-wifi.ps1 -Address <Wi-Fi address>` is for the owner's phone, only when they ask.
-- Players: `strawberry` = Berry 10, `peach` = Peach 11, `mint` = Mint 12 (plus lab test accounts `OwnerTwo` 17 / `WithPhotoVis` 18 created in `cherry-lab\data`). One login per account.
-- `tools\README.txt` there: two scripted browsers side by side, scenes without a server, screenshots. `tools\tree.mjs <File>` prints a layout (omit `.plist`); `node layout.mjs bucket/static/ui/<File>.plist` prints anchors/positions/pictures; `str.py <id or words>` prints original strings (`PYTHONIOENCODING=utf-8 python -I -X utf8 str.py ...`).
-- Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started.
-- `foxy` is an animal account; its page is `localhost:18088`. `POST 127.0.0.1:28099/admin/grant` grants currencies/tickets.
-- New Year countdown: this Cherry reads `countdown.json` only when it starts. `tools\ny_cfg.mjs <seconds until Tokyo midnight>` writes it (0 removes it), then start `lab.ps1` and run `ny_run.mjs`; `ny_verify.mjs` and `ny_live.mjs` still expect a hot reload. `lab_stop.sh` stops the lab's Cherry alone.
-- For shared links use `lab-links.ps1` (`cherry-links.exe` / `data-links`).
-
-### HANDOFF ACCEPTED — 2027-01-01, 15:40 (Strawberry follows Cherry `7d3294e` to `2254987`)
-
-- Git verified: `082ce5c` = `origin/main`, clean at the start; the archive folder is ignored. Cherry only read (its 11 "modified" files are line endings).
-- **What Cherry changed, and what it means here:**
-  - **Room chores and cravings** (`7b33df1`, `a52e3db`, `377adda`, `bddae1d`; live there since 04:42): built here, see below.
-  - **The MENU's cells are a live document** (`70d56d3`): the list is asked for at every opening, so nothing to do there. The operator can now put any link type in; `addfriends`, `profileedit` and `randomGarden` had a screen here but no link, and have one now. Left at "Coming soon.": `otherRoom`, `invitation`, `subMoreGame`, `roompartyInvite`, `viplounge`.
-  - **`prices`, `gacha`, `news`, `popups`, `squares` are live documents** (`2755caa`): nothing to do. Shop tabs kept for the day are dropped when Cherry answers 61003.
-  - The Hearts quest has another picture: it comes from Cherry.
-- **Live as `b9702e1`** since 2027-01-01 15:55:57 (owner's go; Cherry untouched): Cherry's Tips 1:1. Checked from outside: page, script and styles (byte for byte the gated build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists`, the tip list and all its pictures.
-- Before it, `80af9d0` since 2027-01-01 15:35:43 (owner's go; Cherry untouched). Checked from outside: page, script and styles (byte for byte the gated build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists` and `POST /api/social/room`. The host lost about 41 % of its CPU time to others before the deploy.
-- **Built** (REFERENCE, last section):
-  - Chores: buttons on the furniture, the thought over the avatar with its own idle, the way, the work, the card, the Gem, the "QUEST COMPLETE" popup; in the own room, in others', at parties, after Room Deco.
-  - The same popup takes the place of a plain message at the twentieth high five in Squares.
-  - 696 ornaments play their own animation when they are cleaned.
-- **Found and mended on the way:** at a party, a visitor's screen let the computer go on steering the room's owner, so they wandered about; a random room showed neither its owner nor their Heart button nor pets.
-- **Gate green** (266 Vitest tests, Go race tests, Linux build). **`[V]` in the lab** against Cherry `2254987`, headless Chrome, phone and desktop, human and animal: all six chores, the popup to its end, a friend's room with its owner, a party seen from both sides, a failed answer, Room Deco, the three MENU links, a Square.
-- **Not tested:** the live site signed in, a real phone, an app player at the same party, sounds by ear, the popup's Escape key, the high five popup at 20 (same code as the chores').
-- **Lab:** `lab-chores.ps1` runs `cherry-chores.exe` on `data-chores`; `tools\examples\choredoc.mjs <goal> <cravings a day>` and `menudoc.mjs all` publish documents live; `ch4.mjs` furnishes a room in the test page only. charlotte's tabs stay hidden, so the sign-in does not get on there: use the headless browsers of `tools\README.txt`.
+**Lab.** All stopped, no port in use. In `%TEMP%\opencode\strawberry\`, each in its own background shell: `pwsh -NoProfile -File lab-chores.ps1` (the newest Cherry there, `2254987`, on `data-chores`), then `bridge.ps1` (page at `127.0.0.1:18088`). `npm --prefix web run build` updates the page at once; for Go changes stop the bridge and rebuild `strawberry.exe` there. `bridge-wifi.ps1 -Address <Wi-Fi address>` is for the owner's phone, only when they ask.
+- **Browsers:** charlotte's tabs stay hidden, so the sign-in does not get on there. Use the headless browsers of `tools\README.txt` (ports 9333 and 9334): `PORT=9333 timeout 50 node b.mjs $PWD/examples/<x>.mjs`, `W=1440 H=900` for a desktop; examples import `relib.mjs`. `tips.mjs` shows Cherry's Tips, with a made-up answer in `FAKE`; `strip2.py m.png <height> a b c` puts shots side by side.
+- **Players:** `strawberry` = Berry 10, `peach` = Peach 11, `mint` = Mint 12, `foxy` is an animal. One login per account; `localhost:18088` keeps a second login apart. `POST 127.0.0.1:28099/admin/grant` grants currencies and tickets.
+- **Documents:** `tools\examples\choredoc.mjs <goal> <cravings a day>` and `menudoc.mjs all` publish live; `ch4.mjs` furnishes a room in the test page only; `cherrytips.json` is read only at the start.
+- **Layouts and words:** `node tools/tree.mjs <File>` (omit `.plist`) prints a layout, `node layout.mjs bucket/static/ui/<File>.plist` its anchors and pictures, `PYTHONIOENCODING=utf-8 python -I -X utf8 str.py <id or words>` the original's strings.
+- **Older labs:** `lab.ps1` (`cherry-new.exe`, Cherry `9409d82`; for the countdown `tools\ny_cfg.mjs <seconds until Tokyo midnight>` before the start, then `ny_run.mjs`), `lab-links.ps1` for shared links. Four Square list icons are missing in the bucket (404 there, not live).
+- Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started. The IDA copies of this session are closed and deleted.
 
 ---
 
@@ -136,7 +120,7 @@ Feature parity with the app is reached for everything Cherry offers, apart from 
 | **Shops, games of chance** | All shops of Cherry's list with search, asc/desc sort, scroll preservation, and 06:00 JST tab caching, Recycle, Gacha, both spins | `net/shopCache.ts`, `ui/screens/{shop,sell,spin}.ts` |
 | **Social** | Friends, 1:1 chat with live avatars, Lounge, Diary, links to a Diary or room (`net/sharedLink.ts`, `ui/screens/shareLink.ts`), Circle and its room, What's NEW (feed and bell), Mailbox, profile, reports and blocking | `ui/{socialView,profilePopup,report}.ts`, `ui/screens/{news,diary,diaryWrite,diaryProfile,guestbook,shareCard,photo,circle,circleRoom,lounge,profile}.ts` |
 | **Settings** | 1:1 7-group Settings, Profile (GMT+9 birthday, Avatar Code, Background, Logout), asset/currency summaries (no paid charge buttons), Privacy/Diary/Global, Manage Friends, Notifications, Do Not Disturb, Manage Storage (Cache API clear), Delete Avatar | `ui/screens/settings.ts`, `net/cache.ts` |
-| **Daily** | Quests, attendance, login popups, Avatar Birthday, Treasure World | `ui/screens/{quest,treasure}.ts` |
+| **Daily** | Quests, attendance, login popups, Avatar Birthday, Treasure World, Cherry's Tips | `ui/screens/{quest,treasure}.ts`, `ui/cherrysTips.ts` |
 | **Phone** | `<= 600px`: the original's own 320-point layouts; wider windows keep a dock | `ui/dom.ts` `PHONE_QUERY`, `styles.css` |
 | **Site** | Name, link preview, start screen, limits for each visitor, marks in Cherry's log | `internal/bridge/{server,ratelimit,upstream,tag}.go` |
 
@@ -168,6 +152,8 @@ Measured: 150 walking players = at most 92 MB and about 12 % of one core for the
 **Not possible with Cherry as it is:** pets beside the avatar in the profile (`petProfiles` is always empty); the Workshop shop; recycling Garden parts (no request for it); which bait is in use, except right after choosing it; the state of an angler for someone who enters the Square later; the butler's own idle actions (`ButlerAction` is not sent); the Boss Raid's combo counter (`ComboApproxMs` 0) and refill of tries (`reset_gems` 0, written, untested).
 
 **No original found:** sticker art of Lounge Chat and Circles (`ls_<set>_<n>`); a received sticker reads "Sticker".
+
+**MENU links that answer "Coming soon."** if the operator puts them in: `otherRoom`, `invitation`, `subMoreGame`, `roompartyInvite`, `viplounge`.
 
 **Not built:** the own animation of 54 chairs that carry the sitting avatar along (REFERENCE, "Room chores"), non-New-Year Square parade music, the souvenir photo of the Boss Raid, changing the pole in its waiting room.
 
