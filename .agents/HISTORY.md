@@ -1156,3 +1156,28 @@ Verified `main` = `origin/main` (`b0014f2`), clean working tree, `.opencode/line
 - **Gate green** (266 Vitest tests, Go race tests, Linux build). **`[V]` in the lab** against Cherry `2254987`, headless Chrome, phone and desktop, human and animal: all six chores, the popup to its end, a friend's room with its owner, a party seen from both sides, a failed answer, Room Deco, the three MENU links, a Square.
 - **Not tested:** the live site signed in, a real phone, an app player at the same party, sounds by ear, the popup's Escape key, the high five popup at 20 (same code as the chores').
 - **Lab:** `lab-chores.ps1` runs `cherry-chores.exe` on `data-chores`; `tools\examples\choredoc.mjs <goal> <cravings a day>` and `menudoc.mjs all` publish documents live; `ch4.mjs` furnishes a room in the test page only. charlotte's tabs stay hidden, so the sign-in does not get on there: use the headless browsers of `tools\README.txt`.
+
+---
+
+## Archived Handoff Pair — 2027-01-01 to 2027-01-02 (`b9702e1` → `f5bae2e`)
+
+### HANDOFF INITIATED — 2027-01-01, 16:10 (`b9702e1` live; nothing open)
+
+**Resume here.**
+1. Read `.agents/{AGENTS,PLAN,CONTRACT}.md`; [REFERENCE.md](REFERENCE.md) by subject when you need it.
+2. Verify Git: `main` = `origin/main`, clean; `git check-ignore -v .opencode/line-play-artifacts`. Cherry and Raspberry are strictly read-only.
+3. Append **HANDOFF ACCEPTED** below this block, then ask the owner what is next. Nothing is broken and nothing waits for a deploy.
+
+**Where things stand.**
+- **Live: `b9702e1`** since 2027-01-01 15:55:57; `main` is ahead by documents only. Checked from outside after the deploy: page, script and styles (byte for byte the local build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists`, the tip list and all pictures of its screen. Where it runs and how to update it: private memory (`production-deployment`), never this repository.
+- **Gate:** passed in full on that code (61 files / 269 Vitest tests, Go race tests, Linux build, check-repo); only documents changed since.
+- **Cherry is followed up to its `2254987`.** When the owner asks to follow it again, start with `git log 2254987..` there. Its "modified" files in the working copy are line endings, not work in progress.
+
+### HANDOFF ACCEPTED — 2027-01-02
+
+- **Git verified:** started clean on `main` = `origin/main` (`b3cd2ef`), `.opencode/line-play-artifacts` confirmed ignored.
+- **Done & deployed (`df1b041` live 2027-01-02 18:30:55 +08:00 / 10:30:55 UTC; `f5bae2e` live 2027-01-02 19:08:28 +08:00 / 11:08:28 UTC; gate passed — 62 files / 279 Vitest tests, Go race tests + Linux build, `check-repo OK`):**
+  - `df1b041`: Rebuilt **Interior Shop** (`ui/screens/interiorShop.ts`) 1:1 with all 18 native categories across 7 icons (restoring missing `UPROD` Appliances and `UPROP` Accessories + Recently Viewed, full 18-tab search, tap-to-rotate preview, formatted `sellingEnd` deadline pill, checkmark hiding sale/rare/limit/new/hot flags, animation icon, Room Party guard `1120`, post-purchase Edit Room prompt `2000`). Rebuilt **Remodeling Shop** (`ui/screens/remodelShop.ts`) 1:1 with `/v4/room/groundlevel/status/<aid>` floor gating, auto-selecting the player's currently viewed My Room floor, `GET /v4/room/inventory/change/<invenSeq>` owned-size apply (fixing `61009`), same-origin 2F/3F preview art, Room Party guard `1321`, `2230`/`2231` resize + Room Deco flow, `RemodelingShop_popup.plist` `"Purchased"` overlay, and `tileSize` cap raised to `54`. Fixed **Diary photo stored URL** (`uploadDiaryPhoto` returning `lineplay/d/download.nhn?oid=<oid>&ctime=<ctime>&userid=<aid>` without leading slash + Go bridge `normalizeDiaryImageURLs` on `/v4/diary2/ext/{write,modify}` for un-reloaded tabs).
+  - `f5bae2e`: Fixed **Atelier PC crafting & layout** (`net/gardenItems.ts`, `ui/screens/garden.ts`, `styles.css`): rebuilt `craftScreen` 1:1 inside scrollable `.lp-atl-make-body` (`M_TYPE_1..6` orbiting material bubbles with `craft_material_check.png`, `"Items you can craft"` ribbon, `<< / < / N / > / >>` `1..99` batch stepper, `craft_clothes_bg.png` / `craft_clothes_infobox.png`, `craft_btn_pink_3_dim.png` with `opacity: 1`), scaled `.lp-atl` local `--pt` to fit desktop height above the `57 px` dock, and raised `.lp-atl-nav` to `z-index: 4`.
+  - **External verification:** both deploys verified byte-for-byte against local gated builds (`/`, `/assets/index-*.js`, `/assets/index-*.css`, `/api/health`, `/api/bootstrap`, `/ui_assets/preview.jpg`, `401` on `/v4/popup/isExists`); Cherry untouched.
+  - **IDA & lab hygiene:** all temp `.i64` copies closed via `ida-mcp` and deleted; all local lab servers stopped.
