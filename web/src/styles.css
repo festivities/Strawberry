@@ -9268,18 +9268,29 @@ button.lp-set-row:active {
 }
 
 .lp-atl {
+  /* Scale 320×555 pt Atelier screens to fit the desktop viewport above the 57px dock without clipping,
+     while keeping inner scroll containers active on shorter/zoomed windows. */
+  --pt: clamp(0.95px, min(100vw / 320, (100dvh - 57px) / 555), 1.5px);
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
-  width: min(480px, 100%);
+  width: min(calc(320 * var(--pt)), 100%);
   min-height: 0;
+  overflow: hidden;
   padding: var(--safe-t) 0 var(--safe-b);
   background:
     url('/ui_assets/UIImage_hd/craft_home_bg_1.png') top / 100% auto no-repeat,
     url('/ui_assets/UIImage_hd/craft_home_bg_2.png') bottom / 100% auto no-repeat,
     #fff;
+}
+
+@media (max-width: 600px) {
+  .lp-atl {
+    --pt: clamp(1.05px, min(100vw / 320, 100dvh / 555), 1.6px);
+    width: 100%;
+  }
 }
 
 .lp-atl-top {
@@ -9374,6 +9385,7 @@ button.lp-set-row:active {
 
 .lp-atl-nav {
   position: absolute;
+  z-index: 4;
   bottom: calc(16 * var(--pt) + var(--safe-b));
   left: 50%;
   display: flex;
@@ -9593,95 +9605,294 @@ button.lp-set-row:active {
   background: url('/ui_assets/UIImage_hd/craft_material_bg_2.png') top / 100% 100%;
 }
 
-.lp-atl-make > * {
+.lp-atl-make.is-clothes {
+  background-image: url('/ui_assets/UIImage_hd/craft_clothes_bg.png');
+}
+
+/* 1:1 CraftMaterial.plist / CraftClothes.plist LIST container under CraftCommonTop: always scrollable on short/zoomed viewports. */
+.lp-atl-make-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  min-height: 0;
+  padding: 0 0 calc(8 * var(--pt));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lp-atl-make-body > * {
   flex: none;
 }
 
-.lp-atl-bubble {
-  display: grid;
-  place-items: center;
-  width: calc(170 * var(--pt));
-  height: calc(196 * var(--pt));
+/* 1:1 CraftMaterialListCell / CraftClothesListCell TOP: central product bubble + M_TYPE_1..6 orbiting material circles. */
+.lp-atl-stage {
+  position: relative;
+  width: 100%;
+  height: calc(258 * var(--pt));
   margin-top: auto;
-  background: url('/ui_assets/UIImage_hd/craft_material_circle_bg.png') center / 100% 100% no-repeat;
 }
 
-.lp-atl-bubble img {
-  width: calc(92 * var(--pt));
-  height: calc(92 * var(--pt));
-  margin-bottom: calc(18 * var(--pt));
+.lp-atl-circle {
+  position: absolute;
+  top: calc(133 * var(--pt));
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: calc(214 * var(--pt));
+  height: calc(246 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_circle_bg.png') center / 100% 100% no-repeat;
+  translate: -50% -50%;
+}
+
+.lp-atl-circle img {
+  width: calc(74 * var(--pt));
+  height: calc(74 * var(--pt));
+  margin-bottom: calc(14 * var(--pt));
   object-fit: contain;
 }
 
-.lp-atl-make h2 {
-  min-width: calc(147 * var(--pt));
-  padding: calc(9 * var(--pt)) calc(22 * var(--pt)) calc(12 * var(--pt));
+.lp-atl-orbit {
+  position: absolute;
+  top: calc((var(--oy) - 18) * var(--pt));
+  left: calc(50% + var(--ox) * var(--pt));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: calc(80 * var(--pt));
+  height: calc(80 * var(--pt));
+  padding: calc(10 * var(--pt)) calc(6 * var(--pt)) calc(12 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_circle_item_bg.png') center / 100% 100% no-repeat;
+  translate: -50% -50%;
+}
+
+.lp-atl-orbit > img:not(.lp-atl-orbit-ok) {
+  width: calc(38 * var(--pt));
+  height: calc(38 * var(--pt));
+  object-fit: contain;
+}
+
+.lp-atl-orbit-num {
+  margin-top: calc(1 * var(--pt));
+  color: #6a5a72;
+  font-size: calc(10.5 * var(--pt));
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.lp-atl-orbit-num em {
+  font-style: normal;
+}
+
+.lp-atl-orbit-num [data-short='true'] {
+  color: #e2344b;
+}
+
+.lp-atl-orbit-ok {
+  position: absolute;
+  top: calc(3 * var(--pt));
+  right: calc(4 * var(--pt));
+  width: calc(22 * var(--pt));
+  height: calc(22 * var(--pt));
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.lp-atl-bottom {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin-bottom: auto;
+  padding-top: calc(18 * var(--pt));
+}
+
+.lp-atl-ribbon {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  min-width: calc(156 * var(--pt));
+  height: calc(42 * var(--pt));
+  margin: 0;
+  padding: 0 calc(20 * var(--pt)) calc(5 * var(--pt));
   background: url('/ui_assets/UIImage_hd/craft_material_title.png') center / 100% 100% no-repeat;
-  color: #b0476f;
-  font-size: calc(14 * var(--pt));
-  text-align: center;
+  color: rgb(251, 117, 159);
+  font-size: calc(11.5 * var(--pt));
+  font-weight: 700;
+  white-space: nowrap;
+  translate: -50% 0;
 }
 
 .lp-atl-board {
   display: flex;
+  align-items: center;
   justify-content: center;
-  gap: calc(6 * var(--pt));
+  gap: calc(8 * var(--pt));
   width: calc(313 * var(--pt));
-  min-height: calc(148 * var(--pt));
-  padding: calc(18 * var(--pt)) calc(14 * var(--pt)) calc(10 * var(--pt));
+  max-width: calc(100% - 6px);
+  min-height: calc(136 * var(--pt));
+  padding: calc(22 * var(--pt)) calc(14 * var(--pt)) calc(12 * var(--pt));
   background: url('/ui_assets/UIImage_hd/craft_material_infobox.png') center / 100% 100% no-repeat;
 }
 
-.lp-atl-board figure {
-  flex: 0 1 calc(83 * var(--pt));
-  min-width: 0;
-  margin: 0;
-  text-align: center;
+.lp-atl-board.is-clothes {
+  min-height: calc(148 * var(--pt));
+  background-image: url('/ui_assets/UIImage_hd/craft_clothes_infobox.png');
 }
 
-.lp-atl-board img {
-  width: 100%;
-  aspect-ratio: 1;
-  padding: 20%;
+.lp-atl-prod-mat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: calc(84 * var(--pt));
+}
+
+.lp-atl-prod-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(74 * var(--pt));
+  height: calc(74 * var(--pt));
   background: url('/ui_assets/UIImage_hd/craft_material_item_bg.png') center / 100% 100% no-repeat;
+}
+
+.lp-atl-prod-frame img {
+  width: calc(50 * var(--pt));
+  height: calc(50 * var(--pt));
   object-fit: contain;
 }
 
-.lp-atl-board figcaption {
+.lp-atl-prod-frame i {
+  position: absolute;
+  right: calc(-3 * var(--pt));
+  bottom: calc(2 * var(--pt));
+  display: grid;
+  place-items: center;
+  min-width: calc(22 * var(--pt));
+  height: calc(22 * var(--pt));
+  padding: 0 calc(3 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_item_num.png') center / 100% 100% no-repeat;
+  color: #fff;
+  font-size: calc(10 * var(--pt));
+  font-style: normal;
+  font-weight: 700;
+}
+
+.lp-atl-prod-mat b {
+  width: 100%;
+  margin-top: calc(2 * var(--pt));
+  overflow: hidden;
   color: #6a5a72;
+  font-size: calc(9.5 * var(--pt));
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lp-atl-stepper {
+  display: flex;
+  align-items: center;
+  gap: calc(2 * var(--pt));
+  margin-bottom: calc(12 * var(--pt));
+}
+
+.lp-atl-stepper button {
+  width: calc(35 * var(--pt));
+  height: calc(35 * var(--pt));
+  padding: 0;
+  opacity: 1;
+}
+
+.lp-atl-stepper button:disabled {
+  opacity: 1;
+}
+
+.lp-atl-stepper button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.lp-atl-qty {
+  display: grid;
+  place-items: center;
+  width: calc(43 * var(--pt));
+  height: calc(25 * var(--pt));
+  margin: 0 calc(2 * var(--pt));
+  background: url('/ui_assets/UIImage_hd/craft_material_num_bg.png') center / 100% 100% no-repeat;
+  color: #fff;
   font-size: calc(12 * var(--pt));
   font-weight: 700;
 }
 
-.lp-atl-board [data-short='true'] {
-  color: #e2344b;
+.lp-atl-prod-clothes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  text-align: center;
 }
 
-.lp-atl-board b {
-  display: block;
-  font-size: calc(10 * var(--pt));
-  overflow-wrap: anywhere;
-}
-
-.lp-atl-make p {
-  color: #8d5a72;
+.lp-atl-prod-clothes figcaption {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--pt));
+  margin-top: calc(5 * var(--pt));
+  color: #6a5a72;
   font-size: calc(11 * var(--pt));
+}
+
+.lp-atl-prod-clothes figcaption span {
+  padding: calc(1 * var(--pt)) calc(6 * var(--pt));
+  border-radius: calc(8 * var(--pt));
+  background: #fde0ea;
+  color: #e7487b;
+  font-size: calc(10 * var(--pt));
+  font-weight: 700;
+}
+
+.lp-atl-notice {
+  margin: calc(4 * var(--pt)) calc(16 * var(--pt)) calc(5 * var(--pt));
+  color: rgb(249, 113, 158);
+  font-size: calc(10.5 * var(--pt));
+  font-weight: 700;
+  text-align: center;
+}
+
+.lp-atl-make.is-clothes .lp-atl-notice {
+  color: rgb(231, 72, 123);
+  text-shadow: 0 1px 0 rgb(253, 221, 232);
 }
 
 .lp-atl-craft {
   width: calc(171 * var(--pt));
-  height: calc(61 * var(--pt));
-  margin-bottom: calc(6 * var(--pt));
-  padding-bottom: calc(6 * var(--pt));
+  height: calc(58 * var(--pt));
+  padding-bottom: calc(5 * var(--pt));
   background: url('/ui_assets/UIImage_hd/craft_btn_pink_3.png') center / 100% 100% no-repeat;
   color: #fff;
-  font-size: calc(18 * var(--pt));
+  font-size: calc(16 * var(--pt));
   font-weight: 700;
+  text-shadow: 0 1px 0 rgb(238, 85, 128);
 }
 
 .lp-atl-craft:disabled {
-  filter: grayscale(0.8);
-  opacity: 0.7;
+  background-image: url('/ui_assets/UIImage_hd/craft_btn_pink_3_dim.png');
+  color: rgb(253, 197, 215);
+  text-shadow: none;
+  filter: none;
+  opacity: 1;
 }
 
 .lp-bag {

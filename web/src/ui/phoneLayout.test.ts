@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gachaCost, gardenButtons, type GachaRow } from '../net/gameApi';
+import { pbBytes, pbConcat, pbString, pbVarint } from '../net/proto';
 import { REL_BLOCKED, REL_FRIENDS, REL_RECEIVED, REL_SENT } from '../net/socialApi';
 import { PHONE_QUERY, backButton } from './dom';
+import { craftMaxBatch, craftScreen } from './screens/garden';
+import type { ScreenHost } from './screens/host';
 import { itemArtFallback } from './screens/shop';
 import { ROTATIONS, formatBirthdayGmt9, formatProfileCount, planetIconName, profileBottomTabs, profileRefusal } from './profilePopup';
 
@@ -115,5 +118,67 @@ describe('1:1 phone layout helpers', () => {
     expect(itemArtFallback('GUBP00001')).toBe('pattern_1.png');
     expect(itemArtFallback('RUCH0011X')).toBe('fl_l0_a00.png');
     expect(itemArtFallback('CUHA0003L')).toBe('0_0.png');
+  });
+
+  it('wraps the Atelier craft detail in a scrollable body under CraftCommonTop and styles clothes separately', async () => {
+    const stateBuf = pbConcat(pbVarint(1, 2), pbVarint(6, 95), pbVarint(7, 100), pbVarint(10, 420));
+    const infoReply = pbBytes(2, stateBuf);
+    const asset = pbConcat(pbVarint(1, 101), pbString(2, 'Dew Essence'), pbString(4, 'craft01/dew.png'));
+    const matRow = pbConcat(pbVarint(1, 101), pbVarint(3, 2), pbVarint(4, 3));
+    const matDesignReply = pbConcat(pbBytes(3, pbBytes(4, matRow)), pbBytes(5, asset));
+    const clothesDesignReply = pbConcat(pbBytes(4, pbBytes(3, pbConcat(pbVarint(1, 101), pbVarint(3, 5), pbVarint(4, 2)))), pbBytes(5, asset));
+
+    const makeHost = (designReply: Uint8Array) =>
+      ({
+        game: {
+          cdnHost: () => '',
+          garden: async (msgid: number) => (msgid === 29 ? infoReply : designReply),
+        },
+        back: vi.fn(),
+        show: vi.fn(),
+      }) as unknown as ScreenHost;
+
+    const makeBody = () => {
+      let html = '';
+      const listeners = new Map<string, () => void>();
+      return {
+        get innerHTML() {
+          return html;
+        },
+        set innerHTML(v: string) {
+          html = v;
+        },
+        querySelector: (sel: string) => ({
+          addEventListener: (_ev: string, fn: () => void) => listeners.set(sel, fn),
+        }),
+        querySelectorAll: () => [],
+      } as unknown as HTMLElement;
+    };
+
+    expect(craftMaxBatch([{ have: 10, need: 3 }, { have: 5, need: 1 }])).toBe(3);
+    expect(craftMaxBatch([{ have: 2, need: 3 }])).toBe(0);
+    expect(craftMaxBatch([{ have: 500, need: 1 }])).toBe(99);
+
+    const matBody = makeBody();
+    await craftScreen({ id: 1, clothes: false, blueprint: 0, product: 'Pond Charm', image: 'craft01/charm.png', code: '', enough: false, stamina: 5 }).draw(
+      matBody,
+      makeHost(matDesignReply),
+    );
+    expect(matBody.innerHTML).toContain('class="lp-atl lp-atl-make"');
+    expect(matBody.innerHTML).toContain('<div class="lp-atl-make-body">');
+    expect(matBody.innerHTML).toContain('class="lp-atl-orbit"');
+    expect(matBody.innerHTML).toContain('Items you can craft');
+    expect(matBody.innerHTML).toContain('class="lp-atl-stepper"');
+    expect(matBody.innerHTML).toContain('class="lp-atl-craft" type="button" disabled');
+
+    const clothesBody = makeBody();
+    await craftScreen({ id: 2, clothes: true, blueprint: 0, product: 'Ribbon Hat', image: '', code: 'CUHA0003L', enough: true, stamina: 10 }).draw(
+      clothesBody,
+      makeHost(clothesDesignReply),
+    );
+    expect(clothesBody.innerHTML).toContain('class="lp-atl lp-atl-make is-clothes"');
+    expect(clothesBody.innerHTML).toContain('<div class="lp-atl-make-body">');
+    expect(clothesBody.innerHTML).toContain('craft_material_check.png');
+    expect(clothesBody.innerHTML).toContain('class="lp-atl-craft" type="button" >Craft</button>');
   });
 });

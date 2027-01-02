@@ -157,11 +157,12 @@ export async function loadCraftInputs(ask: GardenRequest, d: CraftDesign): Promi
 export const buyBlueprint = async (ask: GardenRequest, d: CraftDesign): Promise<boolean> =>
   pbFirstNumber(await ask(32, ids(d.id), 37), 1) === 0;
 
-/** Makes one item; false when the server refused (materials, stamina). */
-export async function craft(ask: GardenRequest, d: CraftDesign): Promise<boolean> {
+/** Makes `count` material items (1..99) or one clothing item; false when the server refused (materials, stamina). */
+export async function craft(ask: GardenRequest, d: CraftDesign, count = 1): Promise<boolean> {
+  const qty = Math.max(1, Math.min(99, Math.floor(count)));
   const reply = d.clothes
     ? await ask(35, pbConcat(pbVarint(1, d.id), pbVarint(2, 0), pbBytes(3, new TextEncoder().encode(d.code)), pbVarint(4, 0)), 40)
-    : await ask(33, ids(d.id, 1), 38);
+    : await ask(33, ids(d.id, qty), 38);
   return pbFirstNumber(reply, 1) === 0;
 }
 

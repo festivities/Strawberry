@@ -184,32 +184,131 @@ const themeScreen = (theme: CraftTheme): Screen => ({
   },
 });
 
-/** `CraftMaterial`: the product in its bubble, what it takes on the board below, and the pink button. */
-function craftScreen(d: CraftDesign): Screen {
+/** Exact `M_TYPE_1..6` input-bubble offsets (pt, from top-center of `TOP`, `CraftMaterialListCell.plist` / `CraftClothesListCell.plist`). */
+const ORBIT_SLOTS: Readonly<Record<number, ReadonlyArray<readonly [number, number]>>> = {
+  1: [[0, 248.5]],
+  2: [[97.5, 151], [-97.5, 151]],
+  3: [[0, 53.5], [84.5, 200], [-84.5, 200]],
+  4: [[0, 53.5], [97.5, 151], [0, 248.5], [-96, 151]],
+  5: [[0, 53.5], [95, 134], [59, 243], [-59, 243], [-95, 134]],
+  6: [[55, 58.5], [97.5, 151], [55, 243.5], [-55, 243.5], [-97.5, 151], [-55, 58.5]],
+};
+
+/** Maximum batch count (1..99) craftable from current material counts (0 when short for even 1). */
+export function craftMaxBatch(inputs: ReadonlyArray<{ have: number; need: number }>): number {
+  if (!inputs.length) return 1;
+  let max = 99;
+  for (const i of inputs) {
+    if (i.need <= 0) continue;
+    max = Math.min(max, Math.floor(i.have / i.need));
+  }
+  return Math.max(0, max);
+}
+
+/**
+ * 1:1 `CraftMaterial` / `CraftClothes` (`NaCraftItemSubPageMake_MaterialCell` 0x216d7f8 / `NaCraftMaterialCircle` 0x210d4d8):
+ * fixed `CraftCommonTop` over a vertically scrollable `LIST` containing the orbiting-material stage,
+ * `"Items you can craft"` box (with `<< / < / N / > / >>` batch stepper for materials), notice, and `Craft` button.
+ */
+export function craftScreen(d: CraftDesign): Screen {
   return {
     title: 'Atelier',
     bare: true,
     async draw(body, host) {
       const [{ state }, inputs] = [await loadAtelier(asker(host)), await loadCraftInputs(asker(host), d)];
-      const ready = inputs.every((i) => i.have >= i.need);
-      body.innerHTML = `
-        <div class="lp-atl lp-atl-make">
-          ${craftTop(state)}
-          <div class="lp-atl-bubble">${productArt(d, host)}</div>
-          <h2>${esc(d.product)}</h2>
-          <div class="lp-atl-board">${inputs
-            .map((i) => `<figure>${pic(i.image, host)}<figcaption><span data-short="${i.have < i.need}">${i.have}</span>/${i.need}<b>${esc(i.name)}</b></figcaption></figure>`)
-            .join('')}</div>
-          <p>A guaranteed craft. Items used will disappear.</p>
-          <button class="lp-atl-craft" type="button" ${ready ? '' : 'disabled'}>Craft</button>
-        </div>`;
-      body.querySelector('[data-x]')!.addEventListener('click', () => host.back());
-      body.querySelector('.lp-atl-craft')!.addEventListener('click', guard(async () => {
-        if (!(await ask(`${d.stamina} Stamina will be consumed.\nCraft this item?`))) return;
-        if (await craft(asker(host), d)) await tell(`Crafted ${d.product}!`, productArt(d, host));
-        else await refused();
-        host.show();
-      }));
+      const maxBatch = d.clothes ? (inputs.every((i) => i.have >= i.need) ? 1 : 0) : craftMaxBatch(inputs);
+      let count = 1;
+      const slots = ORBIT_SLOTS[Math.min(6, Math.max(1, inputs.length))] ?? ORBIT_SLOTS[6];
+
+      const render = () => {
+        const ready = maxBatch >= count && count >= 1;
+        const canMinus = count > 1;
+        const canPlus = maxBatch > count;
+        const orbits = inputs
+          .slice(0, 6)
+          .map((inp, idx) => {
+            const [ox, oy] = slots[idx] ?? [0, 151];
+            const need = inp.need * count;
+            const ok = inp.have >= need;
+            return `<button class="lp-atl-orbit" type="button" data-mat="${idx}" title="${esc(inp.name)}" aria-label="${esc(inp.name)} ${inp.have}/${need}" style="--ox:${ox};--oy:${oy}">
+              ${pic(inp.image, host)}
+              <span class="lp-atl-orbit-num"><em data-short="${!ok}">${inp.have}</em>/${need}</span>
+              ${ok ? art(`${UI}craft_material_check.png`, 'lp-atl-orbit-ok') : ''}
+            </button>`;
+          })
+          .join('');
+
+        body.innerHTML = `
+          <div class="lp-atl lp-atl-make${d.clothes ? ' is-clothes' : ''}">
+            ${craftTop(state)}
+            <div class="lp-atl-make-body">
+              <div class="lp-atl-stage">
+                <div class="lp-atl-circle">${productArt(d, host)}</div>
+                ${orbits}
+              </div>
+              <div class="lp-atl-bottom">
+                <h2 class="lp-atl-ribbon">Items you can craft</h2>
+                ${
+                  d.clothes
+                    ? `<div class="lp-atl-board is-clothes">
+                        <figure class="lp-atl-prod-clothes">
+                          <span class="lp-atl-prod-frame">${productArt(d, host)}</span>
+                          <figcaption><b>${esc(d.product)}</b><span>100%</span></figcaption>
+                        </figure>
+                      </div>`
+                    : `<div class="lp-atl-board is-mat">
+                        <div class="lp-atl-prod-mat">
+                          <span class="lp-atl-prod-frame">${productArt(d, host)}<i>${count}</i></span>
+                          <b>${esc(d.product)}</b>
+                        </div>
+                        <div class="lp-atl-stepper" role="group" aria-label="Craft quantity">
+                          <button type="button" data-step="min" aria-label="Minimum" ${canMinus ? '' : 'disabled'}>${art(`${UI}craft_btn_material_${canMinus ? 1 : 2}.png`)}</button>
+                          <button type="button" data-step="dec" aria-label="Decrease" ${canMinus ? '' : 'disabled'}>${art(`${UI}craft_btn_material_${canMinus ? 3 : 4}.png`)}</button>
+                          <span class="lp-atl-qty" aria-live="polite">${count}</span>
+                          <button type="button" data-step="inc" aria-label="Increase" ${canPlus ? '' : 'disabled'}>${art(`${UI}craft_btn_material_${canPlus ? 5 : 6}.png`)}</button>
+                          <button type="button" data-step="max" aria-label="Maximum" ${canPlus ? '' : 'disabled'}>${art(`${UI}craft_btn_material_${canPlus ? 7 : 8}.png`)}</button>
+                        </div>
+                      </div>`
+                }
+                <p class="lp-atl-notice">A guaranteed craft. Items used will disappear.</p>
+                <button class="lp-atl-craft" type="button" ${ready ? '' : 'disabled'}>Craft</button>
+              </div>
+            </div>
+          </div>`;
+
+        body.querySelector('[data-x]')!.addEventListener('click', () => host.back());
+        body.querySelectorAll<HTMLElement>('[data-mat]').forEach((el) =>
+          el.addEventListener('click', () => {
+            const inp = inputs[Number(el.dataset.mat)];
+            if (inp) void tell(`${inp.name}\n${inp.have}/${inp.need * count}`, pic(inp.image, host));
+          }),
+        );
+        body.querySelectorAll<HTMLElement>('[data-step]').forEach((el) =>
+          el.addEventListener('click', () => {
+            const prev = count;
+            if (el.dataset.step === 'min') count = 1;
+            else if (el.dataset.step === 'dec') count = Math.max(1, count - 1);
+            else if (el.dataset.step === 'inc') count = Math.min(Math.max(1, maxBatch), count + 1);
+            else if (el.dataset.step === 'max') count = Math.max(1, maxBatch);
+            if (count !== prev) {
+              soundEngine.playClipSound(14);
+              render();
+            }
+          }),
+        );
+        body.querySelector('.lp-atl-craft')!.addEventListener('click', guard(async () => {
+          soundEngine.playClipSound(14);
+          const cost = d.stamina * count;
+          if (!(await ask(`${cost} Stamina will be consumed.\nCraft this item?`))) return;
+          if (await craft(asker(host), d, count)) {
+            await tell(`Crafted ${count > 1 ? `${d.product} ×${count}` : d.product}!`, productArt(d, host));
+          } else {
+            await refused();
+          }
+          host.show();
+        }));
+      };
+      render();
     },
   };
 }
