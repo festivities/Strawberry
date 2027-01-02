@@ -16355,3 +16355,474 @@ button.lp-set-row:active {
 .lp-tip[data-odd='1'] small b {
   color: rgb(193, 74, 255);
 }
+
+/* 1:1 Interior Shop (InteriorShop.plist / InteriorShopCell.plist / Interior_2depth_cell.plist)
+   & Remodeling Shop (RemodelingShop.plist / RemodelingShopCell.plist / RemodelingShop_popup.plist) */
+.lp-int-shop .lp-screen-body,
+.lp-rm-shop .lp-screen-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  background: #f8f8f8;
+}
+
+.lp-int-stage,
+.lp-rm-stage {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 170px;
+  height: clamp(160px, 28vh, 250px);
+  padding: 10px 14px 26px;
+  overflow: hidden;
+  background: #fff url('/ui_assets/UIImage_hd/interiorshop_bg_pattern.png') repeat;
+}
+
+.lp-rm-stage {
+  flex: 1 1 200px;
+  height: auto;
+  min-height: 190px;
+  background: #eef4fa url('/ui_assets/UIImage_hd/bg_default.png') center bottom / cover no-repeat;
+}
+
+.lp-int-preview,
+.lp-rm-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(260px, 78%);
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.lp-int-preview {
+  cursor: pointer;
+}
+
+.lp-int-sprite,
+.lp-rm-sprite {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.lp-int-sprite.is-mirror {
+  transform: scaleX(-1);
+}
+
+.lp-int-caption,
+.lp-rm-caption {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 5px;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgb(52, 63, 74);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.lp-int-deadline {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 2px 12px;
+  border: 0 solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/interiorshop_deadline_bg.png') 0 15 fill / 0 8px stretch;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lp-int-catwrap {
+  flex: none;
+  background: rgb(33, 51, 72) url('/ui_assets/UIImage_hd/interior_bg_category_menu.png') center / 100% 100% no-repeat;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.lp-int-catwrap[hidden],
+.lp-int-catbar[hidden],
+.lp-int-subbar[hidden] {
+  display: none;
+}
+
+.lp-int-catbar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: center;
+  height: 44px;
+  padding: 0 4px;
+}
+
+.lp-int-caticon {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.lp-int-caticon img {
+  width: 38px;
+  height: 31px;
+  object-fit: contain;
+}
+
+.lp-int-caticon .lp-on,
+.lp-int-caticon[data-active='true'] .lp-off {
+  display: none;
+}
+
+.lp-int-caticon[data-active='true'] .lp-on {
+  display: block;
+}
+
+.lp-int-subbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  background: rgb(33, 51, 72) url('/ui_assets/UIImage_hd/common_bg_category_menu_alpha.png') center / 100% 100% no-repeat;
+}
+
+.lp-int-subback {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.lp-int-subback img {
+  width: 44px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.lp-int-subtrack {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lp-int-subtrack::-webkit-scrollbar {
+  display: none;
+}
+
+.lp-int-subtab {
+  flex: none;
+  height: 44px;
+  padding: 0 13px;
+  border: 0;
+  background: transparent;
+  color: rgb(222, 237, 251);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.lp-int-subtab[data-active='true'] {
+  color: rgb(47, 189, 244);
+  font-weight: 700;
+}
+
+.lp-int-shop .lp-shop-tools {
+  flex: none;
+  margin: 0;
+  padding: 6px 10px;
+  background: #f0f2f5;
+  border-bottom: 1px solid #dcdde0;
+}
+
+.lp-int-scroll-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.lp-int-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.lp-int-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.lp-int-grid {
+  padding-right: 14px;
+}
+
+.lp-int-tile[data-active='true'] .lp-shop-art em {
+  display: none;
+}
+
+.lp-int-tile .lp-shop-art .lp-int-ani-icon {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  bottom: auto;
+  left: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lp-shop-art .lp-flag-limit {
+  background-image: url('/ui_assets/UIImage_hd/common_deco_flag_limited.png');
+}
+
+.lp-shop-art .lp-flag-new {
+  background-image: url('/ui_assets/UIImage_hd/common_deco_flag_new.png');
+}
+
+.lp-shop-art .lp-flag-hot {
+  background-image: url('/ui_assets/UIImage_hd/common_deco_flag_hot.png');
+}
+
+.lp-int-tile .lp-price.is-sale,
+.lp-rm-cell .lp-price.is-sale {
+  color: rgb(242, 54, 2);
+}
+
+.lp-int-tile .lp-price s,
+.lp-rm-cell .lp-price s {
+  color: rgb(194, 194, 194);
+  font-size: 9px;
+}
+
+.lp-int-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(58px + var(--safe-b));
+  padding: 6px 14px calc(6px + var(--safe-b));
+  background: #fff;
+  border-top: 1px solid #d7d9dd;
+}
+
+.lp-int-buy {
+  min-width: 140px;
+  height: 42px;
+  padding: 0 24px;
+  border: 0 solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/common_btn_big_red_shop.png') 18 28 fill / 9px 14px stretch;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+}
+
+.lp-int-buy:disabled {
+  opacity: 1;
+  border-image-source: url('/ui_assets/UIImage_hd/common_btn_big_gray_shop.png');
+  color: rgba(255, 255, 255, 0.9);
+  cursor: default;
+}
+
+/* Remodeling Shop floor tabs + horizontal cell strip (`RemodelingShop.plist`) */
+.lp-rm-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  background: rgb(33, 51, 72) url('/ui_assets/UIImage_hd/interior_bg_category_menu.png') center / 100% 100% no-repeat;
+  border-bottom: 1px solid #c9cdd4;
+}
+
+.lp-rm-tab {
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: rgb(222, 237, 251);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.lp-rm-tab[data-active='true'] {
+  color: rgb(47, 189, 244);
+  font-weight: 700;
+}
+
+.lp-rm-strip-wrap {
+  position: relative;
+  flex: none;
+  background: #fff;
+}
+
+.lp-rm-strip {
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: #fff;
+}
+
+.lp-rm-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.lp-rm-cell {
+  flex: 1 1 0;
+  min-width: 120px;
+  min-height: 154px;
+  border-right: 1px solid #e4e5e8;
+}
+
+.lp-rm-cell:last-child {
+  border-right: 0;
+}
+
+.lp-rm-cell .lp-shop-art {
+  position: relative;
+}
+
+.lp-rm-cell .lp-shop-art .lp-rm-flag {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: 54px;
+  height: 20px;
+  padding: 0;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* `RemodelingShop_popup.plist` purchase completion dialog */
+.lp-rm-done {
+  padding: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  width: 100vw;
+  height: 100dvh;
+  background: rgba(0, 0, 0, 0.84);
+}
+
+.lp-rm-done::backdrop {
+  background: transparent;
+}
+
+.lp-rm-done-bg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+}
+
+.lp-rm-done-art {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 104px;
+}
+
+.lp-rm-done-art img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.lp-rm-done-title {
+  margin: 0;
+  color: rgb(255, 234, 0);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.lp-rm-done-body {
+  margin: 0;
+  max-width: 290px;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.lp-rm-done-edit {
+  min-width: 180px;
+  height: 46px;
+  margin-top: 8px;
+  padding: 0 24px;
+  border: 0 solid transparent;
+  border-image: url('/ui_assets/UIImage_hd/gachashop_new_popup_btn1.png') 18 24 fill / 9px 12px stretch;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.lp-rm-done-edit:active {
+  border-image-source: url('/ui_assets/UIImage_hd/gachashop_new_popup_btn2.png');
+}
+
+@media (max-width: 600px) {
+  .lp-int-stage {
+    height: calc(150 * var(--pt));
+    min-height: calc(130 * var(--pt));
+    padding: calc(8 * var(--pt)) calc(10 * var(--pt)) calc(22 * var(--pt));
+  }
+
+  .lp-int-caticon img {
+    width: calc(36 * var(--pt));
+    height: calc(30 * var(--pt));
+  }
+
+  .lp-rm-cell {
+    flex: 0 0 calc(100% / 3);
+    min-width: calc(100% / 3);
+    min-height: calc(149 * var(--pt));
+  }
+
+  .lp-rm-strip-wrap .lp-hscroll-bar {
+    bottom: 2px;
+  }
+}

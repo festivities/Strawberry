@@ -9,13 +9,11 @@ import {
   gachaItems,
   gachaList,
   giftItems,
-  interiorItems,
   petBook,
   petGifts,
   petItems,
   playGacha,
   priceOf,
-  remodelItems,
   roomSets,
   sendGift,
   setMainPet,
@@ -326,30 +324,25 @@ export function tileShop(
   };
 }
 
-const ROOM_TABS = [
-  ['URCMD', 'Recommended'],
-  ['UWLPP', 'Wallpaper'],
-  ['UFLOR', 'Flooring'],
-  ['UTABL', 'Table'],
-  ['UCHAIR', 'Chair'],
-  ['UBAD', 'Bed'],
-  ['UDRES', 'Dresser'],
-  ['UKICH', 'Kitchen'],
-  ['UBATH', 'Bath'],
-  ['UMEDIA', 'Electronics'],
-  ['UPLANT', 'Plant'],
-  ['UFOOD', 'Food'],
-  ['UWNDW', 'Window'],
-  ['UDOOR', 'Door'],
-  ['UWLDC', 'Wall Decor'],
-  ['UFLDC', 'Floor Decor'],
-] as const;
-
-const buyInterior = async (r: ShopRow, host: ScreenHost): Promise<void> => {
-  await purchase(host, [r], () => buyRows('interior', [r]));
-};
-
-export const interiorShop = tileShop('Interior', ROOM_TABS, interiorItems, buyInterior);
+export {
+  INTERIOR_GROUPS,
+  ROOM_TABS,
+  createInteriorShop,
+  interiorPreviewSprite,
+  interiorRotationSteps,
+  interiorShop,
+  searchAllInteriorTabs,
+} from './interiorShop';
+export {
+  REMODEL_FLOORS,
+  createRemodelShop,
+  remodelApplySeq,
+  remodelArtUrl,
+  remodelButtonState,
+  remodelInitialFloor,
+  remodelShop,
+  remodelVisibleFloors,
+} from './remodelShop';
 
 const petTiles = tileShop(
   'Pets',
@@ -497,54 +490,6 @@ export const setShop = tileShop('Sets', [['', 'All']], roomSets, async (r, host)
 export const baseItemShop = tileShop('Colorant Base Items', [['', 'All']], dyeBaseShopItems, async (r, host) => {
   await purchase(host, [r], () => buyRows('dress', [r]));
 });
-
-export const remodelShop: Screen = {
-  title: 'Remodel',
-  look: 'lp-theme-navy',
-  async draw(body, host) {
-    body.innerHTML = '<div class="sb-subtabs"></div><div class="lp-list"></div>';
-    const [bar, list] = [...body.children] as HTMLElement[];
-    const show = async (kind: string, keepScroll = false) => {
-      let rows: ShopRow[] = [];
-      try {
-        rows = await remodelItems(kind);
-      } catch (err) {
-        list.innerHTML = `<div class="sb-empty">${esc(errorText(err))}</div>`;
-        return;
-      }
-      const top = keepScroll ? body.scrollTop : 0;
-      list.innerHTML = rows
-        .map(
-          (r, i) => `
-          <div class="lp-row">
-            <strong>${esc(r.name)}</strong>
-            ${
-              r.inUseYn
-                ? '<span class="sb-hint">In Use</span>'
-                : `<button class="lp-btn lp-btn-green lp-btn-sm" type="button" data-i="${i}">${r.existInven || priceOf(r) === 0 ? 'APPLY' : `${coin(r.paymentType)}${priceOf(r).toLocaleString()}`}</button>`
-            }
-          </div>`,
-        )
-        .join('');
-      if (top > 0) body.scrollTop = top;
-      list.querySelectorAll<HTMLButtonElement>('[data-i]').forEach((b) =>
-        b.addEventListener('click', async () => {
-          const r = rows[Number(b.dataset.i)];
-          if (await purchase(host, [r], () => buyRows('interior', [r]))) void show(kind, true);
-        }),
-      );
-    };
-    tabs(
-      bar,
-      [
-        ['URMEXT', '1F'],
-        ['URM2F', '2F'],
-        ['URM3F', '3F'],
-      ],
-      (id) => void show(id),
-    );
-  },
-};
 
 export const giftShop = tileShop(
   'Gifts',

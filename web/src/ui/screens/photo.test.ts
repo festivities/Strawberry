@@ -1,10 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { modifyDiary, type DiaryPost } from '../../net/gameApi';
+import { modifyDiary, uploadDiaryPhoto, type DiaryPost } from '../../net/gameApi';
 import { postChoices } from './diary';
-import { limited } from './photo';
+import { limited, photo } from './photo';
 import { parseProfileBgIndex, profilePictureFraming } from './profile';
+import { shareCard } from './shareCard';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 it('keeps a zoomed photo over the page and a small one in the middle', () => {
   const page = { w: 390, h: 844 };
@@ -47,4 +51,57 @@ it('matches 1:1 profile_avatar_background.plist head & whole-body origins and bg
   expect(parseProfileBgIndex('profilebg/20.jpg')).toBe(9);
   expect(parseProfileBgIndex('profilebg/4.jpg')).toBe(4);
   expect(parseProfileBgIndex('')).toBe(1);
+});
+
+it('uploads diary photos with oid first and no leading slash, matching the native app', async () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1760000000 * 1000);
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 800, height: 600, close: vi.fn() }));
+  vi.stubGlobal('document', {
+    createElement: () => ({
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage: vi.fn() }),
+      toBlob: (cb: (b: Blob | null) => void) => cb(new Blob(['jpg'], { type: 'image/jpeg' })),
+    }),
+  });
+  let uploadUrl = '';
+  let uploadParams = '';
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    uploadUrl = url;
+    uploadParams = String((init?.body as FormData).get('params') ?? '');
+    return new Response('ok', { status: 200 });
+  });
+
+  const stored = await uploadDiaryPhoto('42', new Blob(['raw'], { type: 'image/png' }));
+  expect(uploadUrl).toBe('/lineplay/d/upload.nhn');
+  expect(JSON.parse(uploadParams)).toEqual({
+    ver: '1.0',
+    type: 'image',
+    name: '42_1760000000',
+    userid: '42',
+    oid: '42_1760000000',
+    ctime: '1760000000',
+  });
+  expect(stored).toBe('lineplay/d/download.nhn?oid=42_1760000000&ctime=1760000000&userid=42');
+  expect(stored.startsWith('/')).toBe(false);
+  expect(photo(stored)).toBe('/lineplay/d/download.nhn?oid=42_1760000000&ctime=1760000000&userid=42');
+
+  const cardHtml = shareCard({
+    diaryNo: '10',
+    avatarId: '42',
+    avatarName: 'Mint',
+    obsProfileImagePath: '/lineplay/pr/42_1760000000',
+    diaryDate: String(Date.now()),
+    content: 'caption',
+    imageUrl: stored,
+    imageLocationType: 'obs',
+    status: 0,
+  });
+  expect(cardHtml).toContain('src="/lineplay/d/download.nhn?oid=42_1760000000&amp;ctime=1760000000&amp;userid=42"');
+
+  let sent: Record<string, unknown> = {};
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => ((sent = JSON.parse(String(init.body))), new Response('{"result":{}}')));
+  const existing = { diaryNo: '10', avatarId: '42', openState: 'public', imageTypeKind: 'obs', images: [{ imageUrl: stored }] } as unknown as DiaryPost;
+  await modifyDiary(existing, { content: 'edited', imageUrl: stored, fresh: false });
+  expect(sent).toMatchObject({ imageTypeKind: 'obs', images: [{ imageUrl: stored }] });
 });

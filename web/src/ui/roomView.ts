@@ -164,12 +164,22 @@ export class RoomController {
     this.deps = deps;
   }
 
-  mount(container: HTMLElement, selfAid: string, selfName: string, targetHostAid?: string): void {
+  mount(
+    container: HTMLElement,
+    selfAid: string,
+    selfName: string,
+    targetHostAid?: string,
+    initialFloor?: number,
+    startEdit = false,
+  ): void {
     this.container = container;
     this.selfAid = selfAid;
     this.selfName = selfName || 'Avatar';
     const nextHost = targetHostAid || this.hostAid || selfAid;
     this.hostAid = nextHost;
+    if (initialFloor && initialFloor >= 1 && initialFloor <= 3) {
+      this.currentFloor = initialFloor;
+    }
 
     this.container.innerHTML = `
       <div class="sb-room-root">
@@ -222,9 +232,38 @@ export class RoomController {
     }
 
     this.renderOverlay();
-    const rejoin = this.rejoin && nextHost === this.hostAid;
+    const rejoin = !startEdit && this.rejoin && nextHost === this.hostAid;
     this.rejoin = false;
-    void this.loadSelfAndRoom(nextHost, this.currentFloor).then(() => rejoin && this.container && this.startOrJoinParty());
+    void this.loadSelfAndRoom(nextHost, this.currentFloor).then(() => {
+      if (!this.container) return;
+      if (startEdit && this.isOwner()) void this.enterEditMode();
+      else if (rejoin) this.startOrJoinParty();
+    });
+  }
+
+  get activeFloor(): number {
+    return this.currentFloor;
+  }
+
+  get isPartyLive(): boolean {
+    return this.partyStatus === 'live';
+  }
+
+  get isViewingOwnRoom(): boolean {
+    return Boolean(this.container) && this.isOwner();
+  }
+
+  async reloadOwnRoom(floor?: number): Promise<void> {
+    if (!this.container || !this.isOwner() || !this.selfAid) return;
+    const targetFloor = floor && floor >= 1 && floor <= 3 ? floor : this.currentFloor;
+    await this.loadRoom(this.selfAid, targetFloor);
+  }
+
+  async enterOwnRoomEdit(floor?: number): Promise<void> {
+    if (!this.container || !this.selfAid) return;
+    const targetFloor = floor && floor >= 1 && floor <= 3 ? floor : this.currentFloor;
+    await this.loadRoom(this.selfAid, targetFloor);
+    if (this.container && this.isOwner()) await this.enterEditMode();
   }
 
   unmount(): void {

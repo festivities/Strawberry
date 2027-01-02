@@ -26,6 +26,16 @@ export interface GameContext {
   sceneMusic(): void;
   go(tab: 'garden' | 'dressup' | 'dm' | 'room' | 'square'): void;
   visitRoom(aid: string): void;
+  /** Current floor of the player's own room when in My Room (1..3); defaults to 1 elsewhere. */
+  roomFloor?(): number;
+  /** True while a live Room Party is running (`RoomPartyService::GetMyRoomAlive`). */
+  inRoomParty?(): boolean;
+  /** Opens My Room on `floor` (or the current floor) directly in Room Deco edit mode (`CSceneChange::ChangeRoomEdit`). */
+  openRoomEdit?(floor?: number): void;
+  /** Reloads My Room if currently viewing own room (after remodeling applies or buys a new size/floor). */
+  reloadOwnRoom?(floor?: number): void;
+  /** Current player Gems & Cash balances for shop HUD headers. */
+  balances?(): { gems: number; cash: number };
   /** Into some stranger's Garden, as the Warp Hole does. */
   randomGarden(): void;
   /** Follows a friend's invitation into their Square. */

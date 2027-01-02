@@ -111,7 +111,7 @@ let squareCtrl: SquareController | null = null;
 let screens: ScreenHost | null = null;
 let profilePopup: ProfilePopup | null = null;
 let pendingGardenTarget: { aid: string; name?: string } | null = null;
-let pendingRoomTarget: { aid: string; name?: string } | null = null;
+let pendingRoomTarget: { aid: string; name?: string; floor?: number; edit?: boolean } | null = null;
 /** The shared link this page was opened with, until its Diary or room stands open. */
 let sharedLink: SharedLink | null = null;
 /** Incremented on every sign-in and sign-out so stale async greetings/popups abort cleanly. */
@@ -385,6 +385,25 @@ function initShell(): void {
       pendingRoomTarget = { aid };
       go('room');
     },
+    roomFloor: () => (state.activeTab === 'room' && roomCtrl?.isViewingOwnRoom ? roomCtrl.activeFloor : 1),
+    inRoomParty: () => Boolean(state.activeTab === 'room' && roomCtrl?.isPartyLive),
+    openRoomEdit: (floor) => {
+      screens?.close();
+      const aid = state.account?.aid ?? '';
+      if (!aid) return;
+      if (state.activeTab === 'room' && roomCtrl?.isViewingOwnRoom) {
+        void roomCtrl.enterOwnRoomEdit(floor);
+        return;
+      }
+      pendingRoomTarget = { aid, floor, edit: true };
+      go('room');
+    },
+    reloadOwnRoom: (floor) => {
+      if (state.activeTab === 'room' && roomCtrl?.isViewingOwnRoom) {
+        void roomCtrl.reloadOwnRoom(floor);
+      }
+    },
+    balances: () => ({ gems: state.gems, cash: state.cash }),
     randomGarden: () => {
       if (state.activeTab !== 'garden') {
         state.activeTab = 'garden';
@@ -969,7 +988,7 @@ function render(): void {
     mainEl.className = 'sb-main sb-main-garden';
     const target = pendingRoomTarget;
     pendingRoomTarget = null;
-    roomCtrl?.mount(mainEl, acc.aid, name, target?.aid);
+    roomCtrl?.mount(mainEl, acc.aid, name, target?.aid, target?.floor, Boolean(target?.edit));
   } else {
     mainEl.className = 'sb-main sb-main-garden';
     squareCtrl?.mount(mainEl, acc.aid, name);

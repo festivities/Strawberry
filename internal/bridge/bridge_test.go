@@ -619,3 +619,54 @@ func TestProfileMediaPrefixProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyNormalizesLegacyDiaryImageURL(t *testing.T) {
+	var seen []string
+	cherry := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		seen = append(seen, string(raw))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":{}}`))
+	}))
+	defer cherry.Close()
+
+	cfg := config.Default()
+	cfg.UpstreamHTTPS = cherry.URL
+	cfg.UpstreamInsecureTLS = true
+	srv := New(cfg, nil)
+	defer srv.Close()
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	legacy := `{"avatarId":"42","content":"hi","openState":"public","imageTypeKind":"obs","images":[{"imageUrl":"/lineplay/d/download.nhn?userid=42&ctime=1760000000&oid=42_1760000000"}]}`
+	resp, err := http.Post(ts.URL+"/v4/diary2/ext/write", "application/json", strings.NewReader(legacy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("write status = %d, want 200", resp.StatusCode)
+	}
+	var got struct {
+		Images []struct {
+			ImageURL string `json:"imageUrl"`
+		} `json:"images"`
+	}
+	if err := json.Unmarshal([]byte(seen[0]), &got); err != nil {
+		t.Fatalf("decode forwarded write: %v", err)
+	}
+	want := "lineplay/d/download.nhn?oid=42_1760000000&ctime=1760000000&userid=42"
+	if len(got.Images) != 1 || got.Images[0].ImageURL != want {
+		t.Fatalf("forwarded write imageUrl = %+v, want %q", got.Images, want)
+	}
+
+	canonical := `{"diaryNo":"9","avatarId":"42","content":"edit","openState":"public","imageTypeKind":"obs","images":[{"imageUrl":"lineplay/d/download.nhn?oid=42_1760000000&ctime=1760000000&userid=42"}]}`
+	resp, err = http.Post(ts.URL+"/v4/diary2/ext/modify", "application/json", strings.NewReader(canonical))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if seen[1] != canonical {
+		t.Fatalf("already-canonical modify body mutated:\ngot:  %s\nwant: %s", seen[1], canonical)
+	}
+}

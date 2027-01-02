@@ -148,7 +148,7 @@ function normalizeRoomInfo(raw: Record<string, unknown>, fallbackLevel: string):
   const wallRaw = (raw.wall ?? {}) as Record<string, unknown>;
   return {
     groundLevel: String(raw.groundLevel ?? fallbackLevel),
-    tileSize: Math.max(8, Math.min(36, Number(raw.tileSize ?? 12) || 12)),
+    tileSize: Math.max(8, Math.min(54, Number(raw.tileSize ?? 12) || 12)),
     floor: {
       seq: String(floorRaw.seq ?? '0'),
       cd: String(floorRaw.cd ?? 'RUTI000EW'),

@@ -70,10 +70,14 @@ export interface ShopRow {
   discountedPrice: number;
   paymentType: 'GEM' | 'CASH';
   sellingIconType: string;
+  specialEffects?: string;
+  sellingEnd?: string;
   soldout: boolean;
   selling: boolean;
   existInven?: boolean;
   inUseYn?: boolean;
+  invenSeq?: string;
+  roomSize?: number;
   petSkinCode?: string;
   description?: string;
   elementItemCodes?: string[];
@@ -86,7 +90,16 @@ export const interiorItems = (tab: string) => items(`/v4/shop/interior/itemlist/
 export const petItems = (tab: string) => items(`/v4/shop/interior/petitemlist/${tab}`);
 export const dyeBaseShopItems = () => items('/v4/shop/dye/baseitem/list/DRESS/ALL');
 export const giftItems = (kind: 'DRESS' | 'ROOM') => items(`/v4/shop/gift/list/${kind}/ALL`);
-export const remodelItems = (kind: string) => items(`/v4/shop/interior/remodelingroomlist/${kind}`);
+export const remodelItems = (kind: string) => items(`/v4/shop/interior/remodelingroomlist/${kind}?isFull=false`);
+/** `[S]` `NaDispatcherRoom::ReqRoomGroundLevelStatus` 0x1b95490 (`GET /v4/room/groundlevel/status/<aid>`). */
+export const roomGroundLevelStatus = (aid: string) =>
+  api<{ ownMaxGroundLevel: string }>(`/v4/room/groundlevel/status/${encodeURIComponent(aid)}`);
+/** `[S]` `NaDispatcherRoom::ReqApplyRemodeling` 0x1b952f0 (`GET /v4/room/inventory/change/<invenSeq>`). */
+export const applyRemodel = async (invenSeq: string): Promise<boolean> => {
+  const res = await api<boolean>(`/v4/room/inventory/change/${encodeURIComponent(invenSeq)}`);
+  if (res === true) clearTileShopCaches();
+  return res === true;
+};
 /** The shop answers 404 when no set is on sale. */
 export const roomSets = () =>
   items('/v4/shop/interior/setitems/list?isFull=true').catch((err) => {
@@ -558,7 +571,9 @@ export async function uploadDiaryPhoto(aid: string, file: Blob): Promise<string>
   form.set('filedata', jpeg, 'sample.jpg');
   const resp = await fetch('/lineplay/d/upload.nhn', { method: 'POST', credentials: 'same-origin', body: form });
   if (!resp.ok) throw new ApiError(`http ${resp.status}`);
-  return `/lineplay/d/download.nhn?userid=${aid}&ctime=${ctime}&oid=${oid}`;
+  // [S] NaDiaryDataMgr::ConvertDownloadPathToOID (0x1d5bf38) extracts the cache filename between "oid=" and the next "&";
+  // keep oid first and no leading slash so the native app downloads and caches web-posted diary photos.
+  return `lineplay/d/download.nhn?oid=${oid}&ctime=${ctime}&userid=${aid}`;
 }
 export interface DiaryShare {
   scrapHistoryNo: string;

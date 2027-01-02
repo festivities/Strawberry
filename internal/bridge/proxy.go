@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 )
@@ -118,6 +119,9 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}
+		if r.URL.Path == "/v4/diary2/ext/write" || r.URL.Path == "/v4/diary2/ext/modify" {
+			bodyBytes = normalizeDiaryImageURLs(bodyBytes)
+		}
 	}
 
 	targetURL := s.cfg.UpstreamHTTPS + r.URL.RequestURI()
@@ -136,7 +140,7 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		lk := strings.ToLower(k)
-		if lk == "cookie" || lk == "host" || lk == "av_auth" || lk == "x-forwarded-for" || lk == "cf-connecting-ip" {
+		if lk == "cookie" || lk == "host" || lk == "av_auth" || lk == "content-length" || lk == "x-forwarded-for" || lk == "cf-connecting-ip" {
 			continue
 		}
 		for _, v := range vals {
@@ -225,4 +229,85 @@ func (s *Server) handleCherryProxy(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+// normalizeDiaryImageURLs rewrites legacy Strawberry diary imageUrl values (e.g. from already-open tabs
+// predating the client fix) into the native app's form: lineplay/d/download.nhn?oid=<oid>&ctime=<ctime>&userid=<aid>
+// (no leading slash, oid first; NaDiaryDataMgr::ConvertDownloadPathToOID 0x1d5bf38).
+// Returns body unchanged whenever no URL needs rewriting.
+func normalizeDiaryImageURLs(body []byte) []byte {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) != nil {
+		return body
+	}
+	rawImages, ok := top["images"]
+	if !ok || len(rawImages) == 0 {
+		return body
+	}
+	var images []map[string]json.RawMessage
+	if json.Unmarshal(rawImages, &images) != nil || len(images) == 0 {
+		return body
+	}
+	changed := false
+	for i, img := range images {
+		rawURL, ok := img["imageUrl"]
+		if !ok {
+			continue
+		}
+		var u string
+		if json.Unmarshal(rawURL, &u) != nil || u == "" {
+			continue
+		}
+		fixed, didChange := canonicalDiaryImageURL(u)
+		if !didChange {
+			continue
+		}
+		enc, err := json.Marshal(fixed)
+		if err != nil {
+			continue
+		}
+		images[i]["imageUrl"] = enc
+		changed = true
+	}
+	if !changed {
+		return body
+	}
+	encImages, err := json.Marshal(images)
+	if err != nil {
+		return body
+	}
+	top["images"] = encImages
+	out, err := json.Marshal(top)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+func canonicalDiaryImageURL(raw string) (string, bool) {
+	pathPart, queryPart, ok := strings.Cut(raw, "?")
+	if !ok {
+		return raw, false
+	}
+	if pathPart != "lineplay/d/download.nhn" && pathPart != "/lineplay/d/download.nhn" {
+		return raw, false
+	}
+	q, err := url.ParseQuery(queryPart)
+	if err != nil {
+		return raw, false
+	}
+	oid := q.Get("oid")
+	ctime := q.Get("ctime")
+	userid := q.Get("userid")
+	if oid == "" || ctime == "" || userid == "" || len(q["oid"]) != 1 || len(q["ctime"]) != 1 || len(q["userid"]) != 1 {
+		return raw, false
+	}
+	canonical := "lineplay/d/download.nhn?oid=" + oid + "&ctime=" + ctime + "&userid=" + userid
+	if tid := q.Get("tid"); tid != "" && len(q["tid"]) == 1 {
+		canonical += "&tid=" + tid
+	}
+	if canonical == raw {
+		return raw, false
+	}
+	return canonical, true
 }
