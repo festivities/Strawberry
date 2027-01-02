@@ -2,7 +2,7 @@
 
 Handoff protocol, current state, decisions and open work. Rules and architecture live in [AGENTS.md](AGENTS.md); upstream conformance rules in [CONTRACT.md](CONTRACT.md); binary & browser technical references in [REFERENCE.md](REFERENCE.md); dated evidence and earlier versions of this file in [HISTORY.md](HISTORY.md).
 
-Last revision: 2027-01-01, 16:10 (`b9702e1` is live; handoff initiated, nothing open).
+Last revision: 2027-01-02, 18:31 (`df1b041` is live).
 
 ---
 
@@ -18,7 +18,7 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 3. Append **HANDOFF ACCEPTED** below this block, then ask the owner what is next. Nothing is broken and nothing waits for a deploy.
 
 **Where things stand.**
-- **Live: `b9702e1`** since 2027-01-01 15:55:57; `main` is ahead by documents only. Checked from outside after the deploy: page, script and styles (byte for byte the local build), health, bootstrap, preview picture, `401` on `/v4/popup/isExists`, the tip list and all pictures of its screen. Where it runs and how to update it: private memory (`production-deployment`), never this repository.
+- **Live: `df1b041`** since 2027-01-02 18:30:55 +08:00 (`10:30:55 UTC`); `main` is ahead by documents only. Checked from outside after the deploy: page, script (`index-JGZVRttX.js`, 770,519 B) and styles (`index-Dk--YsWE.css`, 260,492 B) — both byte for byte the local gated build — health, bootstrap, preview picture (131,345 B), and `401` on `/v4/popup/isExists`. Where it runs and how to update it: private memory (`production-deployment`), never this repository.
 - **Gate:** passed in full on that code (61 files / 269 Vitest tests, Go race tests, Linux build, check-repo); only documents changed since.
 - **Cherry is followed up to its `2254987`.** When the owner asks to follow it again, start with `git log 2254987..` there. Its "modified" files in the working copy are line endings, not work in progress.
 - **Cherry, facts to keep:** `X-Strawberry` (`internal/bridge/tag.go`) and the `127.77.0.x` addresses (`internal/bridge/upstream.go`) stay as they are; if either has to change, tell the owner first. Shared links (`links.web-url`) are live since 2026-12-29, not confirmed on a phone. Its database and logs need the owner's permission each session.
@@ -99,6 +99,16 @@ When the user moves to a new conversation with zero prior context, the outgoing 
 - **Older labs:** `lab.ps1` (`cherry-new.exe`, Cherry `9409d82`; for the countdown `tools\ny_cfg.mjs <seconds until Tokyo midnight>` before the start, then `ny_run.mjs`), `lab-links.ps1` for shared links. Four Square list icons are missing in the bucket (404 there, not live).
 - Port 8080, Strawberry's default, is taken on the development computer. Stop only what you started. The IDA copies of this session are closed and deleted.
 
+### HANDOFF ACCEPTED — 2027-01-02
+
+- **Git verified:** started clean on `main` = `origin/main` (`b3cd2ef`), `.opencode/line-play-artifacts` confirmed ignored.
+- **Done (`df1b041`, live 2027-01-02 18:30:55 +08:00 / 10:30:55 UTC; gate passed — 62 files / 278 Vitest tests, Go race tests + Linux build, `check-repo OK`):**
+  - Rebuilt **Interior Shop** (`ui/screens/interiorShop.ts`) 1:1 from `InteriorShop.plist` / `InteriorShopCell.plist` / `Interior_2depth_cell.plist` and `libgame.so`: all 18 native categories across the 7-icon bar (restoring missing `UPROD` Appliances and `UPROP` Accessories plus 7th icon Recently Viewed), 2-depth category bar, interactive tap-to-rotate preview, formatted `sellingEnd` deadline pill, checkmark hiding sale/rare/limit/new/hot flags, animation icon, Room Party guard (`1120`), post-purchase Edit Room prompt (`2000`), and full 18-tab catalog search (fixing exact code search for `RUGO*`/`RUPR*`).
+  - Rebuilt **Remodeling Shop** (`ui/screens/remodelShop.ts`) 1:1 from `RemodelingShop.plist` / `RemodelingShopCell.plist` / `RemodelingShop_popup.plist` and `libgame.so`: `GET /v4/room/groundlevel/status/<aid>` floor gating (`1F..min(3, ownMaxLevel+1)`), auto-selecting the player's currently viewed My Room floor on open, `GET /v4/room/inventory/change/<invenSeq>` for applying already-owned room sizes (fixing `61009`), `bg_default.png` grid preview with same-origin art for synthetic 2F/3F codes, `IN USE`/`OWNED` badges, Room Party guard (`1321`), `2230`/`2231` resize + Room Deco flow, `RemodelingShop_popup.plist` `"Purchased"` overlay, and `roomApi.ts` `tileSize` clamp raised to `54`.
+  - Fixed **Diary photo stored URL format** (`web/src/net/gameApi.ts` `uploadDiaryPhoto`, `internal/bridge/proxy.go` `normalizeDiaryImageURLs`): returns `lineplay/d/download.nhn?oid=<oid>&ctime=<ctime>&userid=<aid>` (no leading slash, `oid` first, matching `NaDiaryDataMgr::ConvertDownloadPathToOID` `0x1d5bf38`), verified every display/edit/share path (`photo()` / `picture()`), audited all other stored URLs sent to Cherry (profile picture & room preset already match 1:1), and added a bridge normalizer on `/v4/diary2/ext/{write,modify}` so un-reloaded old browser tabs cannot send the old URL format after deploy.
+  - **Not tested:** live signed-in verification on production, real physical iOS/Android phones & tablets, viewing a newly posted web diary photo in the native `.apk`/`.ipa` app, audio by ear, active Room Party buy/apply block (`1120`/`1321`) live in browser, 3F unlock purchase live in browser, and Recently Viewed persistence across full browser reloads.
+  - **IDA & lab hygiene:** temp `.i64` copy closed via `ida-mcp` and deleted; both local lab servers stopped.
+
 ---
 
 ## State of the Client (2026-12-29)
@@ -117,7 +127,7 @@ Feature parity with the app is reached for everything Cherry offers, apart from 
 | **Squares** | List (dynamic `rc_themelist_res`), code rooms, chat (Enter-to-chat), whispers, high five with tap overlay & quest card, emotes, invitations, fishing, Boss Raid, stadium ball, Ride Exchange, LINE City New Year Countdown (stacked roof signs, 4-city billboard, 10s countdown, fireworks & audio) | `world/{squareRenderer,countdown,ball}.ts`, `ui/{squareView,fishing,bossRaid,questProgress,invite}.ts` |
 | **Pets** | The original's behaviour trees, riding, Minipet Book, petting, adopting | `world/{pets,petBrain,petPack}.ts`, `ui/petPopups.ts` |
 | **Look** | Creation with the tutorial, Closet with several accessories at once & live Stylings avatars, unsaved leave prompts, Face Shop in three steps with its tickets, Colorant, Avatar Pic, Style Magazine, profile pictures | `avatar/equip.ts`, `ui/{closetLogic,dressupView,faceShop,faceTickets,intro}.ts`, `ui/screens/{avatarPic,magazine}.ts`, `internal/bridge/profile_picture.go` |
-| **Shops, games of chance** | All shops of Cherry's list with search, asc/desc sort, scroll preservation, and 06:00 JST tab caching, Recycle, Gacha, both spins | `net/shopCache.ts`, `ui/screens/{shop,sell,spin}.ts` |
+| **Shops, games of chance** | All shops of Cherry's list with search, asc/desc sort, scroll preservation, and 06:00 JST tab caching; 1:1 Interior Shop (all 18 categories + Recently Viewed) and 1:1 Remodeling Shop (per-floor gating, current-floor default, owned-size apply), Recycle, Gacha, both spins | `net/shopCache.ts`, `ui/screens/{shop,interiorShop,remodelShop,sell,spin}.ts` |
 | **Social** | Friends, 1:1 chat with live avatars, Lounge, Diary, links to a Diary or room (`net/sharedLink.ts`, `ui/screens/shareLink.ts`), Circle and its room, What's NEW (feed and bell), Mailbox, profile, reports and blocking | `ui/{socialView,profilePopup,report}.ts`, `ui/screens/{news,diary,diaryWrite,diaryProfile,guestbook,shareCard,photo,circle,circleRoom,lounge,profile}.ts` |
 | **Settings** | 1:1 7-group Settings, Profile (GMT+9 birthday, Avatar Code, Background, Logout), asset/currency summaries (no paid charge buttons), Privacy/Diary/Global, Manage Friends, Notifications, Do Not Disturb, Manage Storage (Cache API clear), Delete Avatar | `ui/screens/settings.ts`, `net/cache.ts` |
 | **Daily** | Quests, attendance, login popups, Avatar Birthday, Treasure World, Cherry's Tips | `ui/screens/{quest,treasure}.ts`, `ui/cherrysTips.ts` |
